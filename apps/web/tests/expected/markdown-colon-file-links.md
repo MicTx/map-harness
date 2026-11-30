@@ -1,15 +1,21 @@
 - paragraph:
   - button "Relative colon:24–30"
+  - button "Download example.txt"
   - text: ·
   - button "Absolute colon:30"
+  - button "Download example.txt"
   - text: ·
   - button "Fragment:12"
+  - button "Download example.txt"
   - text: ·
   - button "Column:24:5"
+  - button "Download example.txt"
   - text: ·
   - button "Zero line"
+  - button "Download example.txt"
   - text: ·
   - button "Reversed range"
+  - button "Download example.txt"
   - text: ·
   - link "Bare URL":
     - /url: index.ts:24

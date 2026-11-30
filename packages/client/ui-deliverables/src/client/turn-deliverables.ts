@@ -294,7 +294,7 @@ export function producedFileMentions(
       const path = matches.size === 1 ? matches.values().next().value : undefined
       if (path === undefined) return undefined
       const contextMenuProps = getFileTriggerProps?.(path)
-      return { open: () => { openFile(path) }, label: label(path), title: path,
+      return { open: () => { openFile(path) }, label: label(path), title: path, path,
         ...(contextMenuProps === undefined ? {} : { contextMenuProps }) }
     },
   }

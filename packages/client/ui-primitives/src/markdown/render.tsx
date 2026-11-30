@@ -17,18 +17,21 @@
  */
 
 import type { HTMLAttributes } from 'react'
-import { Fragment, createElement, useCallback, useState } from 'react'
+import { Fragment, createElement, useCallback, useEffect, useRef, useState } from 'react'
 import type { Key, ReactNode } from 'react'
 import clsx from 'clsx'
 import type * as Md from 'mdast'
 import type {} from 'mdast-util-math'
 import { normalizeUri } from 'micromark-util-sanitize-uri'
+import { pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type { CodeToolbarLabels } from '../CodeToolbar.tsx'
+import { IconCheckOutlineRegular, IconDownloadOutlineRegular } from '../icons/index.tsx'
+import { Tooltip } from '../Tooltip.tsx'
 import { FenceCodeBlock, FenceMathBlock } from './FenceBlocks.tsx'
 import { isExplicitFilePath, parseFileLink } from './file-link.ts'
 import { renderTexToReact } from './katex.tsx'
 import { LinkIconMedium, classifyLinkPath } from '../LinkIcon.tsx'
-import { useMarkdownDelegate } from './MarkdownDelegate.tsx'
+import { useMarkdownDelegate, type MarkdownFileDownloadLink } from './MarkdownDelegate.tsx'
 import { HoverCard } from '../HoverCard.tsx'
 import { DraggableImage } from '../DraggableImage.tsx'
 import { ImageLightbox } from '../ImageLightbox.tsx'
@@ -215,6 +218,8 @@ export interface MarkdownFileMentions {
     contextMenuProps?: Pick<HTMLAttributes<HTMLElement>, 'onContextMenu' | 'onKeyDown' | 'tabIndex'>
     label: string
     title: string
+    /** Canonical file path forwarded to the inline download badge; defaults to `title`. */
+    path?: string
   } | undefined
 }
 
@@ -356,19 +361,22 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
       const mention = context.inLink === true ? undefined : context.fileMentions?.resolve(value)
       if (mention !== undefined) {
         return (
-          <code key={key}>
-            <button
-              type="button"
-              className={css.fileMention}
-              title={mention.title}
-              aria-label={mention.label}
-              onClick={mention.open}
-              {...mention.contextMenuProps}
-            >
-              <LinkIconMedium kind={classifyLinkPath(value)} className={css.linkIcon} />
-              {value}
-            </button>
-          </code>
+          <Fragment key={key}>
+            <code>
+              <button
+                type="button"
+                className={css.fileMention}
+                title={mention.title}
+                aria-label={mention.label}
+                onClick={mention.open}
+                {...mention.contextMenuProps}
+              >
+                <LinkIconMedium kind={classifyLinkPath(value)} className={css.linkIcon} />
+                {value}
+              </button>
+            </code>
+            <InlineFileDownloadBadge path={mention.path ?? mention.title} />
+          </Fragment>
         )
       }
       return <code key={key}>{value}</code>
@@ -634,6 +642,119 @@ function renderAnchor(url: string, children: ReactNode[], key: Key, glyph = true
   return renderSafeLink(normalizeUri(url), children, key, glyph)
 }
 
+/** Safety margin before cached link expiry so a click never hands off an already-expired link. */
+const DOWNLOAD_LINK_EXPIRY_BUFFER_MS = 15_000
+
+/** Brief confirmation window before returning the inline badge to its idle icon. */
+const DOWNLOAD_FEEDBACK_RESET_MS = 1800
+
+function triggerBrowserDownload(link: MarkdownFileDownloadLink): void {
+  const anchor = document.createElement('a')
+  anchor.href = link.url
+  anchor.download = link.filename
+  anchor.rel = 'noopener noreferrer'
+  try {
+    document.body.append(anchor)
+    anchor.click()
+  } finally {
+    anchor.remove()
+  }
+}
+
+function InlineFileDownloadBadge({ path }: { readonly path: string }): ReactNode {
+  const { fileDownload } = useMarkdownDelegate()
+  const [state, setState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const [cachedLink, setCachedLink] = useState<MarkdownFileDownloadLink | undefined>(undefined)
+  const inFlight = useRef(false)
+  const mounted = useRef(true)
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      if (resetTimer.current !== undefined) clearTimeout(resetTimer.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    setCachedLink(undefined)
+    setState('idle')
+  }, [path, fileDownload])
+
+  if (fileDownload === undefined) return null
+  const name = pathPartsOf(path).name || path
+  const busy = state === 'loading'
+  const label = busy ? fileDownload.labels.downloading(name) : fileDownload.labels.download(name)
+
+  const scheduleReset = (): void => {
+    if (resetTimer.current !== undefined) clearTimeout(resetTimer.current)
+    resetTimer.current = setTimeout(() => {
+      if (mounted.current) setState('idle')
+    }, DOWNLOAD_FEEDBACK_RESET_MS)
+  }
+
+  const handleClick = (): void => {
+    if (inFlight.current) return
+    if (
+      cachedLink !== undefined
+      && (cachedLink.expiresAt === undefined || cachedLink.expiresAt - DOWNLOAD_LINK_EXPIRY_BUFFER_MS > Date.now())
+    ) {
+      triggerBrowserDownload(cachedLink)
+      setState('ready')
+      scheduleReset()
+      fileDownload.onOutcome?.({ ok: true, link: cachedLink })
+      return
+    }
+    inFlight.current = true
+    setState('loading')
+    void fileDownload.requestLink(path).then(
+      (link) => {
+        inFlight.current = false
+        if (!mounted.current) return
+        setCachedLink(link)
+        triggerBrowserDownload(link)
+        setState('ready')
+        scheduleReset()
+        fileDownload.onOutcome?.({ ok: true, link })
+      },
+      (error: unknown) => {
+        inFlight.current = false
+        if (!mounted.current) return
+        const reason = error instanceof Error && error.message !== '' ? error.message : String(error)
+        setState('error')
+        scheduleReset()
+        fileDownload.onOutcome?.({ ok: false, path, reason })
+      },
+    )
+  }
+
+  return (
+    <Tooltip portal label={label} side="top" delayMs={400}>
+      <button
+        type="button"
+        className={clsx(
+          css.fileDownloadBadge,
+          state === 'loading' && css.fileDownloadBadgeLoading,
+          state === 'ready' && css.fileDownloadBadgeReady,
+          state === 'error' && css.fileDownloadBadgeError,
+        )}
+        aria-label={label}
+        aria-busy={busy || undefined}
+        disabled={busy}
+        data-file-download-badge={path}
+        data-state={state}
+        data-download-url={cachedLink?.url}
+        onClick={handleClick}
+      >
+        {state === 'ready'
+          ? <IconCheckOutlineRegular size={11} className={css.fileDownloadBadgeIcon} />
+          : <IconDownloadOutlineRegular size={11} className={css.fileDownloadBadgeIcon} />}
+      </button>
+    </Tooltip>
+  )
+}
+
 function MarkdownFileLink({ file, glyph, children }: {
   readonly file: { path: string; line?: number }
   readonly glyph: boolean
@@ -658,12 +779,22 @@ function MarkdownFileLink({ file, glyph, children }: {
       {children}
     </button>
   )
-  if (src === undefined || preview === undefined) return anchor
-  return <HoverCard inline anchor={anchor}
-    content={<>
-      <ImagePreview src={src} alt={file.path} loadingLabel={preview.labels.loading} failedLabel={preview.labels.failed} />
-      <span className={css.previewName}>{file.path.split(/[\\/]/u).pop()}</span>
-    </>} />
+  const linked = src === undefined || preview === undefined
+    ? anchor
+    : (
+      <HoverCard inline anchor={anchor}
+        content={<>
+          <ImagePreview src={src} alt={file.path} loadingLabel={preview.labels.loading} failedLabel={preview.labels.failed} />
+          <span className={css.previewName}>{file.path.split(/[\\/]/u).pop()}</span>
+        </>} />
+    )
+  if (!glyph) return linked
+  return (
+    <>
+      {linked}
+      <InlineFileDownloadBadge path={file.path} />
+    </>
+  )
 }
 
 /**

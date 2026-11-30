@@ -31,6 +31,7 @@ import type {
 import type { ChatSnapshot } from './contract/snapshot.ts'
 import { EMPTY_CHAT_SNAPSHOT } from './contract/snapshot.ts'
 import { ApprovalCommand } from './chat/ApprovalCommand.tsx'
+import { requestSessionFileDownloadLink } from './file-download.ts'
 import { sessionFilePath } from './file-path.ts'
 import { ChatView } from './chat/ChatView.tsx'
 import { ChatFlow } from './chat/ChatFlow.tsx'
@@ -252,6 +253,7 @@ export function apply(ctx: Context): void {
         if (binding === undefined) throw new Error(`ui-chat: unknown session "${sessionId}"`)
         const session = binding.session
         const chat = chatSource(binding)
+        const resolveFilePath = sessionFilePath(ctx, sessionId)
         return {
           ...nodeSources(binding),
           fileDrag: ctx.fileDrag.actions,
@@ -279,7 +281,28 @@ export function apply(ctx: Context): void {
             else ctx.sidebarRight.openResource(url, { params: { line: options.line } })
             await Promise.resolve()
           },
-          resolveFilePath: sessionFilePath(ctx, sessionId),
+          resolveFilePath,
+          requestFileDownloadLink: path => requestSessionFileDownloadLink(sessionId, path, resolveFilePath, {
+            notFound: t('fileDownload.notFound'),
+            tooLarge: t('fileDownload.tooLarge'),
+            failed: t('fileDownload.failed'),
+          }),
+          onFileDownloadOutcome: (outcome) => {
+            const menus = ctx.get('contextMenus')
+            if (menus === undefined) return
+            if (outcome.ok) {
+              menus.notify(t('fileDownload.started'), true, {
+                label: t('fileDownload.copyLink'),
+                failureLabel: t('fileDownload.copyLinkFailed'),
+                run: async () => {
+                  await navigator.clipboard.writeText(outcome.link.url)
+                  ctx.get('contextMenus')?.notify(t('fileDownload.linkCopied'), true)
+                },
+              })
+            } else {
+              menus.notify(outcome.reason || t('fileDownload.failed'), false)
+            }
+          },
           openExternalLink: (url) => {
             if (linkOpening.getSnapshot() === 'sidebar' && ctx.get('sidebarRightTabs')?.get('browser') !== undefined) {
               ctx.sidebarRight.openTab('browser', { params: { url } })

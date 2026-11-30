@@ -9,7 +9,7 @@ import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import {
   Button, FenceCodeBlock, IconChevronDownOutlineRegular, MarkdownDelegateProvider, Modal,
-  type MarkdownDelegateFenceInfo, type MarkdownMenuTarget,
+  type MarkdownDelegateFenceInfo, type MarkdownFileDownload, type MarkdownMenuTarget,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { isAtOrOutside } from '../contract/group-tree.ts'
 import type { ChatFlowHookContext, ChatViewSlotProps, OpenFileOptions } from '../contract/slots.ts'
@@ -62,7 +62,7 @@ const MOTION_TAIL_MS = 800
  */
 export function ChatView({
   useSession, useChat, useConversation, useSessions, renderSlot,
-  sessionId, openFile, openExternalLink, resolveFilePath, useContextMenu,
+  sessionId, openFile, openExternalLink, resolveFilePath, requestFileDownloadLink, onFileDownloadOutcome, useContextMenu,
   loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, chatScroll, forkAt,
   usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
 }: ChatViewSlotProps) {
@@ -108,6 +108,14 @@ export function ChatView({
       dialog: t('image.dialog'), close: t('image.close'),
     },
   }), [cwd, t, fileDrag, sessionId])
+  const fileDownload = useMemo<MarkdownFileDownload | undefined>(() => requestFileDownloadLink === undefined ? undefined : {
+    requestLink: requestFileDownloadLink,
+    onOutcome: onFileDownloadOutcome,
+    labels: {
+      download: name => t('fileDownload.badge', { name }),
+      downloading: name => t('fileDownload.downloading', { name }),
+    },
+  }, [requestFileDownloadLink, onFileDownloadOutcome, t])
   const codeLabels = useMemo(() => markdownLabels(t).code, [t])
   // Every fence in the flow dispatches by language; the content is the plain
   // code block, so a language without a layer renders as code without diff rows.
@@ -274,6 +282,7 @@ export function ChatView({
             <MarkdownDelegateProvider
               getTriggerProps={getMarkdownTriggerProps}
               openFile={requestOpenFile}
+              fileDownload={fileDownload}
               openExternalLink={openExternalLink}
               fileImages={fileImages}
               renderCode={renderCode}
