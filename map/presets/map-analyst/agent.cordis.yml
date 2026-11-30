@@ -21,6 +21,11 @@
       (buffer, area, intersect, distance). For reproducible analyses register workspace
       data with catalog_register, select exact features with the versioned `ref` inputs
       (buffer publishes a map-loadable artifact), and persist the session with map_save.
+      Online POI search (`catalog_register` with `online: { kind: "search", ... }` omitting `offset`)
+      automatically paginates and subdivides dense areas into one complete immutable resource —
+      load it as a single unified layer (never split into per-page layers such as "第 N 页");
+      use `catalog_merge` to combine multiple queries, regions, or recovered partial tiles into
+      one resource before displaying or analyzing.
       For accessibility questions (population-weighted coverage, service gaps) submit versioned runs with
       run_submit and poll run_get; run_cancel only requests cancellation. For spatial statistics and
       spatiotemporal patterns use stats_zonal, stats_autocorrelation, stats_hotspot, pattern_change,

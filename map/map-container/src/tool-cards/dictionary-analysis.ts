@@ -17,6 +17,7 @@ const degreesOf = (value: unknown): string | undefined => {
 const TRAVEL_LABELS = { walk: '步行', walking: '步行', drive: '驾车', driving: '驾车', bike: '骑行', cycling: '骑行', transit: '公交' }
 const FORMAT_LABELS = { geojson: 'GeoJSON', csv: 'CSV', kml: 'KML', shapefile: 'Shapefile', shp: 'Shapefile' }
 const CLASS_LABELS = { quantile: '分位数', 'equal-interval': '等间距', natural_breaks: '自然断点', 'natural-breaks': '自然断点', manual: '手动分级' }
+const COVERAGE_LABELS = { complete: '完整', partial: '部分', empty: '空' }
 const featureRefs = field('要素版本', 'total_feature_refs', v => countOf(v, '个'))
 const resourceResult = refResult('resource.ref', '数据版本')
 const outcomeArg = fieldArg('outcome_field', '结果字段')
@@ -27,7 +28,9 @@ const classArgs = [field('字段', 'field', textOf), field('分级方法', 'clas
 /** Data, decision, analysis, visualization, terrain, stream, and scale entries. */
 export const ANALYSIS_ENTRIES = {
   catalog_register: entry('登记数据', 'fetch', [nameArg(), pathArg(), field('在线地址', 'online', textOf), field('坐标系', 'crs', textOf)],
-    [resourceResult, featureRefs, field('已去重', 'deduplicated', yesNoOf), statusResult]),
+    [resourceResult, featureRefs, field('覆盖', 'source.coverage', v => enumOf(v, COVERAGE_LABELS)), field('分幅', 'source.tiles_fetched', v => countOf(v, '幅')), field('页数', 'source.pages_fetched', v => countOf(v, '页')), field('已去重', 'deduplicated', yesNoOf), statusResult]),
+  catalog_merge: entry('合并数据', 'fetch', [nameArg(), field('来源', 'refs', v => lengthOf(v, '份')), field('去重', 'deduplicate', yesNoOf)],
+    [resourceResult, featureRefs, field('已去重', 'merge.deduplicated_feature_count', v => countOf(v, '个')), statusResult]),
   catalog_resolve: entry('查找数据', 'search', [field('关键词', 'query', textOf), refArg('resource', '数据'), field('检索', 'search', textOf)],
     [resourceResult, featureRefs, statusResult]),
   data_import: entry('导入数据', 'fetch', [nameArg(), pathArg(), field('格式', 'format', v => enumOf(v, FORMAT_LABELS)), field('坐标系', 'crs', textOf)],

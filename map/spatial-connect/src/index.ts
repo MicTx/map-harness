@@ -57,9 +57,22 @@ export { FootprintError, resolveFootprintRequest, resolveFootprintsConfig, SPATI
 export type { Footprint, FootprintRequest, FootprintResult, FootprintsConfig, FootprintsSpec, SpatialFootprintsService } from './footprints-contract.ts'
 export {
   SPATIAL_SEARCH_SERVICE, SearchError, resolveSearchConfig, resolveSearchRequest,
-  type SearchErrorCode, type SearchFeature, type SpatialSearchConfig, type SpatialSearchSpec,
-  type SpatialSearchRequest, type SpatialSearchResult, type SpatialSearchService,
+  type SearchErrorCode, type SearchFeature, type SearchKeyOutcome, type SpatialSearchConfig, type SpatialSearchSpec,
+  type SpatialSearchPoiRequest, type SpatialSearchRequest, type SpatialSearchResult, type SpatialSearchService,
 } from './search-contract.ts'
+export {
+  poiFeatureIdentity,
+  splitBboxQuad,
+  stitchPagedSpatial,
+  type StitchBbox,
+  type StitchCoverage,
+  type StitchFailedTile,
+  type StitchOptions,
+  type StitchPage,
+  type StitchPageQuery,
+  type StitchResult,
+  type StitchStats,
+} from './stitch.ts'
 export {
   EMPTY_BODY_SHA256,
   signSigV4,

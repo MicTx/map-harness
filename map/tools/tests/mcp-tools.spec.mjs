@@ -63,6 +63,7 @@ test('the unified catalog serves exactly the fixed spatial tools with identity r
     'attribution_association',
     'attribution_effect',
     'attribution_explain',
+    'catalog_merge',
     'catalog_register',
     'catalog_resolve',
     'data_export',

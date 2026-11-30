@@ -105,7 +105,7 @@
 
 - owner: map-tools 包
 - command: `pnpm --filter @map-harness/map-tools run test`
-- suites: `map/tools/tests/map-tools.spec.mjs`, `map/tools/tests/basemap-admission.spec.mjs`, `map/tools/tests/basemap-tools.spec.mjs`, `map/tools/tests/annotation-protection.spec.mjs`, `map/tools/tests/presentation.spec.mjs`, `map/tools/tests/layer-tools.spec.mjs`, `map/tools/tests/layer-workbench.spec.mjs`, `map/tools/tests/mcp-tools.spec.mjs`, `map/tools/tests/catalog-chain.spec.mjs`, `map/tools/tests/import-csv.spec.mjs`, `map/tools/tests/import-kml.spec.mjs`, `map/tools/tests/import-shapefile.spec.mjs`, `map/tools/tests/import-admission.spec.mjs`, `map/tools/tests/data-import.spec.mjs`, `map/tools/tests/data-serialization.spec.mjs`, `map/tools/tests/data-export.spec.mjs`, `map/tools/tests/data-discovery.spec.mjs`, `map/tools/tests/online-discovery.spec.mjs`, `map/tools/tests/online-discovery-live.spec.mjs`, `map/tools/tests/map-workflow.spec.mjs`, `map/tools/tests/source-method-parity.spec.mjs`, `map/tools/tests/visual-observation.spec.mjs`, `map/tools/tests/map-use.spec.mjs`, `map/tools/tests/map-markup.spec.mjs`, `map/tools/tests/visual-change-tools.spec.mjs`, `map/tools/tests/spatial-workflow.spec.mjs`, `map/tools/tests/geo.spec.mjs`, `map/tools/tests/numeric-answers.spec.mjs`, `map/tools/tests/run-tools.spec.mjs`, `map/tools/tests/stat-tools.spec.mjs`, `map/tools/tests/viz-tools.spec.mjs`, `map/tools/tests/capability-index.spec.mjs`
+- suites: `map/tools/tests/map-tools.spec.mjs`, `map/tools/tests/basemap-admission.spec.mjs`, `map/tools/tests/basemap-tools.spec.mjs`, `map/tools/tests/annotation-protection.spec.mjs`, `map/tools/tests/presentation.spec.mjs`, `map/tools/tests/layer-tools.spec.mjs`, `map/tools/tests/layer-workbench.spec.mjs`, `map/tools/tests/mcp-tools.spec.mjs`, `map/tools/tests/catalog-chain.spec.mjs`, `map/tools/tests/import-csv.spec.mjs`, `map/tools/tests/import-kml.spec.mjs`, `map/tools/tests/import-shapefile.spec.mjs`, `map/tools/tests/import-admission.spec.mjs`, `map/tools/tests/data-import.spec.mjs`, `map/tools/tests/data-serialization.spec.mjs`, `map/tools/tests/data-export.spec.mjs`, `map/tools/tests/data-discovery.spec.mjs`, `map/tools/tests/online-discovery.spec.mjs`, `map/tools/tests/online-discovery-live.spec.mjs`, `map/tools/tests/catalog-merge.spec.mjs`, `map/tools/tests/map-workflow.spec.mjs`, `map/tools/tests/source-method-parity.spec.mjs`, `map/tools/tests/visual-observation.spec.mjs`, `map/tools/tests/map-use.spec.mjs`, `map/tools/tests/map-markup.spec.mjs`, `map/tools/tests/visual-change-tools.spec.mjs`, `map/tools/tests/spatial-workflow.spec.mjs`, `map/tools/tests/geo.spec.mjs`, `map/tools/tests/numeric-answers.spec.mjs`, `map/tools/tests/run-tools.spec.mjs`, `map/tools/tests/stat-tools.spec.mjs`, `map/tools/tests/viz-tools.spec.mjs`, `map/tools/tests/capability-index.spec.mjs`
 - out-of-scope: 向量检索、外部知识图谱和独立语义服务（当前只覆盖关系表、关键词/别名检索与现有 `catalog_resolve` 接线）
 
 ### `tools/`（geo_* 空间分析与数值）
@@ -469,13 +469,13 @@
 - snapshot: none — 本包无模型可见 content/schema 变化（连接能力库；无工具面、无 map change），keyed 录制与既有约定一致为发布前置且需真实 `DEEPSEEK_API_KEY`
 - numeric: none — 协议交换断言为精确字节/状态闭表判定，无数值容差路径
 - perf: none — 一次性验证交换无吞吐面；deadline 界限（1000ms–60000ms）由契约 lane 断言
-- unit: `map/spatial-connect/tests/footprints.spec.mjs` 建筑足迹检索：有界 Overpass 查询、严格解码、有界重试与诚实空页
+- unit: `map/spatial-connect/tests/footprints.spec.mjs` 建筑足迹检索：有界 Overpass 查询、严格解码、有界重试与诚实空页；`map/spatial-connect/tests/search-stitch.spec.mjs` 厂商无关自动翻页与自适应 2×2 四叉树分幅、跨幅去重、多 Key 逐请求轮换与健康上报、默认 fail-closed 与 `allow_partial`、`region` 触顶及取消中止
 - credential: `map/spatial-connect/tests/credential-refresh.spec.mjs` 激活后写入的 key 到达同一 live 检索服务（凭据刷新链路）
 - ops: `map/spatial-connect/tests/live.spec.mjs` key-activated 复验 lane（部署填 `SPATIAL_CONNECT_POSTGRES_*`/`SPATIAL_CONNECT_S3_*`/`SPATIAL_CONNECT_COG_*` 后同一命令对真实端点复验；未设自跳过）；凭据只经环境变量进入、detail/摘要整条脱敏由 contract lane 断言
 
 - owner: `@map-harness/spatial-connect` 包（外部数据连接能力）
 - command: `pnpm --filter @map-harness/spatial-connect run test`
-- suites: `map/spatial-connect/tests/contract.spec.mjs`, `map/spatial-connect/tests/service.spec.mjs`, `map/spatial-connect/tests/postgres.spec.mjs`, `map/spatial-connect/tests/objectstore.spec.mjs`, `map/spatial-connect/tests/cog.spec.mjs`, `map/spatial-connect/tests/live.spec.mjs`, `map/spatial-connect/tests/credential-refresh.spec.mjs`
+- suites: `map/spatial-connect/tests/contract.spec.mjs`, `map/spatial-connect/tests/service.spec.mjs`, `map/spatial-connect/tests/postgres.spec.mjs`, `map/spatial-connect/tests/objectstore.spec.mjs`, `map/spatial-connect/tests/cog.spec.mjs`, `map/spatial-connect/tests/live.spec.mjs`, `map/spatial-connect/tests/credential-refresh.spec.mjs`, `map/spatial-connect/tests/search-stitch.spec.mjs`
 - out-of-scope: 外部数据驻留同步/批量摄取（2026-10-07 决策收缩为连接能力；业务数据只留存本项目）；连接池/长驻会话（一次性验证交换）；数据内容与 schema 校验（连接能力不读业务数据）；TDE/云 KMS 集成（部署环境 adapter）
 
 ### `mcp-transport/`（远程 MCP transport 接入 owner：stdio 跨进程/streamable-HTTP 连接能力——受验证配置面、凭据环境引用、协议级交换与派发）

@@ -56,7 +56,7 @@ pre-step 监听器按序执行：
 
 ## `decision_update` 工具
 
-由 `map-tools` 拥有（与每个模型面 handler 一样），把领域检查委托给本包。输入引用 `goal_revision`、`expected_plan_revision` 与有界更新；拒绝携带稳定码（`GOAL_REVISION_STALE`、`PLAN_REVISION_CONFLICT`、`UNKNOWN_EVIDENCE_REF`、`BUDGET_EXHAUSTED`）。四个 `type:'json'` 参数（`methods`、`steps`、`gaps`、`evidence_refs`）接受已解析值或 JSON 字符串；畸形字符串是点名参数的 `INVALID_ARGUMENT`，解码后的值仍须通过既有 shape 检查。固定的 74 名空间工具集构成完整目录；统一身份表、MCP provider 注册与模型 assemble 全部对照它交叉核对。
+由 `map-tools` 拥有（与每个模型面 handler 一样），把领域检查委托给本包。输入引用 `goal_revision`、`expected_plan_revision` 与有界更新；拒绝携带稳定码（`GOAL_REVISION_STALE`、`PLAN_REVISION_CONFLICT`、`UNKNOWN_EVIDENCE_REF`、`BUDGET_EXHAUSTED`）。四个 `type:'json'` 参数（`methods`、`steps`、`gaps`、`evidence_refs`）接受已解析值或 JSON 字符串；畸形字符串是点名参数的 `INVALID_ARGUMENT`，解码后的值仍须通过既有 shape 检查。固定的 75 名空间工具集构成完整目录；统一身份表、MCP provider 注册与模型 assemble 全部对照它交叉核对。
 
 ## 测试
 

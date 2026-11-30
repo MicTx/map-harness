@@ -30,6 +30,7 @@ import {
   mapEditAnnotation,
   mapMarkChanges,
   catalogRegister,
+  catalogMerge,
   catalogResolve,
   dataImport,
   dataExport,
@@ -745,6 +746,14 @@ const catalogRegisterInput = z.object({
   retry_of: z.number().optional().describe('Seq of this session\'s original catalog_register `tool/call` to retry: returns the already-published version and never re-reads the path.'),
 }).strict()
 
+const catalogMergeInput = z.object({
+  refs: z.array(z.string()).optional().describe('Exact catalog refs (`res-…@vN` or `art-…@vN`) to merge (2..64). Omit only for retry_of.'),
+  name: z.string().optional().describe('Stable resource name for the merged resource; re-merging under one name publishes the next version.'),
+  deduplicate: z.boolean().optional().describe('Deduplicate identical POIs/features across inputs by provider poi_id or normalized geometry + properties; defaults to true.'),
+  authorization: z.string().optional().describe('Authorization domain to publish under; defaults to the local domain.'),
+  retry_of: z.number().optional().describe('Seq of this session\'s original catalog_merge `tool/call` to retry: returns the already-published version without recomputing.'),
+}).strict()
+
 /** `data_import` input mirroring the direct tool's parameters exactly. */
 const dataImportInput = z.object({
   path: z.string().optional().describe('Data file path, workspace-relative; the format comes from the extension or content sniff. Omit only for retry_of.'),
@@ -1031,6 +1040,11 @@ export function registerArcgisMapTools(server: McpServer, resolveExecution: Exec
     description: catalogRegister.description,
     inputSchema: catalogRegisterInput,
   }, (args, context) => executeMapTool(catalogRegister, args, context, resolveExecution))
+
+  server.registerTool('catalog_merge', {
+    description: catalogMerge.description,
+    inputSchema: catalogMergeInput,
+  }, (args, context) => executeMapTool(catalogMerge, args, context, resolveExecution))
 
   server.registerTool('catalog_resolve', {
     description: catalogResolve.description,

@@ -69,6 +69,7 @@ const requiredGeoTools = [
 ]
 const requiredDataChainTools = [
   'catalog_register',
+  'catalog_merge',
   'catalog_resolve',
   'map_save',
   'decision_update',
@@ -1188,6 +1189,172 @@ for (const [legacyPreset, offlineHint, onlineSource] of [[false, false, false], 
       const installedPreset = readFileSync(join(mapHome, '.agent-presets', 'map-analyst', 'agent.cordis.yml'), 'utf8')
       assert.match(installedPreset, /@map-harness\/spatial-context\/agent/)
     }
+  } finally {
+    if (browser) await browser.close()
+    if (app) await stopProcessTree(app)
+    await new Promise(resolveClose => provider.close(resolveClose))
+    rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+test('spatial workflow: online search auto-stitches multi-page and tiled POIs into one single map layer', { timeout: 120_000 }, async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'map-mcp-stitch-e2e-'))
+  const home = join(temp, 'home')
+  const mapHome = join(temp, 'map-home')
+  const workspace = join(temp, 'workspace')
+  mkdirSync(workspace, { recursive: true })
+
+  // 5 unique POIs across quadrants (including one right on the center boundary shared by all 4 quadrants).
+  // splitThreshold=3 triggers a 2x2 quadtree split plus multi-page pagination inside the dense SW quadrant.
+  const pois = [
+    { id: 'u1', name: '乌鲁木齐人民广场', address: '人民路1号', lon: 87.53, lat: 43.73 },
+    { id: 'u2', name: '乌鲁木齐南湖广场', address: '南湖路2号', lon: 87.55, lat: 43.75 },
+    { id: 'u3', name: '乌鲁木齐红山广场', address: '红山路3号', lon: 87.57, lat: 43.77 },
+    { id: 'u4', name: '乌鲁木齐中心边界广场', address: '中轴路0号', lon: 87.60, lat: 43.80 },
+    { id: 'u5', name: '乌鲁木齐高新广场', address: '北京路5号', lon: 87.66, lat: 43.86 },
+  ]
+  let searchRequests = 0
+  let step = 0
+  let stitchedResultText = ''
+  let addLayerResultText = ''
+  let stitchedRef = ''
+
+  const provider = createServer((request, response) => {
+    if (request.url.startsWith('/v2/search?')) {
+      searchRequests += 1
+      const params = new URL(request.url, 'http://fixture').searchParams
+      assert.equal(params.get('tk'), 'stitch-search-key')
+      const args = JSON.parse(params.get('postStr'))
+      const bbox = args.mapBound.split(',').map(Number)
+      const matched = pois.filter(poi => poi.lon >= bbox[0] && poi.lon <= bbox[2] && poi.lat >= bbox[1] && poi.lat <= bbox[3])
+      const slice = matched.slice(args.start, args.start + args.count).map(poi => ({
+        hotPointID: poi.id,
+        name: poi.name,
+        address: poi.address,
+        lonlat: `${String(poi.lon)},${String(poi.lat)}`,
+      }))
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ status: { infocode: 1000 }, count: String(matched.length), pois: slice }))
+      return
+    }
+    let body = ''
+    request.setEncoding('utf8')
+    request.on('data', chunk => { body += chunk })
+    request.on('end', () => {
+      const parsed = JSON.parse(body)
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      if (isTitleRequest(parsed)) {
+        response.end(textResponse('乌鲁木齐广场检索'))
+        return
+      }
+      step += 1
+      if (step === 1) {
+        response.end(toolResponse([{
+          id: 'stitch-register',
+          name: 'catalog_register',
+          input: {
+            name: '乌鲁木齐广场 POI',
+            online: { kind: 'search', query: '乌鲁木齐广场', bbox: [87.5, 43.7, 87.7, 43.9], limit: 2 },
+          },
+        }]))
+      } else if (step === 2) {
+        stitchedResultText = JSON.stringify(parsed.messages)
+        stitchedRef = fromTranscriptOf(parsed, 'res-[a-f0-9-]+@v[0-9]+')
+        response.end(toolResponse([{
+          id: 'stitch-add-layer',
+          name: 'map_add_layer',
+          input: { ref: stitchedRef, name: '乌鲁木齐广场 POI', layer_id: 'urumqi-squares' },
+        }]))
+      } else {
+        addLayerResultText = JSON.stringify(parsed.messages)
+        response.end(textResponse('已完成乌鲁木齐广场全量检索并加载为单个完整图层。'))
+      }
+    })
+  })
+
+  let app
+  let browser
+  try {
+    const providerPort = await listen(provider)
+    const searchPatch = join(temp, 'stitch-search.patch.yml')
+    writeFileSync(searchPatch, [
+      '- id: spatial-connect',
+      '  config:',
+      '    tianditu:',
+      '      apiKeyEnv: COMPOSITION_STITCH_KEY',
+      `      baseUrl: http://127.0.0.1:${String(providerPort)}`,
+      '      splitThreshold: 3',
+      '      minCellSpanDeg: 0.01',
+      '      maxTileDepth: 3',
+      '      retryDelayMs: 0',
+      '',
+    ].join('\n'))
+    app = spawn(process.execPath, [
+      mapBin,
+      '--patch', pickerPatch,
+      '--patch', searchPatch,
+      '--host', '127.0.0.1',
+      '--port', '0',
+      '--no-open',
+    ], {
+      cwd: workspace,
+      env: {
+        ...process.env,
+        MAPHARNESS_HOME: mapHome,
+        DSH_HOME: home,
+        COMPOSITION_STITCH_KEY: 'stitch-search-key',
+        DEEPSEEK_API_KEY: 'composition-test',
+        DEEPSEEK_BASE_URL: `http://127.0.0.1:${String(providerPort)}`,
+        DSH_TELEMETRY_MODE: 'DISABLED',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+    })
+    const stdout = { value: '' }
+    const stderr = { value: '' }
+    app.stdout.setEncoding('utf8')
+    app.stderr.setEncoding('utf8')
+    app.stdout.on('data', chunk => { stdout.value += chunk })
+    app.stderr.on('data', chunk => { stderr.value += chunk })
+    const url = await waitForAppUrl(app, stdout, stderr)
+
+    browser = await chromium.launch({
+      headless: true,
+      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    })
+    const context = await browser.newContext({ locale: 'zh-CN' })
+    await installScopedStorageKey(context)
+    const page = await context.newPage()
+    await useFixtureBasemap(page)
+    const pageErrors = []
+    page.on('pageerror', error => pageErrors.push(String(error)))
+
+    await page.goto(url)
+    await maybeContinueNotice(page)
+    await connectWorkspace(page, workspace)
+    await chooseMapPreset(page)
+    await sendMessage(page, '请全量检索乌鲁木齐广场 POI 并显示在地图上。')
+
+    await waitForCounter(() => step, 3)
+    await page.waitForFunction(() => {
+      const harness = window.__mapHarness
+      return harness instanceof Map
+        && [...harness.values()].filter(value => value.layerCount === 1 && value.engine === 'arcgis-core').length >= 1
+    }, undefined, { timeout: 60_000 })
+
+    const handles = await page.evaluate(() => [...window.__mapHarness.values()].map(value => ({
+      layerCount: value.layerCount,
+      engine: value.engine,
+    })))
+    assert.equal(handles.length, 1)
+    assert.equal(handles[0].layerCount, 1, 'stitched POIs render as a single unified layer instead of per-page layers')
+    assert.ok(searchRequests >= 5, `expected quadtree + multi-page requests, saw ${String(searchRequests)}`)
+    assert.match(stitchedResultText, /\\"coverage\\":\s*\\"complete\\"|"coverage":\s*"complete"/u)
+    assert.match(stitchedResultText, /\\"featureCount\\":\s*5|"featureCount":\s*5/u)
+    assert.match(stitchedResultText, /\\"has_more\\":\s*false|"has_more":\s*false/u)
+    assert.match(addLayerResultText, /urumqi-squares/u)
+    assert.match(addLayerResultText, /\\"total_layers\\":\s*1|"total_layers":\s*1/u)
+    assert.equal(pageErrors.length, 0)
   } finally {
     if (browser) await browser.close()
     if (app) await stopProcessTree(app)

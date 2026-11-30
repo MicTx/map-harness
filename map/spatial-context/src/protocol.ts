@@ -114,6 +114,7 @@ export const FRAME_SPATIAL_TOOL_NAMES = [
   'terrain_viewshed',
   'terrain_slope',
   'catalog_register',
+  'catalog_merge',
   'catalog_resolve',
   'data_import',
   'data_export',

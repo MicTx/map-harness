@@ -43,6 +43,7 @@ export const GEO_TOOL_NAMES = [
 /** The fixed P0b catalog/save tools served by the same internal provider. */
 export const DATA_CHAIN_TOOL_NAMES = [
   'catalog_register',
+  'catalog_merge',
   'catalog_resolve',
   'map_save',
 ] as const

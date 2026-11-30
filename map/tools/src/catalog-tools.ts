@@ -22,22 +22,29 @@ import { SpatialError } from './spatial-errors.ts'
 import {
   CatalogError,
   COPY_LIMIT_NOTE,
+  parseCatalogRef,
   type PendingPublishCall,
   RECALL_NOTE,
   type SessionSpatialCatalog,
   type SpatialCatalogService,
 } from '@map-harness/spatial-catalog'
 import {
+  type GeoJsonFeatureCollection,
   type MapContainerService,
   type MapProjectionState,
 } from '@map-harness/map-container'
 import type { Session } from '@deepseek-ai/dsh-session'
-import { assertCrsSupported, readBoundedWorkspaceFile, type GeoSource } from './geo-source.ts'
+import { assertCrsSupported, loadGeoJsonString, readBoundedWorkspaceFile, type GeoSource } from './geo-source.ts'
 import { isWgs84FamilyCrs, MAX_REGISTER_BYTES } from '@map-harness/spatial-catalog'
 import { renderJson } from './output.ts'
 import { serviceOf } from './service-context.ts'
 import { decodeJsonParam } from './json-param.ts'
-import { SPATIAL_SEARCH_SERVICE, type SpatialSearchService, type SpatialSearchResult } from '@map-harness/spatial-connect'
+import {
+  poiFeatureIdentity,
+  SPATIAL_SEARCH_SERVICE,
+  type SpatialSearchService,
+  type SpatialSearchResult,
+} from '@map-harness/spatial-connect'
 
 /** The tool session a catalog tool requires (inferred; no extra package dep). */
 export type ToolSession = NonNullable<ToolRunContext['agent']>['session']
@@ -81,7 +88,7 @@ function mapServiceOf(exec: ToolRunContext): MapContainerService {
  * style publisher, the terrain line-of-sight tool, the stream
  * materialization tool, and the scale scan publisher.
  */
-export type PublishToolName = 'catalog_register' | 'data_import' | 'data_export' | 'geo_buffer' | 'geo_union' | 'geo_difference' | 'stats_zonal' | 'stats_autocorrelation' | 'stats_hotspot' | 'pattern_change' | 'pattern_cluster' | 'pattern_flow' | 'attribution_association' | 'attribution_explain' | 'attribution_effect' | 'forecast_validate' | 'forecast_fit' | 'forecast_predict' | 'scenario_compare' | 'location_allocate' | 'viz_create_style' | 'viz_density' | 'viz_export_kml' | 'viz_aggregate' | 'geo_line_of_sight' | 'terrain_viewshed' | 'stream_materialize' | 'scale_scan'
+export type PublishToolName = 'catalog_register' | 'catalog_merge' | 'data_import' | 'data_export' | 'geo_buffer' | 'geo_union' | 'geo_difference' | 'stats_zonal' | 'stats_autocorrelation' | 'stats_hotspot' | 'pattern_change' | 'pattern_cluster' | 'pattern_flow' | 'attribution_association' | 'attribution_explain' | 'attribution_effect' | 'forecast_validate' | 'forecast_fit' | 'forecast_predict' | 'scenario_compare' | 'location_allocate' | 'viz_create_style' | 'viz_density' | 'viz_export_kml' | 'viz_aggregate' | 'geo_line_of_sight' | 'terrain_viewshed' | 'stream_materialize' | 'scale_scan'
 
 /**
  * Resolve the accepted publish `tool/call` this execution pairs with, through
@@ -116,7 +123,7 @@ function renderCatalogJson(value: JsonValue): ReturnType<typeof renderJson> {
 }
 
 /** Shared model guidance for the optional online source request. */
-export const ONLINE_SOURCE_DESCRIPTION = 'Fetch and register Tianditu data: {kind:"geocode",query} for one address candidate; {kind:"reverse",point:[lon,lat]}; {kind:"search",query,bbox:[west,south,east,north] OR region:"administrative code",limit?:1..20,offset?:0..10000,level?:1..18}; {kind:"district",query,boundary?:boolean}. Search requires exactly one bbox or region; no default city. A center+radius query has no native form: derive the bbox with r in degrees — west/east = lon∓r/(111.32*cos(latRad)), south/north = lat∓r/111.32 (r_km/111.32 for degree conversion). Pull the next page by repeating with offset = the returned next_offset under the SAME name; that publishes the next version of the resource, so both pages stay addressable by exact ref. Coordinates use CGCS2000 geographic (EPSG:4490). Search defaults to limit 10/offset 0/level 12; district boundary defaults false. Requires a configured provider; mutually exclusive with path/crs.'
+export const ONLINE_SOURCE_DESCRIPTION = 'Fetch and register Tianditu data: {kind:"geocode",query} for one address candidate; {kind:"reverse",point:[lon,lat]}; {kind:"search",query,bbox:[west,south,east,north] OR region:"administrative code",limit?:1..20,offset?:0..10000,level?:1..18,stitch?:boolean,allow_partial?:boolean}; {kind:"district",query,boundary?:boolean}. Search requires exactly one bbox or region; no default city. A center+radius query has no native form: derive the bbox with r in degrees — west/east = lon∓r/(111.32*cos(latRad)), south/north = lat∓r/111.32 (r_km/111.32 for degree conversion). When offset is omitted (default stitch: true), search automatically paginates exhaustively and adaptively subdivides dense bboxes (2x2 quadtree), deduplicating across pages/tiles into ONE complete immutable resource with no artificial count or page cap; pass explicit offset or stitch:false only when you specifically need a single page. Exhausted tile/page failures reject registration by default so incomplete data never corrupts spatial analysis; pass allow_partial:true to keep collected POIs with failed_tiles and later combine recovered tiles or separate queries with catalog_merge. Coordinates use CGCS2000 geographic (EPSG:4490). Search defaults to limit 20 when stitched (10 single-page) and level 12; district boundary defaults false. Requires a configured provider; mutually exclusive with path/crs.'
 
 /** `catalog_register`: copy, validate, and publish one immutable resource version. */
 export const catalogRegister = defineTool({
@@ -274,6 +281,22 @@ export const catalogRegister = defineTool({
           request: JSON.parse(JSON.stringify(fetched.request)) as JsonValue,
           result_status: fetched.data.features.length === 0 ? 'empty' : 'found',
           total: fetched.total, has_more: fetched.hasMore, next_offset: fetched.nextOffset,
+          ...(fetched.stitch === undefined ? {} : {
+            coverage: fetched.stitch.coverage,
+            pages_fetched: fetched.stitch.pagesFetched,
+            tiles_fetched: fetched.stitch.tilesFetched,
+            deduplicated_count: fetched.stitch.deduplicatedCount,
+            truncated: fetched.stitch.truncated,
+            ...(fetched.stitch.failedTiles.length === 0 ? {} : {
+              failed_tiles: fetched.stitch.failedTiles.map(tile => ({
+                ...(tile.bbox === undefined ? {} : { bbox: [...tile.bbox] }),
+                offset: tile.offset,
+                depth: tile.depth,
+                code: tile.code,
+                reason: tile.reason,
+              })),
+            }),
+          }),
         },
         preview: fetched.data.features.slice(0, 5).map((feature, index) => ({
           feature_index: index, name: feature.properties.name ?? '', geometry_type: feature.geometry.type,
@@ -284,6 +307,203 @@ export const catalogRegister = defineTool({
         ...(fetched?.limitations ?? []),
         'the registered copy is immutable: re-registering changed source bytes publishes a new version',
         'only Point/LineString/Polygon layers are display-supported; Multi* geometries analyze but are refused at map_add_layer',
+      ],
+      meta,
+    }
+  },
+})
+
+/** Maximum number of catalog refs accepted in a single `catalog_merge` call. */
+const MAX_MERGE_REFS = 64
+
+/** `catalog_merge`: combine two or more immutable catalog resources/artifacts into one unified resource. */
+export const catalogMerge = defineTool({
+  name: 'catalog_merge',
+  description:
+    'Merge two or more exact catalog resources or artifacts (`res-…@vN` / `art-…@vN`) from the same authorization '
+    + 'domain into one new immutable catalog resource (`res-…@vN`) usable by map_add_layer and every spatial analysis '
+    + 'tool. Useful for combining separate online queries, multiple regions, or recovered partial tiles into a single '
+    + 'layer. Deduplicates identical POIs/features across inputs by default. Retry returns the original publication '
+    + 'without recomputing.',
+  parameters: {
+    refs: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Exact catalog refs (`res-…@vN` or `art-…@vN`) to merge (2..64). Omit only for retry_of.',
+    },
+    name: { type: 'string', description: 'Stable resource name for the merged resource; re-merging under one name publishes the next version.' },
+    deduplicate: { type: 'boolean', description: 'Deduplicate identical POIs/features across inputs by provider poi_id or normalized geometry + properties; defaults to true.' },
+    authorization: { type: 'string', description: 'Authorization domain to publish under; defaults to the local domain.' },
+    retry_of: { type: 'number', description: 'Seq of this session\'s original catalog_merge `tool/call` to retry: returns the already-published version without recomputing.' },
+  },
+  output: {
+    schema: { type: 'json' },
+    render: (_args, value) => renderCatalogJson(value),
+    presentationMeta: (_args, value) => (value as { meta?: JsonValue }).meta ?? null,
+  },
+  async execute(args, exec) {
+    exec.signal.throwIfAborted()
+    const { refs, name, deduplicate, authorization, retry_of: retryOf } = args as {
+      refs?: unknown
+      name?: string
+      deduplicate?: unknown
+      authorization?: string
+      retry_of?: number
+    }
+    const session = sessionOf(exec)
+    const catalog = catalogServiceOf(exec)
+    const publishDomain = catalog.deploymentDomain()
+    if (authorization !== undefined && authorization !== publishDomain) {
+      throw new SpatialError(
+        'INVALID_ARGUMENT',
+        `authorization "${authorization}" is not this deployment's domain ("${publishDomain}"); the publish domain comes from the deployment, not from model parameters`,
+      )
+    }
+    const pending = requirePendingPublish(exec, catalog, session as Session, 'catalog_merge')
+    if (retryOf !== undefined) {
+      if (refs !== undefined) {
+        throw new SpatialError('INVALID_ARGUMENT', 'retry_of is mutually exclusive with refs')
+      }
+      const published = await catalog.lookupPublication('register', retryOf)
+      if (published === undefined) {
+        throw new CatalogError('CATALOG_OPERATION_NOT_PUBLISHED', `call seq ${retryOf} has no published registration in this session`)
+      }
+      const { resource } = await catalog.readResourceBytes(published.resultRef, publishDomain, MAX_REGISTER_BYTES)
+      return {
+        status: 'succeeded',
+        resource: {
+          ref: resource.ref,
+          version: resource.version,
+          contentDigest: resource.contentDigest,
+          schemaDigest: resource.schemaDigest,
+          featureCount: resource.featureCount,
+          geometryTypes: [...resource.geometryTypes],
+          nativeCrs: resource.nativeCrs,
+          coordinateConvention: resource.coordinateConvention,
+          extent: resource.extent === null ? null : resource.extent.map(value => Math.round(value * 1e6) / 1e6),
+        },
+        feature_refs: [],
+        total_feature_refs: 0,
+        deduplicated: true,
+        retry_of: retryOf,
+        limitations: [
+          'returned from the original publication; source refs were not re-read',
+        ],
+        meta: buildCatalogResultMeta({
+          operation: 'register',
+          resources: [{
+            ref: resource.ref,
+            contentDigest: resource.contentDigest,
+            schemaDigest: resource.schemaDigest,
+            nativeCrs: resource.nativeCrs,
+            featureCount: resource.featureCount,
+            authorization: resource.authorization,
+          }],
+        }),
+      }
+    }
+    if (!Array.isArray(refs) || refs.length < 2 || refs.length > MAX_MERGE_REFS
+      || !refs.every(item => typeof item === 'string' && item.trim().length > 0)) {
+      throw new SpatialError('INVALID_ARGUMENT', `catalog_merge requires refs to be an array of 2..${String(MAX_MERGE_REFS)} exact catalog refs`)
+    }
+    if (deduplicate !== undefined && typeof deduplicate !== 'boolean') {
+      throw new SpatialError('INVALID_ARGUMENT', 'deduplicate must be a boolean')
+    }
+    const shouldDeduplicate = deduplicate ?? true
+    const inputRefs = refs.map(item => item.trim())
+    const mergedFeatures: GeoJsonFeatureCollection['features'] = []
+    const seen = new Set<string>()
+    const sourceCrsSet = new Set<string>()
+    let inputFeatureCount = 0
+    let deduplicatedFeatureCount = 0
+    let reprojected = false
+
+    for (const ref of inputRefs) {
+      exec.signal.throwIfAborted()
+      const parsed = parseCatalogRef(ref)
+      const loaded = parsed.kind === 'artifact'
+        ? await catalog.readArtifactBytes(ref, publishDomain)
+        : await catalog.readResourceBytes(ref, publishDomain, MAX_REGISTER_BYTES)
+      const sourceCrs = 'artifact' in loaded ? loaded.artifact.analysisCrs : loaded.resource.nativeCrs
+      sourceCrsSet.add(sourceCrs)
+      if (!isWgs84FamilyCrs(sourceCrs)) reprojected = true
+      const collection = loadGeoJsonString(loaded.bytes, sourceCrs)
+      for (const feature of collection.features) {
+        inputFeatureCount += 1
+        if (shouldDeduplicate) {
+          const identity = poiFeatureIdentity({ geometry: feature.geometry, properties: feature.properties ?? null })
+          if (seen.has(identity)) {
+            deduplicatedFeatureCount += 1
+            continue
+          }
+          seen.add(identity)
+        }
+        mergedFeatures.push(feature)
+      }
+    }
+
+    const singleCrs = sourceCrsSet.size === 1 ? [...sourceCrsSet][0]! : undefined
+    const nativeCrs = singleCrs !== undefined && isWgs84FamilyCrs(singleCrs) ? singleCrs : 'EPSG:4326'
+    const bytes = Buffer.from(JSON.stringify({ type: 'FeatureCollection', features: mergedFeatures }), 'utf8')
+    if (bytes.byteLength > MAX_REGISTER_BYTES) {
+      throw new SpatialError('RESOURCE_TOO_LARGE', `merged resource payload exceeds the ${String(MAX_REGISTER_BYTES)} byte limit`)
+    }
+    exec.signal.throwIfAborted()
+    const { resource, featureRefs, deduplicated } = await catalog.register({
+      ...(name === undefined ? {} : { name }),
+      bytes,
+      sourceLabel: `merge:${inputRefs.join(',')}`,
+      nativeCrs,
+      enforceWgs84Range: true,
+      authorization: publishDomain,
+      sessionId: session.id,
+      sourceCallSeq: pending.callSeq,
+    })
+    const meta: JsonValue = buildCatalogResultMeta({
+      operation: 'register',
+      resources: [{
+        ref: resource.ref,
+        contentDigest: resource.contentDigest,
+        schemaDigest: resource.schemaDigest,
+        nativeCrs: resource.nativeCrs,
+        featureCount: resource.featureCount,
+        authorization: resource.authorization,
+      }],
+    })
+    return {
+      status: 'succeeded',
+      resource: {
+        ref: resource.ref,
+        version: resource.version,
+        contentDigest: resource.contentDigest,
+        schemaDigest: resource.schemaDigest,
+        featureCount: resource.featureCount,
+        geometryTypes: [...resource.geometryTypes],
+        nativeCrs: resource.nativeCrs,
+        coordinateConvention: resource.coordinateConvention,
+        extent: resource.extent === null ? null : resource.extent.map(value => Math.round(value * 1e6) / 1e6),
+      },
+      feature_refs: featureRefs.slice(0, 64).map(entry => ({
+        feature_ref: entry.featureRef,
+        original_id: entry.originalId,
+        feature_index: entry.featureIndex,
+      })),
+      total_feature_refs: featureRefs.length,
+      deduplicated,
+      merge: {
+        input_refs: inputRefs,
+        input_feature_count: inputFeatureCount,
+        merged_feature_count: mergedFeatures.length,
+        deduplicated_feature_count: deduplicatedFeatureCount,
+        deduplicate: shouldDeduplicate,
+        native_crs: nativeCrs,
+      },
+      limitations: [
+        ...(reprojected ? ['projected input coordinates were normalized to WGS84 (EPSG:4326) during merge'] : []),
+        ...(shouldDeduplicate
+          ? ['cross-input duplicates were removed by provider poi_id or normalized geometry and properties']
+          : ['deduplication was disabled; overlapping features across inputs were preserved verbatim']),
+        'the registered copy is immutable: re-merging changed inputs publishes a new version',
       ],
       meta,
     }
