@@ -5,6 +5,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { DesktopFileActions, FileActions } from '../types.ts'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { registerFileMenus } from './context-menus.tsx'
+import { DeliveryDownloadAction, type DeliveryDownloadInjected } from './DeliveryDownloadAction.tsx'
+import { createSessionFiles } from './session-files.ts'
 import { zh, en, ja, es, fr, de, ru, pt, type FileActionKey } from './locales.ts'
 import { BrowserFileActions } from './files.ts'
 
@@ -34,6 +36,12 @@ export function apply(ctx: Context): void {
         'file-actions.save': IconSaveOutlineRegular,
       })) yield child.slots.register({ name: 'contextMenu.icon', key }, Icon)
     })
-    registerFileMenus(child, actions, child.locale.bind('fileActions'))
+    const t = child.locale.bind('fileActions')
+    const files = createSessionFiles(child, actions, t)
+    registerFileMenus(child, actions, files, t)
+    const deliveryInjected = (): DeliveryDownloadInjected => ({ download: files.downloadSessionFile })
+    child.slots.inject('deliverables.file.actions', () => child.slots.register({
+      name: 'deliverables.file.actions', id: 'file-actions.download', order: 100, locale: 'fileActions', inject: deliveryInjected,
+    }, DeliveryDownloadAction))
   })
 }

@@ -13,6 +13,7 @@ import type { FileActionSource, FileSaveResult } from '@deepseek-ai/dsh-client-u
 import { OpenInAppPathController } from '../src/client/open-path.ts'
 import { OpenInAppController } from '../src/client/controller.ts'
 import { registerFileMenus } from '@deepseek-ai/dsh-client-ui-file-actions/src/client/context-menus.tsx'
+import { createSessionFiles } from '@deepseek-ai/dsh-client-ui-file-actions/src/client/session-files.ts'
 import { registerContextMenus } from '../src/client/context-menus.tsx'
 import type { OpenInAppToastSource } from '../src/client/open-toast.tsx'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -61,7 +62,7 @@ async function boot() {
   ctx.provide('sidebarRightTabs', { get: browserTab } as never)
   const fiber = ctx.plugin({ apply: (plugin: Context) => {
     registerContextMenus(plugin, paths, key => key, directories, report)
-    registerFileMenus(plugin, ctx.fileActions, key => key)
+    registerFileMenus(plugin, ctx.fileActions, createSessionFiles(plugin, ctx.fileActions, key => key), key => key)
   } })
   await fiber.await()
   onTestFinished(async () => { registry.dispose(); await ctx.fiber.dispose() })

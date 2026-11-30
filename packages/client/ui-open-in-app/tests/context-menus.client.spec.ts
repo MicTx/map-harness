@@ -9,6 +9,7 @@ import { MenuRegistry } from '@deepseek-ai/dsh-client-ui-context-menu/src/client
 import { OpenInAppPathController } from '../src/client/open-path.ts'
 import { OpenInAppController } from '../src/client/controller.ts'
 import { registerFileMenus } from '@deepseek-ai/dsh-client-ui-file-actions/src/client/context-menus.tsx'
+import { createSessionFiles } from '@deepseek-ai/dsh-client-ui-file-actions/src/client/session-files.ts'
 import { registerContextMenus } from '../src/client/context-menus.tsx'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -41,7 +42,7 @@ it('offers image actions on file targets, copies absolute paths, and keeps save 
   const directories = new OpenInAppController()
   const fiber = ctx.plugin({ apply: (plugin: Context) => {
     registerContextMenus(plugin, paths, key => key, directories, vi.fn())
-    registerFileMenus(plugin, ctx.fileActions, key => key)
+    registerFileMenus(plugin, ctx.fileActions, createSessionFiles(plugin, ctx.fileActions, key => key), key => key)
   } })
   await fiber.await()
   try {

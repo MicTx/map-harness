@@ -244,6 +244,8 @@ fs.appendFileSync(${JSON.stringify(openLog)}, JSON.stringify({ path, action, con
           report.querySelector<HTMLButtonElement>('[data-open-target] button'),
           'report open action',
         )
+        const nativeControl = requiredElement(open.closest('[data-open-target]'), 'report native control').getBoundingClientRect()
+        const download = requiredElement(report.querySelector('[data-delivery-download]'), 'report download action').getBoundingClientRect()
         const icon = requiredElement(report.querySelector<SVGElement>('svg'), 'report icon')
         const secondCard = requiredElement(cards[1], 'second card')
         const answerRect = answer.getBoundingClientRect()
@@ -263,6 +265,10 @@ fs.appendFileSync(${JSON.stringify(openLog)}, JSON.stringify({ path, action, con
           titleFontSize: getComputedStyle(title).fontSize,
           descriptionFontSize: getComputedStyle(description).fontSize,
           openFontSize: getComputedStyle(open).fontSize,
+          downloadHeight: download.height,
+          nativeHeight: nativeControl.height,
+          downloadLeftGap: download.left - nativeControl.right,
+          downloadVerticalOffset: download.top - nativeControl.top,
         }
       })
       expect(geometry.answerToPresented).toBeCloseTo(16, 1)
@@ -275,6 +281,9 @@ fs.appendFileSync(${JSON.stringify(openLog)}, JSON.stringify({ path, action, con
       expect(geometry.titleFontSize).toBe('13px')
       expect(geometry.descriptionFontSize).toBe('10px')
       expect(geometry.openFontSize).toBe('11px')
+      expect(geometry.downloadHeight).toBe(geometry.nativeHeight)
+      expect(geometry.downloadLeftGap).toBeGreaterThan(0)
+      expect(geometry.downloadVerticalOffset).toBeCloseTo(0, 1)
       await page.setViewportSize({ width: 480, height: 900 })
       await page.locator('[data-sidebar-collapsed="true"]').waitFor({ state: 'attached' })
       const row = page.locator('[data-presented-files-row]')

@@ -30,4 +30,4 @@
 }
 .toggle svg { flex: none; width: 14px; height: 14px; }
 @container (max-width: 620px) { .presented { grid-template-columns: minmax(0, 1fr); } }
-.actions { display: inline-flex; flex: none; pointer-events: auto; }
+.actions { display: inline-flex; flex: none; gap: 4px; align-items: center; pointer-events: auto; }
