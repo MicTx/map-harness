@@ -31,7 +31,7 @@ export interface MarkdownDelegateFenceInfo {
   readonly meta?: string | undefined
 }
 
-/** Minted backend download link returned for one local file path. */
+/** Minted backend download link returned for one local file or companion bundle path. */
 export interface MarkdownFileDownloadLink {
   /** Absolute or app-relative download URL served by the Host. */
   readonly url: string
@@ -39,6 +39,10 @@ export interface MarkdownFileDownloadLink {
   readonly filename: string
   /** Epoch milliseconds when this link expires, when time-limited. */
   readonly expiresAt?: number | undefined
+  /** Whether the Host packages companion files or a directory into a ZIP archive on demand. */
+  readonly bundled?: boolean | undefined
+  /** Number of regular files packaged when `bundled` is true. */
+  readonly fileCount?: number | undefined
 }
 
 /** Backend download link minting and localized badge labels supplied by the Markdown owner. */

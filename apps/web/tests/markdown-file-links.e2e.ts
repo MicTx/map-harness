@@ -98,6 +98,67 @@ function changedDirectoryFixture(path: string): string {
   ].join('\n')
 }
 
+/** Build a settled turn referencing multi-file GIS companions, a .gdb directory, and a standalone raster. */
+function gisBundleLinksFixture(): string {
+  const session = Session.create(brandString<SessionId>('gis-bundle-links-source'))
+  session.append('turn/start', { turn: 1 })
+  const user = session.append('user/message', createUserMessage({
+    content: [{ type: 'text', text: 'Link the GIS outputs for download.' }], source: { kind: 'user' },
+  }), { surfaceOp: 'append' })
+  session.append('session/title', { title: 'GIS bundle downloads', messageSeqs: [user.seq], source: { kind: 'fallback' } })
+  session.append('step/start', { turn: 1, step: 1 })
+  session.append('assistant/message', {
+    turn: 1, step: 1, stream: [],
+    message: createAssistantMessage({
+      content: [{
+        type: 'text',
+        text: '[roads.shp](gis/roads.shp) · [dem.tif](gis/dem.tif) · [city.gdb](gis/city.gdb) · [standalone.tif](gis/standalone.tif)',
+      }],
+      source: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
+    }),
+  }, { surfaceOp: 'append' })
+  session.append('step/end', { turn: 1, step: 1 })
+  session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  return [
+    JSON.stringify({
+      type: 'session', version: SESSION_FORMAT_VERSION, id: '{{sessionId}}', createdAt: 0,
+      cwd: '{{cwd}}', isSeeded: false, delegationDepth: 0,
+    }),
+    ...session.snapshotEvents().map(event => JSON.stringify(event)),
+    '',
+  ].join('\n')
+}
+
+/** Parse entry names and stored payloads from a ZIP archive returned by the download endpoint. */
+function unzipStoredEntries(raw: ArrayBuffer): Map<string, string> {
+  const buf = Buffer.from(raw)
+  let eocd = -1
+  for (let i = buf.length - 22; i >= 0; i--) {
+    if (buf.readUInt32LE(i) === 0x06054B50) {
+      eocd = i
+      break
+    }
+  }
+  expect(eocd).toBeGreaterThanOrEqual(0)
+  const count = buf.readUInt16LE(eocd + 10)
+  let cursor = buf.readUInt32LE(eocd + 16)
+  const out = new Map<string, string>()
+  for (let i = 0; i < count; i++) {
+    const compSize = buf.readUInt32LE(cursor + 20)
+    const nameLen = buf.readUInt16LE(cursor + 28)
+    const extraLen = buf.readUInt16LE(cursor + 30)
+    const commentLen = buf.readUInt16LE(cursor + 32)
+    const localOffset = buf.readUInt32LE(cursor + 42)
+    const name = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8')
+    const localNameLen = buf.readUInt16LE(localOffset + 26)
+    const localExtraLen = buf.readUInt16LE(localOffset + 28)
+    const start = localOffset + 30 + localNameLen + localExtraLen
+    out.set(name, buf.subarray(start, start + compSize).toString('utf8'))
+    cursor += 46 + nameLen + extraLen + commentLen
+  }
+  return out
+}
+
 describe('web e2e: Markdown file links', () => {
   let scaffold: WebScaffold
   let browser: Browser
@@ -344,6 +405,104 @@ describe('web e2e: Markdown file links', () => {
     const artifacts = fileURLToPath(new URL('../../../.artifacts', import.meta.url))
     await mkdir(artifacts, { recursive: true })
     await page.screenshot({ path: join(artifacts, 'changed-directory-file-links.png'), animations: 'disabled' })
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
+  })
+
+  it('bundles .shp, .tif sidecars, and .gdb directories into on-demand external ZIP downloads', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-gis-bundle-download'))
+    const gisDir = join(scaffold.workspaceCwd, 'gis')
+    const gdbDir = join(gisDir, 'city.gdb')
+    await mkdir(gdbDir, { recursive: true })
+    await writeFile(join(gisDir, 'roads.shp'), 'SHP-BIN')
+    await writeFile(join(gisDir, 'roads.shx'), 'SHX-BIN')
+    await writeFile(join(gisDir, 'roads.dbf'), 'DBF-BIN')
+    await writeFile(join(gisDir, 'roads.prj'), 'WGS84')
+    await writeFile(join(gisDir, 'roads.geojson'), '{"unrelated":true}')
+    await writeFile(join(gisDir, 'dem.tif'), 'TIF-BIN')
+    await writeFile(join(gisDir, 'dem.tfw'), '1\n0\n0\n-1\n0\n0\n')
+    await writeFile(join(gisDir, 'dem.tif.aux.xml'), '<PAMDataset/>')
+    await writeFile(join(gisDir, 'dem.tif.ovr'), 'OVR-BIN')
+    await writeFile(join(gisDir, 'dem.txt'), 'unrelated')
+    await writeFile(join(gdbDir, 'gdb'), 'GDB-HEADER')
+    await writeFile(join(gdbDir, 'a00000001.gdbtable'), 'GDB-TABLE')
+    await writeFile(join(gdbDir, 'a00000001.gdbtablx'), 'GDB-INDEX')
+    await writeFile(join(gisDir, 'standalone.tif'), 'STANDALONE-TIF')
+
+    const id = await seedSession(scaffold, gisBundleLinksFixture(), 'gis-bundle-downloads')
+    await page.reload({ waitUntil: 'load' })
+    const workspace = page.getByRole('treeitem').first()
+    await workspace.waitFor()
+    if (await workspace.getAttribute('aria-expanded') !== 'true') await workspace.click()
+    await page.locator(`[data-row-key="session:${id}"]`).click()
+
+    const cases = [
+      {
+        path: 'gis/roads.shp',
+        zipName: 'roads.zip',
+        count: 4,
+        entries: {
+          'roads.dbf': 'DBF-BIN',
+          'roads.prj': 'WGS84',
+          'roads.shp': 'SHP-BIN',
+          'roads.shx': 'SHX-BIN',
+        },
+      },
+      {
+        path: 'gis/dem.tif',
+        zipName: 'dem.zip',
+        count: 4,
+        entries: {
+          'dem.tfw': '1\n0\n0\n-1\n0\n0\n',
+          'dem.tif': 'TIF-BIN',
+          'dem.tif.aux.xml': '<PAMDataset/>',
+          'dem.tif.ovr': 'OVR-BIN',
+        },
+      },
+      {
+        path: 'gis/city.gdb',
+        zipName: 'city.gdb.zip',
+        count: 3,
+        entries: {
+          'city.gdb/a00000001.gdbtable': 'GDB-TABLE',
+          'city.gdb/a00000001.gdbtablx': 'GDB-INDEX',
+          'city.gdb/gdb': 'GDB-HEADER',
+        },
+      },
+    ] as const
+
+    for (const item of cases) {
+      const badge = page.locator(`[data-file-download-badge="${item.path}"]`)
+      await badge.waitFor()
+      const downloadPromise = page.waitForEvent('download')
+      await badge.click()
+      const download = await downloadPromise
+      expect(download.suggestedFilename()).toBe(item.zipName)
+      expect(await badge.getAttribute('data-download-bundled')).toBe('true')
+      const alert = page.getByRole('alert').filter({ hasText: `Downloading ${item.zipName} (${item.count} files)` })
+      await alert.waitFor()
+      await alert.getByRole('button', { name: 'Copy link', exact: true }).waitFor()
+
+      const externalUrl = await badge.getAttribute('data-download-url')
+      expect(externalUrl).toMatch(new RegExp(`/downloads/[A-Za-z0-9_-]{32}/${item.zipName.replaceAll('.', '\\.')}$`, 'u'))
+      const res = await fetch(externalUrl!)
+      expect(res.status).toBe(200)
+      expect(res.headers.get('content-type')).toBe('application/zip')
+      const unpacked = unzipStoredEntries(await res.arrayBuffer())
+      expect(Object.fromEntries(unpacked)).toEqual(item.entries)
+    }
+
+    const standaloneBadge = page.locator('[data-file-download-badge="gis/standalone.tif"]')
+    const singleDownloadPromise = page.waitForEvent('download')
+    await standaloneBadge.click()
+    const singleDownload = await singleDownloadPromise
+    expect(singleDownload.suggestedFilename()).toBe('standalone.tif')
+    expect(await standaloneBadge.getAttribute('data-download-bundled')).toBeNull()
+    const singleUrl = await standaloneBadge.getAttribute('data-download-url')
+    const singleRes = await fetch(singleUrl!)
+    expect(singleRes.status).toBe(200)
+    expect(singleRes.headers.get('content-type')).toBe('image/tiff')
+    expect(await singleRes.text()).toBe('STANDALONE-TIF')
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
   })

@@ -50,6 +50,36 @@ describe('requestSessionFileDownloadLink', () => {
     })
   })
 
+  it('parses optional bundled and fileCount metadata returned for multi-file and directory archives', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        url: 'downloads/token12345678901234567890123456/roads.gdb.zip',
+        filename: 'roads.gdb.zip',
+        expiresAt: 1_900_000_000_000,
+        bundled: true,
+        fileCount: 6,
+      }),
+    )
+    const link = await requestSessionFileDownloadLink(
+      SESSION_ID,
+      'data/roads.gdb',
+      path => `/workspace/${path}`,
+      MESSAGES,
+    )
+    expect(link).toEqual({
+      url: new URL('downloads/token12345678901234567890123456/roads.gdb.zip', document.baseURI).href,
+      filename: 'roads.gdb.zip',
+      expiresAt: 1_900_000_000_000,
+      bundled: true,
+      fileCount: 6,
+    })
+    expect(zh['fileDownload.bundledStarted']).toContain('{name}')
+    expect(zh['fileDownload.bundledStarted']).toContain('{count}')
+    expect(en['fileDownload.bundledStarted']).toContain('{name}')
+    expect(en['fileDownload.bundledStarted']).toContain('{count}')
+  })
+
   it.each([
     [404, MESSAGES.notFound],
     [413, MESSAGES.tooLarge],

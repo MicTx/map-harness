@@ -149,6 +149,38 @@ describe('InlineFileDownloadBadge in Markdown', () => {
     expect(requestLink).toHaveBeenCalledTimes(3)
   })
 
+  it('exposes data-download-bundled and forwards bundled metadata when a multi-file ZIP is minted', async () => {
+    const link: MarkdownFileDownloadLink = {
+      url: 'http://127.0.0.1/downloads/zip123/roads.zip',
+      filename: 'roads.zip',
+      expiresAt: Date.now() + 600_000,
+      bundled: true,
+      fileCount: 4,
+    }
+    const onOutcome = vi.fn()
+    const clicks: { href: string; download: string }[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicks.push({ href: this.href, download: this.download })
+    })
+
+    const view = render(
+      <MarkdownDelegateProvider
+        openFile={vi.fn()}
+        fileDownload={makeFileDownload({ requestLink: vi.fn(async () => link), onOutcome })}
+      >
+        <MarkdownText text={'[roads.shp](data/roads.shp)'} />
+      </MarkdownDelegateProvider>,
+    )
+    const badge = view.getByRole('button', { name: 'Download roads.shp' }) as HTMLButtonElement
+    expect(badge.getAttribute('data-download-bundled')).toBeNull()
+
+    fireEvent.click(badge)
+    await waitFor(() => { expect(badge.getAttribute('data-state')).toBe('ready') })
+    expect(badge.getAttribute('data-download-bundled')).toBe('true')
+    expect(clicks).toEqual([{ href: link.url, download: 'roads.zip' }])
+    expect(onOutcome).toHaveBeenCalledWith({ ok: true, link })
+  })
+
   it('suppresses download badges while Markdown is streaming', () => {
     const view = render(
       <MarkdownDelegateProvider openFile={vi.fn()} fileDownload={makeFileDownload()}>
