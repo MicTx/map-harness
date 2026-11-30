@@ -55,6 +55,7 @@ import {
   layerSetStyle,
   mapUndo,
   catalogRegister,
+  catalogMerge,
   catalogResolve,
   dataImport,
   dataExport,
@@ -101,7 +102,7 @@ import { createArcgisMcpRuntime } from '../src/runtime.ts'
 import { visualChangeExecution, visualChangeMcpPair } from './visual-change-mcp-fixture.mjs'
 
 const directTools = [
-  mapAddLayer, mapDraw, mapFitView, mapLocate, mapObserve, mapCompareViews, mapUse, mapMarkup, mapRefineAoi, mapEditAnnotation, mapMarkChanges, mapRemoveLayer, mapSetView, mapSetMode, mapSetBasemap, mapSetImagery, mapListBasemaps, mapGetState, mapApplyPatch, mapUndo, layerSetState, layerSetStyle, geoBuffer, geoArea, geoIntersect, geoDistance, geoUnion, geoDifference, geoPerimeter, geoPointLineDistance, geoNearest, geoContour, catalogRegister, catalogResolve, dataImport, dataExport, mapSave, decisionUpdate, runSubmit, runGet, runCancel, statsZonal, statsAutocorrelation, statsHotspot, patternChange, patternCluster, patternFlow, attributionAssociation, attributionExplain, attributionEffect, forecastValidate, forecastFit, forecastPredict, scenarioCompare, locationAllocate, vizRecommend, vizCreateStyle, vizDensity, vizExportKml, vizClassify, vizCompare, vizAggregate, terrainAddLayer, geoLineOfSight, terrainViewshed, terrainSlope, streamOpen, streamAdvance, streamPause, streamResume, streamMaterialize, scaleIngest, scaleRead, scaleScan,
+  mapAddLayer, mapDraw, mapFitView, mapLocate, mapObserve, mapCompareViews, mapUse, mapMarkup, mapRefineAoi, mapEditAnnotation, mapMarkChanges, mapRemoveLayer, mapSetView, mapSetMode, mapSetBasemap, mapSetImagery, mapListBasemaps, mapGetState, mapApplyPatch, mapUndo, layerSetState, layerSetStyle, geoBuffer, geoArea, geoIntersect, geoDistance, geoUnion, geoDifference, geoPerimeter, geoPointLineDistance, geoNearest, geoContour, catalogRegister, catalogMerge, catalogResolve, dataImport, dataExport, mapSave, decisionUpdate, runSubmit, runGet, runCancel, statsZonal, statsAutocorrelation, statsHotspot, patternChange, patternCluster, patternFlow, attributionAssociation, attributionExplain, attributionEffect, forecastValidate, forecastFit, forecastPredict, scenarioCompare, locationAllocate, vizRecommend, vizCreateStyle, vizDensity, vizExportKml, vizClassify, vizCompare, vizAggregate, terrainAddLayer, geoLineOfSight, terrainViewshed, terrainSlope, streamOpen, streamAdvance, streamPause, streamResume, streamMaterialize, scaleIngest, scaleRead, scaleScan,
 ]
 
 const squareCollection = {

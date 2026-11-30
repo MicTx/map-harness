@@ -19,7 +19,7 @@ import { mapRefineAoi } from './refine-tools.ts'
 import { mapEditAnnotation } from './annotation-tools.ts'
 import { mapCompareViews, mapMarkChanges } from './visual-change-tools.ts'
 import { geoBuffer, geoArea, geoIntersect, geoDistance, geoUnion, geoDifference, geoPerimeter, geoPointLineDistance, geoNearest, geoContour } from './geo-tools.ts'
-import { catalogRegister, catalogResolve, mapSave } from './catalog-tools.ts'
+import { catalogRegister, catalogMerge, catalogResolve, mapSave } from './catalog-tools.ts'
 import { dataImport, dataExport } from './data-tools.ts'
 import { decisionUpdate } from './decision-tools.ts'
 import { runSubmit, runGet, runCancel } from './run-tools.ts'
@@ -86,6 +86,7 @@ export const DIRECT_SPATIAL_HANDLERS: Record<SpatialToolName, ToolDefinition> = 
   geo_nearest: geoNearest,
   geo_contour: geoContour,
   catalog_register: catalogRegister,
+  catalog_merge: catalogMerge,
   catalog_resolve: catalogResolve,
   map_save: mapSave,
   data_import: dataImport,
@@ -162,7 +163,7 @@ export {
   mapApplyPatch, mapUndo,
   layerSetState, layerSetStyle,
   geoBuffer, geoArea, geoIntersect, geoDistance, geoUnion, geoDifference, geoPerimeter, geoPointLineDistance, geoNearest, geoContour,
-  catalogRegister, catalogResolve, mapSave, dataImport, dataExport,
+  catalogRegister, catalogMerge, catalogResolve, mapSave, dataImport, dataExport,
   decisionUpdate,
   runSubmit, runGet, runCancel,
   statsZonal, statsAutocorrelation, statsHotspot,

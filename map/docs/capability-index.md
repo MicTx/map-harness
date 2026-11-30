@@ -4,7 +4,7 @@
 
 ## 真源
 
-地图能力索引的真源是 `map/tools/src/spatial-catalog.ts` 的统一身份表 `SPATIAL_TOOL_CATALOG`：当前 74 个模型可见空间工具，每个名字一行，逐行记录 `name`、`family`、`owner`、`provider`、durable `metaKind` 与 `metaSchemaVersion`。名册层由 `map/tools/src/mcp-service.ts` 的 14 个家族名册数组构成，其并集就是冻结的 `SPATIAL_MCP_TOOL_NAMES`；家族（family，26 个）是比名册更细的能力语义分组，一个名册可承载多个家族。provider 的 `tools/list` 冻结、agent 侧 adapter、最终模型 assemble 全部对照这张表，未知、重复、缺失名在定义期抛错。
+地图能力索引的真源是 `map/tools/src/spatial-catalog.ts` 的统一身份表 `SPATIAL_TOOL_CATALOG`：当前 75 个模型可见空间工具，每个名字一行，逐行记录 `name`、`family`、`owner`、`provider`、durable `metaKind` 与 `metaSchemaVersion`。名册层由 `map/tools/src/mcp-service.ts` 的 14 个家族名册数组构成，其并集就是冻结的 `SPATIAL_MCP_TOOL_NAMES`；家族（family，26 个）是比名册更细的能力语义分组，一个名册可承载多个家族。provider 的 `tools/list` 冻结、agent 侧 adapter、最终模型 assemble 全部对照这张表，未知、重复、缺失名在定义期抛错。
 
 durable meta kinds：`map-agent-annotation`、`map-change`、`map-visual-comparison`、`map-use`、`map-visual-proposal`、`map-visual-change`、`analysis-result`、`catalog-result`、`map-save-receipt`、`data-export`、`decision-change`、`accessibility-run`、`spatial-stat`、`spatial-decision`、`viz-style`、`spatial-terrain`、`spatial-scale`、`map-observation`。`map-observation` 由 `map-container` 的 observation protocol 定义，`map_observe` 的固定来源结果为 v3、委托读图结果为 v4。只读无协议元数据的工具：`map_list_basemaps`、`viz_recommend`。
 

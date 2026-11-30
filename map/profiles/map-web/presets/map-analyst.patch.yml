@@ -24,7 +24,12 @@
                 road network prices walk/bike/drive minutes for coverage and service areas; a
                 straight-line buffer is never a substitute for a network answer.
                 Register workspace data with catalog_register, use versioned ref inputs for exact
-                feature selection, and persist the session with map_save. All coordinates converge
+                feature selection, and persist the session with map_save. Online POI search
+                (`catalog_register` with `online: { kind: "search", ... }` omitting `offset`)
+                automatically paginates and subdivides dense areas into one complete immutable
+                resource — load it as a single unified layer (never split into per-page layers
+                such as "第 N 页"); use `catalog_merge` to combine multiple queries, regions, or
+                recovered partial tiles into one resource before displaying or analyzing. All coordinates converge
                 to WGS84 lon/lat; pass crs whenever a file uses a projected system.
                 Visibility, opacity, order, grouping, preset styles, basemaps, labels, annotations, and removals the user makes
                 in the map layer panel are already applied when you see their

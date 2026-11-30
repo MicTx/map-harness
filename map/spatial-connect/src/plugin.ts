@@ -106,6 +106,11 @@ export const Config: z<SpatialConnectPluginConfig> = z.object({
     maxResponseBytes: z.number(),
     maxConcurrent: z.number(),
     maxCoordinates: z.number(),
+    splitThreshold: z.number(),
+    minCellSpanDeg: z.number(),
+    maxTileDepth: z.number(),
+    maxRetries: z.number(),
+    retryDelayMs: z.number(),
   })]).default(null),
   /** Building-footprint source for AOI refinement; null disables, omitted uses the public OSM Overpass default. */
   footprints: z.union([z.const(null), z.object({
@@ -354,20 +359,51 @@ export async function apply(ctx: Context, config: SpatialConnectPluginConfig): P
   const env = await resolveCredentialEnv(config, process.env, credentials, keyring)
   const registry = resolveConnections(config, env)
   const service = buildSpatialConnectService(registry)
-  const search = createSpatialSearch(async () => resolveSearchSpec(config, await resolveCredentialEnv(config, process.env, credentials, keyring)))
+  const search = createSpatialSearch(async () => await resolveSearchSpecWithKeyring(config, process.env, credentials, keyring))
 
   /**
-   * The Tianditu lane stays declared so a stored key reaches it; when the
-   * credential resolves to nothing the service still mounts and reports
-   * `SEARCH_NOT_CONFIGURED` per call instead of failing the load.
+   * Resolve one per-attempt Tianditu search spec: selects a healthy slot from
+   * `lbsKeyring` when present and attaches its health reporter so multi-page
+   * and tiled retrievals rotate away from rate-limited or denied keys.
+   * When no credential resolves, returns undefined so callers get explicit
+   * `SEARCH_NOT_CONFIGURED` instead of failing plugin load.
    * @param pluginConfig - validated plugin config.
-   * @param credentialEnv - the seam-overlaid environment.
-   * @returns the resolved spec, or undefined when no key is available.
+   * @param ambientEnv - ambient environment fallback.
+   * @param credProvider - optional credentials seam.
+   * @param keyPool - optional LBS key pool seam.
+   * @returns the per-attempt search spec, or undefined when unconfigured.
    */
-  function resolveSearchSpec(pluginConfig: SpatialConnectPluginConfig, credentialEnv: NodeJS.ProcessEnv): SpatialSearchSpec | undefined {
+  async function resolveSearchSpecWithKeyring(
+    pluginConfig: SpatialConnectPluginConfig,
+    ambientEnv: NodeJS.ProcessEnv,
+    credProvider: CredentialProvider | undefined,
+    keyPool: LbsKeyringConsumerFace | undefined,
+  ): Promise<SpatialSearchSpec | undefined> {
     if (pluginConfig.tianditu === undefined || pluginConfig.tianditu === null) return undefined
+    const refName = pluginConfig.tianditu.apiKeyEnv ?? 'TIANDITU_API_KEY'
+    const overlay: NodeJS.ProcessEnv = { ...ambientEnv }
+    let reportOutcome: SpatialSearchSpec['reportOutcome']
+    if (isCredentialRefName(refName)) {
+      const vendorId = vendorForRef(refName)
+      let resolvedFromKeyring = false
+      if (keyPool !== undefined && vendorId !== undefined) {
+        const selection = await keyPool.select(vendorId)
+        if (selection !== undefined) {
+          overlay[refName] = selection.value
+          resolvedFromKeyring = true
+          reportOutcome = async outcome => {
+            await keyPool.report({ vendorId, slotId: selection.slot.id, outcome })
+          }
+        }
+      }
+      if (!resolvedFromKeyring && credProvider !== undefined) {
+        const resolved = await credProvider.resolve(credentialRef(refName))
+        if (resolved !== undefined) overlay[refName] = resolved.value
+      }
+    }
     try {
-      return resolveSearchConfig(pluginConfig.tianditu, credentialEnv)
+      const resolved = resolveSearchConfig(pluginConfig.tianditu, overlay)
+      return reportOutcome === undefined ? resolved : { ...resolved, reportOutcome }
     } catch (error) {
       if (error instanceof SearchError && error.code === 'SEARCH_NOT_CONFIGURED') return undefined
       throw error

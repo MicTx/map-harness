@@ -128,6 +128,7 @@ const IDENTITY: Readonly<Record<SpatialToolName, Omit<SpatialToolIdentity, 'name
   geo_intersect: { family: 'geo-analysis', owner: '@map-harness/map-tools', provider: '@map-harness/arcgis-mcp', metaKind: GEO_META_KIND, metaSchemaVersion: GEO_META_SCHEMA_VERSION },
   geo_distance: { family: 'geo-analysis', owner: '@map-harness/map-tools', provider: '@map-harness/arcgis-mcp', metaKind: GEO_META_KIND, metaSchemaVersion: GEO_META_SCHEMA_VERSION },
   catalog_register: { family: 'catalog-write', owner: '@map-harness/map-tools', provider: '@map-harness/arcgis-mcp', metaKind: CATALOG_META_KIND, metaSchemaVersion: CATALOG_META_SCHEMA_VERSION },
+  catalog_merge: { family: 'catalog-write', owner: '@map-harness/map-tools', provider: '@map-harness/arcgis-mcp', metaKind: CATALOG_META_KIND, metaSchemaVersion: CATALOG_META_SCHEMA_VERSION },
   catalog_resolve: { family: 'catalog-read', owner: '@map-harness/map-tools', provider: '@map-harness/arcgis-mcp', metaKind: CATALOG_META_KIND, metaSchemaVersion: CATALOG_META_SCHEMA_VERSION },
   data_import: { family: 'catalog-data', owner: '@map-harness/map-tools', provider: '@map-harness/arcgis-mcp', metaKind: CATALOG_META_KIND, metaSchemaVersion: CATALOG_META_SCHEMA_VERSION },
   data_export: { family: 'catalog-data', owner: '@map-harness/map-tools', provider: '@map-harness/arcgis-mcp', metaKind: DATA_META_KIND, metaSchemaVersion: DATA_META_SCHEMA_VERSION },

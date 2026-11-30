@@ -9,7 +9,7 @@ kind: package-reference
 
 ## 概述
 
-当会话需要地图编辑和空间分析时选择本包。`map_list_basemaps`、`map_set_basemap` 和 `map_set_imagery` 带修订检查地选择来源和影像。`map_edit_annotation` 可更新、删除、设置样式、排序或撤销标记，也可由 Agent 应用或排除视觉候选，并保留原作者。`data_export` 把精确的资源/制品引用、单个已加载图层或整图发布为不可变的固定版本制品（geojson、仅点的 csv、kml、shapefile ZIP）；导出只含数据，不含样式或相机。`map_observe` 向支持图像输入的模型返回绑定修订的图像。
+当会话需要地图编辑和空间分析时选择本包。`map_list_basemaps`、`map_set_basemap` 和 `map_set_imagery` 带修订检查地选择来源和影像。`map_edit_annotation` 可更新、删除、设置样式、排序或撤销标记，也可由 Agent 应用或排除视觉候选，并保留原作者。`catalog_register`（`online: { kind: 'search', ... }` 且省略 `offset`）默认自动翻页并对密集 bbox 执行自适应四叉树分幅拼接为一个完整不可变资源（重试耗尽默认拒绝登记，传 `allow_partial: true` 才保留部分结果与失败分幅清单），`catalog_merge` 则将多个精确目录引用去重合并为单一不可变资源供统一展示与分析。`data_export` 把精确的资源/制品引用、单个已加载图层或整图发布为不可变的固定版本制品（geojson、仅点的 csv、kml、shapefile ZIP）；导出只含数据，不含样式或相机。`map_observe` 向支持图像输入的模型返回绑定修订的图像。
 
 历史影像可在 `map_list_basemaps` 中指定 `source_id: 'esri-wayback'`，并可按关注点和缩放级别查询局部证据；`map_set_basemap` 必须指定固定 `release_id`。`map_set_imagery` 选择固定早期 release 时不会自动开启，也不抓取局部证据。当 `early_visible: true` 且两个近期设置均省略时，可见且不透明度为 100% 的近期影像会变为 50%；显式近期设置、已隐藏影像及已调整的不透明度保持不变。`map_get_state` 报告显示状态。发布日期不等于拍摄日期，缺失的拍摄日期保持未知。宿主在应用选择前核验 release。
 

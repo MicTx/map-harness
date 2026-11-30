@@ -1171,7 +1171,7 @@ export const mapLocate = defineTool({
     const trimmed = query.trim()
     const request = bbox === undefined
       ? { kind: 'geocode', query: trimmed }
-      : { kind: 'search', query: trimmed, bbox: [bbox[0], bbox[1], bbox[2], bbox[3]] as [number, number, number, number], limit: 5 }
+      : { kind: 'search', query: trimmed, bbox: [bbox[0], bbox[1], bbox[2], bbox[3]] as [number, number, number, number], limit: 5, stitch: false }
     const result = await search.search(request, exec.signal)
     const candidates = result.data.features
       .filter(feature => feature.geometry.type === 'Point')

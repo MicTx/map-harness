@@ -1,6 +1,6 @@
 # ArcGIS MCP 协议与地图联动
 
-本文定义 map harness 内部 MCP provider（`@map-harness/arcgis-mcp`，服务名 `arcgisMcp`）的运行约束。该 provider 承载 map 层全部 74 个模型可见空间工具，覆盖地图状态与底图、连续地图操作、双时相视觉比较、Turf 分析、数据链、空间上下文、可达性 run、统计/模式、决策模型、可视化、协同、地形、流工作台与规模通道；`arcgis-mcp` 这个包名与服务名是历史标识，目录本身已由 `@map-harness/map-tools` 的统一身份表（`src/spatial-catalog.ts`）固定。MCP 负责标准协议和执行绑定，`mapContainer` session projection 是唯一权威地图状态（handler 只返回候选，不写注册表），ArcGIS Maps SDK for JavaScript occurrence 只负责渲染；任何一层都不得建立第二份地图真源。
+本文定义 map harness 内部 MCP provider（`@map-harness/arcgis-mcp`，服务名 `arcgisMcp`）的运行约束。该 provider 承载 map 层全部 75 个模型可见空间工具，覆盖地图状态与底图、连续地图操作、双时相视觉比较、Turf 分析、数据链、空间上下文、可达性 run、统计/模式、决策模型、可视化、协同、地形、流工作台与规模通道；`arcgis-mcp` 这个包名与服务名是历史标识，目录本身已由 `@map-harness/map-tools` 的统一身份表（`src/spatial-catalog.ts`）固定。MCP 负责标准协议和执行绑定，`mapContainer` session projection 是唯一权威地图状态（handler 只返回候选，不写注册表），ArcGIS Maps SDK for JavaScript occurrence 只负责渲染；任何一层都不得建立第二份地图真源。
 
 ## 调用链
 
@@ -30,7 +30,7 @@ adapter 把 `ToolExecution.signal` 传给 MCP client request。MCP handler 同�
 
 ## 工具目录
 
-MCP server 暴露固定 74 个名称（完整名单以 `SPATIAL_MCP_TOOL_NAMES` 为准），保持 map-analyst 的模型词汇稳定；public ToolRuntime 名与 raw MCP 名一致（内部 provider 是这些名字的唯一权威，无需 server 限定前缀）。统一身份表 `SPATIAL_TOOL_CATALOG`（`map/tools/src/spatial-catalog.ts`）逐工具记录 name、family、owner、provider、durable meta kind 与 schema 版本；provider 的 tools/list 冻结、agent 侧 adapter 与最终模型 assemble 都对照同一张表，未知/重复/缺失名在定义期抛错。server dispatch 到 `map/tools` 已导出的 ToolDefinition handler，不复制文件读取、坐标校验、来源准入、reducer 或结果语义；tools/list schema 与 direct definitions 由 parity 测试锁定（全部 74 个工具全覆盖），目录一致性与文档覆盖由 [capability-index](capability-index.md) 门禁锁定。
+MCP server 暴露固定 75 个名称（完整名单以 `SPATIAL_MCP_TOOL_NAMES` 为准），保持 map-analyst 的模型词汇稳定；public ToolRuntime 名与 raw MCP 名一致（内部 provider 是这些名字的唯一权威，无需 server 限定前缀）。统一身份表 `SPATIAL_TOOL_CATALOG`（`map/tools/src/spatial-catalog.ts`）逐工具记录 name、family、owner、provider、durable meta kind 与 schema 版本；provider 的 tools/list 冻结、agent 侧 adapter 与最终模型 assemble 都对照同一张表，未知/重复/缺失名在定义期抛错。server dispatch 到 `map/tools` 已导出的 ToolDefinition handler，不复制文件读取、坐标校验、来源准入、reducer 或结果语义；tools/list schema 与 direct definitions 由 parity 测试锁定（全部 75 个工具全覆盖），目录一致性与文档覆盖由 [capability-index](capability-index.md) 门禁锁定。
 
 MCP参数说明由`arcgis-mcp/src/catalog.ts`声明，不会自动继承direct工具的参数描述。`map_use`的action独占字段和finish-only reason说明在两处保持一致，由`arcgis-mcp.spec.mjs`逐字段对照；运行时互斥校验仍归工具解析器，说明文字不能代替拒绝规则。
 
@@ -71,12 +71,12 @@ MCP参数说明由`arcgis-mcp/src/catalog.ts`声明，不会自动继承direct�
 
 ### 其余家族速览
 
-主表之外 41 个已注册工具的索引行（name、family、durable meta）；各家族的参数与结果细节见对应家族文档（[map-layers.md](map-layers.md)、[storage-lifecycle.md](storage-lifecycle.md)、[spatial-statistics.md](spatial-statistics.md)、[spatial-decision-models.md](spatial-decision-models.md)、[spatial-terrain.md](spatial-terrain.md)、[spatial-realtime.md](spatial-realtime.md)、[spatial-scale.md](spatial-scale.md)、[spatial-collab.md](spatial-collab.md)）。
+主表之外 42 个已注册工具的索引行（name、family、durable meta）；各家族的参数与结果细节见对应家族文档（[map-layers.md](map-layers.md)、[storage-lifecycle.md](storage-lifecycle.md)、[spatial-statistics.md](spatial-statistics.md)、[spatial-decision-models.md](spatial-decision-models.md)、[spatial-terrain.md](spatial-terrain.md)、[spatial-realtime.md](spatial-realtime.md)、[spatial-scale.md](spatial-scale.md)、[spatial-collab.md](spatial-collab.md)）。
 
 | 工具 | family | durable meta |
 |---|---|---|
 | `map_save` | map-save | `map-save-receipt` v1 |
-| `catalog_register` | catalog-write | `catalog-result` v1 |
+| `catalog_register` / `catalog_merge` | catalog-write | `catalog-result` v1 |
 | `data_import` | catalog-data | `catalog-result` v1 |
 | `data_export` | catalog-data | `data-export` v1 |
 | `layer_set_state` / `layer_set_style` | layer-write | `map-change` v8 |

@@ -25,6 +25,7 @@ export const SPATIAL_CATALOG_STATE_VERSION = 1
  */
 export const PUBLISH_TOOL_NAMES = [
   'catalog_register',
+  'catalog_merge',
   'data_import',
   'data_export',
   'geo_buffer',

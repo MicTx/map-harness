@@ -77,3 +77,34 @@ test('malformed or partial input degrades to the action name', () => {
     assert.equal(toolCardModelOf(entry, result('{}', 'not json')).result.length, 0)
   }
 })
+
+test('catalog_register and catalog_merge cards summarize stitched coverage and merge stats', () => {
+  const registered = cardLinesOf(D.catalog_register.result, {
+    resource: { ref: 'res-1@v1' },
+    total_feature_refs: 48,
+    source: { coverage: 'complete', tiles_fetched: 4, pages_fetched: 7 },
+    deduplicated: false,
+    status: 'succeeded',
+  })
+  assert.deepEqual(registered.map(line => `${line.label}:${line.text}`), [
+    '数据版本:res-1@v1',
+    '要素版本:48 个',
+    '覆盖:完整',
+    '分幅:4 幅',
+    '页数:7 页',
+  ])
+
+  assert.equal(cardTitleOf(D.catalog_merge, { name: '全城广场', refs: ['res-1@v1', 'res-2@v1'] }), '合并数据 · 全城广场')
+  const merged = cardLinesOf(D.catalog_merge.result, {
+    resource: { ref: 'res-3@v1' },
+    total_feature_refs: 60,
+    merge: { deduplicated_feature_count: 5 },
+    status: 'succeeded',
+  })
+  assert.deepEqual(merged.map(line => `${line.label}:${line.text}`), [
+    '数据版本:res-3@v1',
+    '要素版本:60 个',
+    '已去重:5 个',
+    '状态:succeeded',
+  ])
+})

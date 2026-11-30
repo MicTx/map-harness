@@ -11,7 +11,7 @@ import { createSpatialSearch, resolveSearchConfig } from '../../spatial-connect/
 import { mapRig } from '../../map-container/tests/map-rig.mjs'
 import * as catalogPlugin from '../../spatial-catalog/src/plugin.ts'
 import { catalogRegister, catalogResolve } from '../src/catalog-tools.ts'
-import { mapAddLayer } from '../src/map-tools.ts'
+import { mapAddLayer, mapLocate } from '../src/map-tools.ts'
 import { dataExport } from '../src/data-tools.ts'
 import { decodeDataExportMeta } from '../src/data-meta.ts'
 
@@ -231,4 +231,124 @@ test('pagination continues under one name: the next page publishes the next vers
   const both = await catalogResolve.execute({ search: { name: '医院页', include_versions: true } }, rig.exec(session, { callId: 'p3' }))
   assert.equal(both.resources.length >= 2, true)
   assert.equal(page, 2)
+})
+
+test('catalog_register online search auto-stitches all pages into one immutable resource by default', async t => {
+  const rows = [
+    { hotPointID: 'sq-1', name: '乌鲁木齐广场1', lonlat: '87.60,43.80', address: '人民路1号' },
+    { hotPointID: 'sq-2', name: '乌鲁木齐广场2', lonlat: '87.61,43.81', address: '人民路2号' },
+    { hotPointID: 'sq-2', name: '乌鲁木齐广场2', lonlat: '87.610001,43.810001', address: '人民路2号' }, // cross-page duplicate
+    { hotPointID: 'sq-3', name: '乌鲁木齐广场3', lonlat: '87.62,43.82', address: '人民路3号' },
+    { hotPointID: 'sq-4', name: '乌鲁木齐广场4', lonlat: '87.63,43.83', address: '人民路4号' },
+  ]
+  let requests = 0
+  const service = await fixture(t, (request, response) => {
+    requests += 1
+    const url = new URL(request.url, 'http://fixture')
+    const args = JSON.parse(url.searchParams.get('postStr'))
+    json(response, { status: { infocode: 1000 }, count: String(rows.length), pois: rows.slice(args.start, args.start + args.count) })
+  }, { timeoutMs: 2000, retryDelayMs: 0, splitThreshold: 50 })
+
+  const root = mkdtempSync(join(tmpdir(), 'map-online-stitch-'))
+  const rig = await mapRig({ cwd: root })
+  t.after(async () => { await rig.dispose(); rmSync(root, { recursive: true, force: true }) })
+  await rig.ctx.plugin(catalogPlugin, { root: join(root, 'catalog') })
+  rig.ctx.effect(() => rig.ctx.reflect.provide('spatialSearch', service))
+  const session = rig.session('online-stitch')
+
+  const online = { kind: 'search', query: '乌鲁木齐广场', bbox: [87.5, 43.7, 87.7, 43.9], limit: 2 }
+  const call = rig.call(session, 'stitched', 'catalog_register', { online, name: '乌鲁木齐广场 POI' })
+  const res = await catalogRegister.execute({ online, name: '乌鲁木齐广场 POI' }, rig.exec(session, { callId: 'stitched' }))
+  rig.result(session, call, { meta: res.meta })
+
+  assert.equal(res.resource.featureCount, 4, 'all 4 unique POIs merged into one resource')
+  assert.match(res.resource.ref, /@v1$/)
+  assert.equal(res.source.coverage, 'complete')
+  assert.equal(res.source.pages_fetched, 3)
+  assert.equal(res.source.tiles_fetched, 1)
+  assert.equal(res.source.deduplicated_count, 1)
+  assert.equal(res.source.truncated, false)
+  assert.equal(res.source.has_more, false)
+  assert.equal(res.source.next_offset, null)
+  assert.equal(requests, 3)
+
+  const load = rig.call(session, 'load-stitched', 'map_add_layer', { ref: res.resource.ref, name: '乌鲁木齐广场 POI' })
+  const loaded = await mapAddLayer.execute({ ref: res.resource.ref, name: '乌鲁木齐广场 POI' }, rig.exec(session, { callId: 'load-stitched' }))
+  rig.result(session, load, { meta: loaded.meta })
+  assert.equal(rig.state(session).layers.length, 1)
+  assert.equal(rig.state(session).layers[0].data.features.length, 4)
+
+  rig.call(session, 'retry-stitched', 'catalog_register', { retry_of: call.seq })
+  const retried = await catalogRegister.execute({ retry_of: call.seq }, rig.exec(session, { callId: 'retry-stitched' }))
+  assert.equal(retried.resource.ref, res.resource.ref)
+  assert.equal(requests, 3, 'retry_of never repeats network stitch')
+})
+
+test('catalog_register fails closed on tile failure by default and exposes failed_tiles with allow_partial: true', async t => {
+  const service = await fixture(t, (request, response) => {
+    const url = new URL(request.url, 'http://fixture')
+    const args = JSON.parse(url.searchParams.get('postStr'))
+    const bbox = args.mapBound.split(',').map(Number)
+    if (bbox[0] === 87.5 && bbox[2] === 87.7) {
+      return json(response, { status: { infocode: 1000 }, count: '10', pois: [{ hotPointID: 'root', name: '根', lonlat: '87.55,43.75' }] })
+    }
+    if (bbox[0] >= 87.6 && bbox[1] >= 43.8) return json(response, { status: { infocode: 429 } }, 429)
+    json(response, {
+      status: { infocode: 1000 },
+      count: '1',
+      pois: [{ hotPointID: `tile-${bbox[0]}-${bbox[1]}`, name: `格网-${bbox[0]}`, lonlat: `${bbox[0] + 0.01},${bbox[1] + 0.01}` }],
+    })
+  }, { timeoutMs: 2000, retryDelayMs: 0, maxRetries: 0, splitThreshold: 4 })
+
+  const root = mkdtempSync(join(tmpdir(), 'map-online-partial-'))
+  const rig = await mapRig({ cwd: root })
+  t.after(async () => { await rig.dispose(); rmSync(root, { recursive: true, force: true }) })
+  await rig.ctx.plugin(catalogPlugin, { root: join(root, 'catalog') })
+  rig.ctx.effect(() => rig.ctx.reflect.provide('spatialSearch', service))
+  const session = rig.session('online-partial')
+
+  const baseOnline = { kind: 'search', query: '广场', bbox: [87.5, 43.7, 87.7, 43.9], limit: 4 }
+  rig.call(session, 'fail-closed', 'catalog_register', { online: baseOnline, name: '失败不登记' })
+  await assert.rejects(
+    catalogRegister.execute({ online: baseOnline, name: '失败不登记' }, rig.exec(session, { callId: 'fail-closed' })),
+    /SEARCH_RATE_LIMITED/,
+  )
+  const none = await catalogResolve.execute({ search: { name: '失败不登记' } }, rig.exec(session))
+  assert.equal(none.resources.length, 0, 'failed stitch must not publish partial resource by default')
+
+  const partialOnline = { ...baseOnline, allow_partial: true }
+  const partialCall = rig.call(session, 'allow-partial', 'catalog_register', { online: partialOnline, name: '部分广场' })
+  const partialRes = await catalogRegister.execute({ online: partialOnline, name: '部分广场' }, rig.exec(session, { callId: 'allow-partial' }))
+  rig.result(session, partialCall, { meta: partialRes.meta })
+  assert.equal(partialRes.resource.featureCount, 3)
+  assert.equal(partialRes.source.coverage, 'partial')
+  assert.equal(partialRes.source.failed_tiles.length, 1)
+  assert.deepEqual(partialRes.source.failed_tiles[0].bbox, [87.6, 43.8, 87.7, 43.9])
+})
+
+test('map_locate stays single-page (max 5 candidates) even when provider reports a large total', async t => {
+  let requests = 0
+  const service = await fixture(t, (request, response) => {
+    requests += 1
+    const url = new URL(request.url, 'http://fixture')
+    const args = JSON.parse(url.searchParams.get('postStr'))
+    assert.equal(args.count, 5)
+    assert.equal(args.start, 0)
+    json(response, {
+      status: { infocode: 1000 },
+      count: '500',
+      pois: Array.from({ length: 5 }, (_, i) => ({ name: `广场${String(i)}`, lonlat: `${87.6 + i * 0.001},43.8`, address: `路${String(i)}` })),
+    })
+  }, { timeoutMs: 2000, splitThreshold: 10 })
+
+  const root = mkdtempSync(join(tmpdir(), 'map-locate-single-'))
+  const rig = await mapRig({ cwd: root })
+  t.after(async () => { await rig.dispose(); rmSync(root, { recursive: true, force: true }) })
+  rig.ctx.effect(() => rig.ctx.reflect.provide('spatialSearch', service))
+  const session = rig.session('locate')
+
+  const located = await mapLocate.execute({ query: '广场', bbox: [87.5, 43.7, 87.7, 43.9] }, rig.exec(session))
+  assert.equal(requests, 1, 'map_locate must not trigger auto-stitch pagination or tiling')
+  assert.equal(located.found, 5)
+  assert.equal(located.more_available, true)
 })

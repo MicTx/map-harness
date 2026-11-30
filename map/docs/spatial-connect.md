@@ -42,11 +42,16 @@ English page: see [../README.md](../README.md). `spatialConnect` 验证 PostGIS�
 | `timeoutMs` | 10000 | 50–60000，网络读取截止时间 |
 | `maxResponseBytes` | 2097152 | 1024–16777216，包含流式响应 |
 | `maxConcurrent` | 4 | 1–16，超限明确拒绝，不堆积队列 |
-| `maxCoordinates` | 20000 | 4–100000，计入所有返回要素和补齐的闭合顶点 |
+| `maxCoordinates` | 20000 | 4–1000000，单页/行政区响应的坐标上限（计入闭合顶点） |
+| `splitThreshold` | 200 | 1–10000，bbox 检索声明总数超过该阈值时触发自适应 2×2 四叉树分幅 |
+| `minCellSpanDeg` | 0.001 | 0.00005–10，最小格网跨度（度），到达后停止继续切分 |
+| `maxTileDepth` | 8 | 0–16，四叉树最大切分深度（0 表示关闭空间切分） |
+| `maxRetries` | 2 | 0–8，限流/超时/鉴权拒绝/临时不可用的最大退避重试次数 |
+| `retryDelayMs` | 250 | 0–10000，基础重试退避毫秒数（按重试次数线性放大） |
 
-服务将模型 JSON 解析为四种请求：`geocode`（地址候选）、`reverse`（给定点的逆编码）、`search`（POI）、`district`（行政区中心或边界）。`search` 必须声明 bbox 或行政区代码之一，不默认城市；默认 limit=10、offset=0、level=12。供应商返回行用于推进分页，重复 POI 只在同一页去重，跨页重复仍需以内容/要素身份识别。坐标明确标记 CGCS2000 地理坐标 `EPSG:4490`；范围框不被解释为行政边界，单个地理编码候选也不证明地名唯一。
+服务将模型 JSON 解析为四种请求：`geocode`（地址候选）、`reverse`（给定点的逆编码）、`search`（POI）、`district`（行政区中心或边界）。`search` 必须声明 bbox 或行政区代码之一，不默认城市；未显式传入 `offset` 且未置 `stitch: false` 时默认开启全量自动拼接（`stitch: true`，默认 `limit=20`、`level=12`，不设人工前 N 条或页数上限），显式传入 `offset` 或 `stitch: false` 保留单页语义（默认 `limit=10`）。全量拼接由厂商无关的 `stitch.ts` 内核驱动：对 bbox 先探测首页，总数超过 `splitThreshold` 或供应商分页触顶时自动递归 2×2 切分并跨页/跨幅按 `poi_id`（`hotPointID`）或归一化坐标+名称/地址去重，对 `region` 查询全量翻页并在触顶时如实标记 `truncated` 与局限说明。挂载 `lbsKeyring` 时每次 HTTP 尝试逐请求选键并上报 `success`/`rate-limited`/`permission-denied`/`unavailable`，限流或鉴权拒绝后自动轮换至健康槽位重试；重试耗尽时默认拒绝返回不发布残缺数据，传 `allow_partial: true` 可保留已收集要素并在 `stitch` 中如实报告 `coverage: 'partial'` 与 `failedTiles`。坐标明确标记 CGCS2000 地理坐标 `EPSG:4490`；范围框不被解释为行政边界，单个地理编码候选也不证明地名唯一。
 
-`catalog_register` 的 `online` 与 `path` 互斥，online 不接受调用方覆盖 `crs`。成功后返回资源版本、稳定 feature refs、至多五项候选预览、实际查询参数/读取时间/供应商总数及下一 offset。`source.result_status` 区分 found 与 empty。几何字节直接进入会话独立目录，不向模型展开整个边界；`retry_of` 只读取原 publication，不重发网络请求。之后用既有 `catalog_resolve`、分析工具和 `map_add_layer` 消费该 ref。导航用途的只读解析走 `map_locate`（无 bbox 为地理编码单候选，带 bbox 为限定 POI 检索可多候选/零候选），不登记、不落库，与登记链路互不冒充。
+`catalog_register` 的 `online` 与 `path` 互斥，online 不接受调用方覆盖 `crs`。成功后返回单一不可变资源版本、稳定 feature refs、至多五项候选预览、实际查询参数/读取时间/供应商总数，以及拼接模式下的覆盖度（`coverage`）、`pages_fetched`、`tiles_fetched`、`deduplicated_count`、`truncated` 与可选 `failed_tiles`。`source.result_status` 区分 found 与 empty。几何字节直接进入会话独立目录，不向模型展开整个边界；`retry_of` 只读取原 publication，不重发网络请求。多关键词/多区域检索或补抓失败分幅后可用独立工具 `catalog_merge` 合并去重为一个新的不可变 `res-…@vN` 资源，再由 `catalog_resolve`、分析工具和 `map_add_layer` 消费。导航用途的只读解析走 `map_locate`（无 bbox 为地理编码单候选，带 bbox 显式走 `stitch: false` 单页前 5 候选），不登记、不落库，与登记链路互不冒充。
 
 请求路径由服务固定，模型不能提供 URL；跳转被拒绝，响应错误不回显供应商正文或 key。取消、超时、权限、限流、畸形数据、超量和未配置分别有 `SEARCH_*` 错误码。卸载先撤销服务再取消并等待在途请求，不能在关闭后继续发布数据。
 
@@ -68,6 +73,6 @@ English page: see [../README.md](../README.md). `spatialConnect` 验证 PostGIS�
 
 ## 7. 检索验证与部署限制
 
-`node --test --experimental-strip-types map/tools/tests/online-discovery.spec.mjs` 使用真实回环 HTTP、目录与地图投影，覆盖参数/分页/几何/权限/超量/取消/关闭/不可变登记与重试。`node --test --test-name-pattern='^spatial workflow: online search' map/arcgis-mcp/tests/composition.e2e.mjs` 从真实 dsh map-web profile 与浏览器运行检索、登记、上图和恢复；模型与数据供应商为隔离替身。
+`node --test --experimental-strip-types map/spatial-connect/tests/search-stitch.spec.mjs` 覆盖厂商无关自动翻页/四叉树分幅、跨幅去重、多 Key 轮换健康上报、默认 fail-closed 与 `allow_partial` 及取消中止；`node --test --experimental-strip-types map/tools/tests/online-discovery.spec.mjs map/tools/tests/catalog-merge.spec.mjs` 使用真实回环 HTTP、目录与地图投影，覆盖全量拼接登记、单页兼容、`map_locate` 单页保护、跨资源合并去重与幂等重试。`node --test --test-name-pattern='^spatial workflow: online search' map/arcgis-mcp/tests/composition.e2e.mjs` 从真实 dsh map-web profile 与浏览器运行单页及多页分幅自动拼接单图层检索、登记、上图和恢复；模型与数据供应商为隔离替身。
 
 真连入口为 `MAP_SPATIAL_SEARCH_LIVE=tianditu node --env-file=.env --test --experimental-strip-types map/tools/tests/online-discovery-live.spec.mjs`。当前部署的 geocode、POI search、reverse 三个面已验证；administrative 端点返回 CloudWAF HTTP 418，属于外部阻塞，不算边界检索通过。该面有独立 `MAP_SPATIAL_DISTRICT_LIVE=1` 复验开关，未启用时明确 skipped；接口恢复后必须通过 Polygon 结果断言，不能用中心点或矩形代替。
