@@ -291,7 +291,12 @@ export function apply(ctx: Context): void {
             const menus = ctx.get('contextMenus')
             if (menus === undefined) return
             if (outcome.ok) {
-              menus.notify(t('fileDownload.started'), true, {
+              const notice = outcome.link.bundled === true
+                && outcome.link.fileCount !== undefined
+                && outcome.link.fileCount > 0
+                ? t('fileDownload.bundledStarted', { name: outcome.link.filename, count: String(outcome.link.fileCount) })
+                : t('fileDownload.started')
+              menus.notify(notice, true, {
                 label: t('fileDownload.copyLink'),
                 failureLabel: t('fileDownload.copyLinkFailed'),
                 run: async () => {

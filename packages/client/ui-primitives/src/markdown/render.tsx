@@ -745,6 +745,7 @@ function InlineFileDownloadBadge({ path }: { readonly path: string }): ReactNode
         data-file-download-badge={path}
         data-state={state}
         data-download-url={cachedLink?.url}
+        data-download-bundled={cachedLink?.bundled === true ? 'true' : undefined}
         onClick={handleClick}
       >
         {state === 'ready'

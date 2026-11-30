@@ -50,11 +50,27 @@ export async function requestSessionFileDownloadLink(
     throw new Error(messages.failed)
   }
   if (typeof payload !== 'object' || payload === null) throw new Error(messages.failed)
-  const record = payload as { readonly url?: unknown; readonly filename?: unknown; readonly expiresAt?: unknown }
+  const record = payload as {
+    readonly url?: unknown
+    readonly filename?: unknown
+    readonly expiresAt?: unknown
+    readonly bundled?: unknown
+    readonly fileCount?: unknown
+  }
   if (typeof record.url !== 'string' || record.url.length === 0 || typeof record.filename !== 'string' || record.filename.length === 0) {
     throw new Error(messages.failed)
   }
   const url = new URL(record.url, document.baseURI).href
   const expiresAt = typeof record.expiresAt === 'number' && Number.isFinite(record.expiresAt) ? record.expiresAt : undefined
-  return { url, filename: record.filename, ...(expiresAt === undefined ? {} : { expiresAt }) }
+  const bundled = typeof record.bundled === 'boolean' ? record.bundled : undefined
+  const fileCount = typeof record.fileCount === 'number' && Number.isInteger(record.fileCount) && record.fileCount >= 0
+    ? record.fileCount
+    : undefined
+  return {
+    url,
+    filename: record.filename,
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+    ...(bundled === undefined ? {} : { bundled }),
+    ...(fileCount === undefined ? {} : { fileCount }),
+  }
 }

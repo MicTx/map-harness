@@ -6,7 +6,6 @@ import { isAbsolute, posix, resolve, win32 } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { FsError, type FileSystem } from '@deepseek-ai/dsh-fs'
 import { Context, Service } from '@deepseek-ai/cordis'
-import mime from 'mime-types'
 import z from '@deepseek-ai/schemastery'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { errorChain, type ReasoningEffortId, type MessageSource } from '@deepseek-ai/dsh-llm'
@@ -29,6 +28,15 @@ import { HistoryController } from './history/controller.ts'
 import { StateController } from './state/controller.ts'
 import { WebController } from './web/controller.ts'
 import { SessionFileReferences } from './file-references.ts'
+import {
+  BundleLimitError,
+  DEFAULT_MAX_BUNDLE_DEPTH,
+  DEFAULT_MAX_BUNDLE_ENTRIES,
+  type DownloadBundleLimits,
+  packDownloadBundle,
+  resolveDownloadPlan,
+  singleFileAsBundlePlan,
+} from './file-download-bundle.ts'
 import { ApiSessionList } from './list.ts'
 import { buildModelCatalog, hasProviderApiKey } from './catalog.ts'
 import { SessionSkillCatalog } from './skill-catalog.ts'
@@ -71,6 +79,7 @@ import type {
 
 export type * from './types.ts'
 export { ApiSessionNotFound } from './agent.ts'
+export { DEFAULT_MAX_BUNDLE_DEPTH, DEFAULT_MAX_BUNDLE_ENTRIES } from './file-download-bundle.ts'
 export { SessionFileReferences } from './file-references.ts'
 export { SessionSkillCatalog } from './skill-catalog.ts'
 
@@ -680,12 +689,14 @@ const DOWNLOAD_SECURITY_HEADERS = {
   'Referrer-Policy': 'no-referrer',
 } as const
 
-/** One time-limited capability ticket authorizing download of one resolved file path. */
+/** One time-limited capability ticket authorizing download of one resolved file or bundle path. */
 export interface FileDownloadTicket {
   readonly token: string
   readonly absolutePath: string
   readonly filename: string
   readonly mediaType: string
+  /** Whether the download packs companion files or a directory into a ZIP archive on demand. */
+  readonly bundled: boolean
   readonly expiresAt: number
 }
 
@@ -695,8 +706,12 @@ export interface FileDownloadConfig {
   readonly ttlMs?: number
   /** Maximum active tickets kept in memory before evicting expired or oldest entries. */
   readonly maxTickets?: number
-  /** Maximum file size in bytes admitted for download. */
+  /** Maximum file or archive size in bytes admitted for download. */
   readonly maxDownloadBytes?: number
+  /** Maximum regular files included in one on-demand ZIP bundle. */
+  readonly maxBundleEntries?: number
+  /** Maximum subdirectory depth traversed when bundling a directory. */
+  readonly maxBundleDepth?: number
   /** Clock source for deterministic expiry checks. */
   readonly now?: () => number
 }
@@ -727,11 +742,11 @@ export class FileDownloadTicketStore {
   ) {}
 
   /**
-   * Mint and store a new capability ticket for one verified file.
-   * @param entry - Verified file path, safe download filename, and MIME type.
+   * Mint and store a new capability ticket for one verified file or bundle target.
+   * @param entry - Verified target path, safe download filename, MIME type, and optional bundle flag.
    * @returns The created ticket including its opaque token and expiry timestamp.
    */
-  mint(entry: Pick<FileDownloadTicket, 'absolutePath' | 'filename' | 'mediaType'>): FileDownloadTicket {
+  mint(entry: Pick<FileDownloadTicket, 'absolutePath' | 'filename' | 'mediaType'> & { readonly bundled?: boolean }): FileDownloadTicket {
     const current = this.now()
     for (const [token, ticket] of this.tickets) {
       if (ticket.expiresAt <= current) this.tickets.delete(token)
@@ -747,6 +762,7 @@ export class FileDownloadTicketStore {
       absolutePath: entry.absolutePath,
       filename: entry.filename,
       mediaType: entry.mediaType,
+      bundled: entry.bundled === true,
       expiresAt: current + this.ttlMs,
     }
     this.tickets.set(token, ticket)
@@ -785,16 +801,6 @@ function isAbsoluteDownloadPath(value: string): boolean {
 
 function joinDownloadWorkspacePath(cwd: string, relative: string): string {
   return isWindowsDownloadPath(cwd) ? win32.resolve(cwd, relative) : posix.resolve(cwd, relative)
-}
-
-function safeDownloadFilename(displayPath: string): string {
-  const trimmed = displayPath.replace(/[/\\]+$/u, '')
-  const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
-  const raw = trimmed.slice(cut + 1)
-  const cleaned = raw.toWellFormed().replace(/[<>:"/\\|?*\p{Cc}\p{Cf}]/gu, '_').trim()
-  const bounded = Array.from(cleaned).slice(0, 120).join('').replace(/^[. ]+|[. ]+$/gu, '')
-  if (bounded === '' || bounded === '.' || bounded === '..') return 'download'
-  return bounded
 }
 
 function downloadContentDisposition(filename: string): string {
@@ -851,7 +857,7 @@ async function handleMintDownloadLink(
   ctx: Context,
   request: Request,
   store: FileDownloadTicketStore,
-  maxDownloadBytes: number,
+  limits: DownloadBundleLimits,
   isExternalMounted: () => boolean,
 ): Promise<Response> {
   let rawText: string
@@ -899,23 +905,36 @@ async function handleMintDownloadLink(
   }
   try {
     const target = await ctx.fs.resolve(candidatePath, { signal: request.signal })
-    const info = await ctx.fs.stat(target, request.signal)
-    if (info === undefined) return downloadJsonError(404, 'not-found', 'File not found')
-    if (info.type !== 'file') return downloadJsonError(403, 'not-regular-file', 'Target is not a regular file')
-    if (info.size !== undefined && info.size > maxDownloadBytes) {
-      return downloadJsonError(413, 'file-too-large', 'File exceeds download byte limit')
-    }
-    const filename = safeDownloadFilename(target.displayPath)
-    const mediaType = mime.lookup(target.displayPath) || 'application/octet-stream'
-    const ticket = store.mint({ absolutePath: ctx.fs.processPath(target), filename, mediaType })
+    const plan = await resolveDownloadPlan(ctx.fs, target, limits, request.signal)
+    if (plan.kind === 'not-found') return downloadJsonError(404, 'not-found', 'File not found')
+    if (plan.kind === 'not-regular-file') return downloadJsonError(403, 'not-regular-file', 'Target is not a downloadable file or directory')
+
+    const ticket = plan.kind === 'bundle'
+      ? store.mint({
+        absolutePath: ctx.fs.processPath(target),
+        filename: plan.filename,
+        mediaType: 'application/zip',
+        bundled: true,
+      })
+      : store.mint({
+        absolutePath: ctx.fs.processPath(target),
+        filename: plan.filename,
+        mediaType: plan.mediaType,
+        bundled: false,
+      })
     const url = isExternalMounted()
       ? `${EXTERNAL_DOWNLOAD_PREFIX.slice(1)}/${ticket.token}/${encodeURIComponent(ticket.filename)}`
       : `${FILE_DOWNLOAD_ROUTE_PATH.slice(1)}?token=${encodeURIComponent(ticket.token)}`
     return Response.json(
-      { ok: true, url, filename: ticket.filename, expiresAt: ticket.expiresAt },
+      plan.kind === 'bundle'
+        ? { ok: true, url, filename: ticket.filename, expiresAt: ticket.expiresAt, bundled: true, fileCount: plan.entries.length }
+        : { ok: true, url, filename: ticket.filename, expiresAt: ticket.expiresAt, bundled: false },
       { status: 200, headers: DOWNLOAD_SECURITY_HEADERS },
     )
   } catch (error: unknown) {
+    if (error instanceof BundleLimitError) {
+      return downloadJsonError(413, error.code, error.message)
+    }
     if (!(error instanceof FsError)) throw error
     return downloadJsonError(downloadFsErrorStatus(error), error.code.toLowerCase(), error.message)
   }
@@ -926,32 +945,50 @@ async function serveTicketDownload(
   token: string | undefined,
   store: FileDownloadTicketStore,
   fs: FileSystem,
-  maxDownloadBytes: number,
+  limits: DownloadBundleLimits,
 ): Promise<Response> {
   if (token === undefined) return downloadTextError(request.method, 404, 'download link not found')
   const ticket = store.get(token)
   if (ticket === undefined) return downloadTextError(request.method, 404, 'download link expired or invalid')
   try {
     const target = await fs.resolve(ticket.absolutePath, { signal: request.signal })
-    const info = await fs.stat(target, request.signal)
-    if (info === undefined) return downloadTextError(request.method, 404, 'not found')
-    if (info.type !== 'file') return downloadTextError(request.method, 403, 'not a regular file')
-    if (info.size !== undefined && info.size > maxDownloadBytes) {
-      return downloadTextError(request.method, 413, 'file exceeds download byte limit')
-    }
     const headers: Record<string, string> = {
       ...DOWNLOAD_SECURITY_HEADERS,
       'Content-Type': ticket.mediaType,
       'Content-Disposition': downloadContentDisposition(ticket.filename),
     }
+
+    if (ticket.bundled) {
+      const plan = await resolveDownloadPlan(fs, target, limits, request.signal)
+      if (plan.kind === 'not-found') return downloadTextError(request.method, 404, 'not found')
+      if (plan.kind === 'not-regular-file') return downloadTextError(request.method, 403, 'not downloadable')
+      const bundlePlan = plan.kind === 'bundle' ? plan : singleFileAsBundlePlan(plan, limits.maxBytes)
+      if (request.method === 'HEAD') {
+        headers['Content-Length'] = String(bundlePlan.archiveBytes)
+        return new Response(null, { status: 200, headers })
+      }
+      const zipBytes = await packDownloadBundle(fs, bundlePlan, limits.maxBytes, request.signal)
+      headers['Content-Length'] = String(zipBytes.byteLength)
+      return new Response(zipBytes.slice(), { status: 200, headers })
+    }
+
+    const info = await fs.stat(target, request.signal)
+    if (info === undefined) return downloadTextError(request.method, 404, 'not found')
+    if (info.type !== 'file') return downloadTextError(request.method, 403, 'not a regular file')
+    if (info.size !== undefined && info.size > limits.maxBytes) {
+      return downloadTextError(request.method, 413, 'file exceeds download byte limit')
+    }
     if (request.method === 'HEAD') {
       if (info.size !== undefined) headers['Content-Length'] = String(info.size)
       return new Response(null, { status: 200, headers })
     }
-    const bytes = await fs.readBytes(target, request.signal, maxDownloadBytes)
+    const bytes = await fs.readBytes(target, request.signal, limits.maxBytes)
     headers['Content-Length'] = String(bytes.byteLength)
     return new Response(bytes.slice(), { status: 200, headers })
   } catch (error: unknown) {
+    if (error instanceof BundleLimitError) {
+      return downloadTextError(request.method, 413, error.code)
+    }
     if (!(error instanceof FsError)) throw error
     return downloadTextError(request.method, downloadFsErrorStatus(error), error.code)
   }
@@ -961,6 +998,7 @@ async function serveTicketDownload(
  * File-download link plugin: mounts authenticated `POST /api/file/download-link`
  * and `GET|HEAD /api/file/download` on `connection.fetch`, plus the cookie-free
  * external `GET|HEAD /downloads/<token>/<filename>` prefix when `webServer` is present.
+ * Multi-file GIS companion datasets and directories are packaged into ZIP archives on demand.
  */
 export const SessionFileDownloads = {
   inject: ['connection', 'fs', 'attachments'],
@@ -969,6 +1007,11 @@ export const SessionFileDownloads = {
     const maxTickets = config.maxTickets ?? DEFAULT_MAX_DOWNLOAD_TICKETS
     const maxDownloadBytes = config.maxDownloadBytes
       ?? Math.max(ctx.attachments.imageLimits.maxImageBytes, DEFAULT_MAX_DOWNLOAD_BYTES)
+    const bundleLimits: DownloadBundleLimits = {
+      maxBytes: maxDownloadBytes,
+      maxEntries: config.maxBundleEntries ?? DEFAULT_MAX_BUNDLE_ENTRIES,
+      maxDepth: config.maxBundleDepth ?? DEFAULT_MAX_BUNDLE_DEPTH,
+    }
     const store = new FileDownloadTicketStore(ttlMs, maxTickets, config.now)
     ctx.effect(() => () => { store.clear() }, 'session-controller: file-download tickets')
 
@@ -991,7 +1034,7 @@ export const SessionFileDownloads = {
             tokenFromExternalDownloadPath(new URL(request.url).pathname),
             store,
             ctx.fs,
-            maxDownloadBytes,
+            bundleLimits,
           ),
         })
         externalMounted = true
@@ -1006,7 +1049,7 @@ export const SessionFileDownloads = {
       path: FILE_DOWNLOAD_LINK_PATH,
       methods: ['POST'],
       requestBody: 'buffered',
-      fetch: request => handleMintDownloadLink(ctx, request, store, maxDownloadBytes, () => externalMounted),
+      fetch: request => handleMintDownloadLink(ctx, request, store, bundleLimits, () => externalMounted),
     }), 'session-controller: /api/file/download-link')
 
     ctx.effect(() => ctx.connection.fetch.register({
@@ -1018,7 +1061,7 @@ export const SessionFileDownloads = {
         new URL(request.url).searchParams.get('token') ?? undefined,
         store,
         ctx.fs,
-        maxDownloadBytes,
+        bundleLimits,
       ),
     }), 'session-controller: /api/file/download')
   },
