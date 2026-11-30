@@ -12,6 +12,7 @@ import { newEnglishPage, saveFailureShot } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/present-after-closing-reply', import.meta.url))
 const MODE = webSnapshotMode()
+const REPORT = 'DRAFT_REPORT\n'
 
 describe('web e2e: delivery after the closing reply', () => {
   let scaffold: WebScaffold
@@ -21,7 +22,7 @@ describe('web e2e: delivery after the closing reply', () => {
 
   beforeAll(async () => {
     scaffold = await launchWebScaffold({})
-    await writeFile(join(scaffold.workspaceCwd, 'report.txt'), 'DRAFT_REPORT\n')
+    await writeFile(join(scaffold.workspaceCwd, 'report.txt'), REPORT)
     await seedSession(scaffold, await readFile(join(SNAPSHOT_DIR, 'session.v4.jsonl'), 'utf8'), 'present-after-closing-reply')
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
@@ -37,7 +38,7 @@ describe('web e2e: delivery after the closing reply', () => {
     await scaffold?.close()
   })
 
-  it('shows the delivery card under the closing reply and previews the file', async () => {
+  it('downloads the original and previews it separately from the delivery card', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-present-after-closing-reply'))
     const row = page.locator('[data-turn-tail] [data-presented-files-row]')
     await row.waitFor()
@@ -48,6 +49,15 @@ describe('web e2e: delivery after the closing reply', () => {
     // The grid excludes the Host-desktop notice, which depends on the test platform.
     const cards = await captureStableAria(page, '[data-turn-tail] [data-presented-files-row]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'ui.expected.md'), cards, MODE)
+    expect(await card.locator('[data-open-target]').count()).toBe(0)
+    const downloadButton = card.getByRole('button', { name: 'Download report.txt', exact: true })
+    await downloadButton.hover()
+    await page.getByRole('tooltip', { name: 'Download report.txt' }).waitFor()
+    const [download] = await Promise.all([page.waitForEvent('download'), downloadButton.click()])
+    expect(download.suggestedFilename()).toBe('report.txt')
+    expect(await readFile(await download.path())).toEqual(Buffer.from(REPORT))
+    await page.getByRole('alert').filter({ hasText: 'Download started' }).waitFor()
+    expect(await page.locator('[data-rightbar-col] [data-document-preview]').count()).toBe(0)
     await card.getByRole('button', { name: `Preview ${join(scaffold.workspaceCwd, 'report.txt')} in sidebar`, exact: true }).click()
     await page.locator('[data-rightbar-col] [data-document-preview]').getByText('DRAFT_REPORT', { exact: true }).waitFor()
     expect(tripwire.pageErrors).toEqual([])

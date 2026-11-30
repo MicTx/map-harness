@@ -1073,6 +1073,8 @@ describe('presented files', () => {
     expect(preview).toHaveBeenLastCalledWith('report-0.docx')
     fireEvent.click(view.getAllByRole('button', { name: 'Native file action' })[0]!)
     expect(props.openPresented).toHaveBeenCalledWith('child-session', 2, 0, 'open', undefined)
+    expect(view.getAllByRole('button', { name: 'Native file action' }).map(button => button.dataset.path))
+      .toEqual(Array.from({ length: 8 }, (_, i) => `report-${i}.docx`))
     fireEvent.click(view.getByRole('button', { name: 'Collapse delivered files' }))
     expect(view.container.querySelectorAll('[data-presented-file]')).toHaveLength(4)
     expect(view.container.querySelector('[data-changed-files]')).toBeNull()

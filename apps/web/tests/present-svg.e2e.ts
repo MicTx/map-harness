@@ -176,7 +176,7 @@ describe('web e2e: requested SVG is explicitly delivered', () => {
     expect(await changes.getByText(`已编辑 ${FILE}`, { exact: true }).count()).toBe(1)
     expect(await changes.getByRole('list').count()).toBe(0)
     expect(await changes.locator('svg').evaluate(icon => icon.innerHTML))
-      .toBe(await card.locator('svg').evaluate(icon => icon.innerHTML))
+      .toBe(await card.locator('svg').first().evaluate(icon => icon.innerHTML))
     await expect.poll(() => changes.evaluate(element => element.isConnected
       ? element.getBoundingClientRect().height : undefined), { timeout: 10_000 }).toBe(62)
     // Earlier locator reads do not guarantee both cards remain mounted when the

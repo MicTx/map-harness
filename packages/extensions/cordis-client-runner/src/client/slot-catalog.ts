@@ -2595,8 +2595,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     key: 'deliverables.file.actions',
     kind: 'list',
     scope: 'session',
-    summary: 'Open one file through its authorized Session event coordinates.',
-    doc: 'Open one file through its authorized Session event coordinates.',
+    summary: 'Act on one delivered file: native opening through its authorized Session event coordinates, or reads of its Session path.',
+    doc: 'Act on one delivered file: native opening through its authorized Session event coordinates, or reads of its Session path.',
     registerOptions: [
       {
         name: 'id',
@@ -2650,6 +2650,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'conversation.chat.turnTail\' (client-ui-deliverables), so it exists while that entry is mounted',
     occupants: [
+      'client-ui-file-actions DeliveryDownloadAction id \'file-actions.download\'',
       'client-ui-open-in-app FileRouteAction id \'open-in-app\'',
     ],
     replaceRisk: 'none',
@@ -2718,7 +2719,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'deliverables.review.file.actions\', () => ctx.slots.register(\n      { name: \'deliverables.review.file.actions\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-deliverables/src/client/file-actions.ts:21',
+    source: 'packages/client/ui-deliverables/src/client/file-actions.ts:24',
   },
   {
     key: 'forge.change-request.card.actions',

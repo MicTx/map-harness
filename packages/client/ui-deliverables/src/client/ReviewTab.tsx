@@ -145,7 +145,7 @@ export function ReviewTab({
               onClick={() => { tab.actions.openResource(fileAddressFor(sessionId, cwd, file.path)) }}><IconInspectOutlineRegular /></button>
           </Tooltip>}
           {file !== undefined && renderSlot('deliverables.review.file.actions', {
-            actionUrl: changedFileUrl(sessionId, seq, index), available: native,
+            actionUrl: changedFileUrl(sessionId, seq, index), path: file.path, available: native,
             pending: phase === 'opening' || phase === 'revealing',
             onAction: (action, application) => openChanged(sessionId, seq, index, action, application),
           })}

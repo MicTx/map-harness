@@ -343,6 +343,7 @@ describe('ReviewTab', () => {
     expect(tabActions.openResource).toHaveBeenCalledWith(fileAddressFor(SESSION, '/work/app', '/tmp/out/big.bin'))
     fireEvent.click(view.getByRole('button', { name: 'Native file action' }))
     expect(injected.openChanged).toHaveBeenCalledWith('viewed', 5, 1, 'open', undefined)
+    expect(view.getByRole('button', { name: 'Native file action' }).dataset.path).toBe('/tmp/out/big.bin')
     act(() => { controller.state.set({ 'api/changes.open?sessionId=viewed&seq=5&index=1': 'opening' }) })
     expect((view.getByRole('button', { name: 'Native file action' }) as HTMLButtonElement).disabled).toBe(true)
     act(() => { controller.state.set({ 'api/changes.open?sessionId=viewed&seq=5&index=1': 'error' }) })

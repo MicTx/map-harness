@@ -16,6 +16,7 @@ it('contributes file and image operations without open-in-app and withdraws them
   const { ctx } = runtime
   await runtime.declare({
     'contextMenu.icon': { kind: 'keyed', scope: 'root', inline: true },
+    'deliverables.file.actions': { kind: 'list', scope: 'session' },
   })
   const failure = vi.fn(), notify = vi.fn()
   const registry = new MenuRegistry(failure)
@@ -36,6 +37,8 @@ it('contributes file and image operations without open-in-app and withdraws them
     expect(ctx.slots.entries('contextMenu.icon').map(entry => entry.options.key)).toEqual([
       'file-actions.copy', 'file-actions.download', 'file-actions.save',
     ])
+    expect(ctx.slots.entries('deliverables.file.actions').map(entry => [entry.options.id, entry.options.order]))
+      .toEqual([['file-actions.download', 100]])
     const file = registry.resolve({ kind: 'file', value: { sessionId: brandString<SessionId>('files'), path: 'image.png' } })
     await file.ready
     expect(file.source.getSnapshot().map(action => action.id)).toEqual([
@@ -61,6 +64,7 @@ it('contributes file and image operations without open-in-app and withdraws them
     ])
     await fiber.dispose()
     expect(ctx.slots.entries('contextMenu.icon')).toEqual([])
+    expect(ctx.slots.entries('deliverables.file.actions')).toEqual([])
     expect(file.source.getSnapshot()).toEqual([])
     expect(image.source.getSnapshot()).toEqual([])
     file.dispose()

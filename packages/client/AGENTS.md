@@ -154,6 +154,8 @@ Run the narrowest rung that covers what you touched; escalate only when the chan
 
 If `test:gui` is red on code you did not touch, neither silently fix nor ignore it: note it in your handoff so it lands in the next PR window's sweep.
 
+Attach Playwright with `connectOverCDP` and `noDefaults: true` for Desktop download checks. Playwright's default download handling can redirect bytes and leave the app's reserved destination empty after Chromium reports completion.
+
 ## New plugin package checklist
 
 Bringing up a new `packages/client/<name>` plugin package (ui-workspace is a complete example; ui-sidebar/ui-user-questions are minimal skeletons):
