@@ -17,7 +17,10 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ConnectionStateSource } from '@deepseek-ai/dsh-client-connection/client'
-import type { FileDragActions, MarkdownDelegateFenceInfo, MarkdownFileMentions, MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives'
+import type {
+  FileDragActions, MarkdownDelegateFenceInfo, MarkdownFileDownload, MarkdownFileDownloadLink,
+  MarkdownFileMentions, MarkdownLabels,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ContextMenuTriggerProps } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { ChatKey } from '../locale.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -347,6 +350,10 @@ export interface ChatViewInjected {
   /** Open one HTTP(S) message link at the selected destination, using an external tab if Sidebar Browser is unavailable. */
   openExternalLink: (url: string) => void
   openFile: (path: string, options?: OpenFileOptions) => Promise<void>
+  /** Request a time-limited backend download link for a decoded Markdown file path. */
+  requestFileDownloadLink?: ((path: string) => Promise<MarkdownFileDownloadLink>) | undefined
+  /** Announce download start (with copy-link action) or failure through the app-wide Toast. */
+  onFileDownloadOutcome?: MarkdownFileDownload['onOutcome'] | undefined
   /** Prepare one older page without publishing it. */
   loadOlder: () => void
   /** Consume the prepared page synchronously; false when none is ready. */

@@ -31,6 +31,42 @@ export interface MarkdownDelegateFenceInfo {
   readonly meta?: string | undefined
 }
 
+/** Minted backend download link returned for one local file path. */
+export interface MarkdownFileDownloadLink {
+  /** Absolute or app-relative download URL served by the Host. */
+  readonly url: string
+  /** Server-verified filename for the browser download attribute and feedback. */
+  readonly filename: string
+  /** Epoch milliseconds when this link expires, when time-limited. */
+  readonly expiresAt?: number | undefined
+}
+
+/** Backend download link minting and localized badge labels supplied by the Markdown owner. */
+export interface MarkdownFileDownload {
+  /**
+   * Request a backend download link for one decoded file path from settled Markdown.
+   * @param path - Absolute or workspace-relative file path.
+   * @returns The minted link metadata; rejects when the file is unavailable or refused.
+   */
+  readonly requestLink: (path: string) => Promise<MarkdownFileDownloadLink>
+  /**
+   * Optional outcome hook invoked after a link is minted or a download request fails.
+   * @param outcome - Success with the minted link, or failure with path and reason.
+   */
+  readonly onOutcome?: ((
+    outcome:
+      | { readonly ok: true; readonly link: MarkdownFileDownloadLink }
+      | { readonly ok: false; readonly path: string; readonly reason: string },
+  ) => void) | undefined
+  /** Localized accessible labels for the inline download badge. */
+  readonly labels: {
+    /** Idle accessible label and tooltip for one filename. */
+    readonly download: (name: string) => string
+    /** Busy accessible label while minting the backend link. */
+    readonly downloading: (name: string) => string
+  }
+}
+
 /** Navigation capabilities supplied by the nearest Markdown owner. */
 export interface MarkdownDelegate {
   /** Open an object menu without executing its normal activation. */
@@ -53,6 +89,11 @@ export interface MarkdownDelegate {
    * @param options - First line to reveal when the destination specifies a line or range.
    */
   readonly openFile?: ((path: string, options?: { line?: number }) => void) | undefined
+  /**
+   * Inline file download badge capability backed by the Host download-link service.
+   * Absent leaves rendered Markdown DOM unchanged.
+   */
+  readonly fileDownload?: MarkdownFileDownload | undefined
   /**
    * Render one fence whose language is final: it has a language and content.
    * Absent, the document renders fences with its built-in code and math blocks;
@@ -80,12 +121,13 @@ export function MarkdownDelegateProvider({
   children,
   openExternalLink,
   openFile,
+  fileDownload,
   fileImages,
   getTriggerProps,
   renderCode,
 }: MarkdownDelegateProviderProps): ReactNode {
-  const delegate = useMemo(() => ({ openExternalLink, openFile, fileImages, getTriggerProps, renderCode }),
-    [openExternalLink, openFile, fileImages, getTriggerProps, renderCode])
+  const delegate = useMemo(() => ({ openExternalLink, openFile, fileDownload, fileImages, getTriggerProps, renderCode }),
+    [openExternalLink, openFile, fileDownload, fileImages, getTriggerProps, renderCode])
   return (
     <MarkdownDelegateContext.Provider value={delegate}>
       {children}

@@ -164,6 +164,69 @@ describe('web e2e: Markdown file links', () => {
     await assertFixtureInventory(SNAPSHOT_DIR, ['session.v3.jsonl', 'links.expected.md', 'preview.expected.md'])
   })
 
+  it('mints an external download link from the inline badge and serves cookie-free downloads', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-markdown-file-download-badge'))
+    const link = page.getByRole('button', { name: 'other/example.txt', exact: true })
+    const badge = page.locator('[data-file-download-badge="other/example.txt"]')
+    await badge.waitFor()
+
+    const geometry = await page.evaluate(() => {
+      const target = document.querySelector<HTMLElement>('[data-file-download-badge="other/example.txt"]')
+      const prev = target?.previousElementSibling as HTMLElement | null
+      if (target === null || prev === null) throw new Error('missing inline download badge or file link')
+      const a = prev.getBoundingClientRect()
+      const b = target.getBoundingClientRect()
+      return {
+        gap: b.left - a.right,
+        centerDelta: Math.abs((b.top + b.height / 2) - (a.top + a.height / 2)),
+        badgeHeight: b.height,
+        badgeWidth: b.width,
+      }
+    })
+    expect(geometry.gap).toBeGreaterThanOrEqual(0)
+    expect(geometry.centerDelta).toBeLessThan(6)
+    expect(geometry.badgeHeight).toBeGreaterThan(12)
+    expect(geometry.badgeWidth).toBeGreaterThan(12)
+
+    const artifacts = fileURLToPath(new URL('../../../.artifacts', import.meta.url))
+    await mkdir(artifacts, { recursive: true })
+    await page.screenshot({ path: join(artifacts, 'markdown-file-download-badge-light.png'), animations: 'disabled' })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.locator('body[data-ds-dark-theme]').waitFor()
+    const darkBg = await badge.evaluate(el => getComputedStyle(el).backgroundColor)
+    expect(darkBg).toBe('rgba(0, 0, 0, 0)')
+    await page.screenshot({ path: join(artifacts, 'markdown-file-download-badge-dark.png'), animations: 'disabled' })
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.locator('body:not([data-ds-dark-theme])').waitFor()
+
+    const downloadPromise = page.waitForEvent('download')
+    await badge.click()
+    const download = await downloadPromise
+    expect(download.suggestedFilename()).toBe('example.txt')
+    const downloadedPath = await download.path()
+    expect(downloadedPath).toBeTruthy()
+    expect(await readFile(downloadedPath, 'utf8')).toBe('other file\n')
+
+    const alert = page.getByRole('alert').filter({ hasText: 'Download started' })
+    await alert.waitFor()
+    await alert.getByRole('button', { name: 'Copy link', exact: true }).waitFor()
+
+    const externalUrl = await badge.getAttribute('data-download-url')
+    expect(externalUrl).toMatch(/\/downloads\/[A-Za-z0-9_-]{32}\/example\.txt$/u)
+    const externalResponse = await fetch(externalUrl!)
+    expect(externalResponse.status).toBe(200)
+    expect(externalResponse.headers.get('content-disposition')).toBe('attachment; filename="example.txt"')
+    expect(await externalResponse.text()).toBe('other file\n')
+
+    const missingBadge = page.locator('[data-file-download-badge="missing.txt"]')
+    await missingBadge.click()
+    await page.getByRole('alert').filter({ hasText: 'File not found or unavailable' }).waitFor()
+    expect(await missingBadge.getAttribute('data-state')).toBe('error')
+    expect(await link.isVisible()).toBe(true)
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
+  })
+
   it('replays colon line suffixes as locations and shares tabs with fragment links', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-colon-file-links'))
     const fixture = new URL('./fixtures/markdown-colon-file-links/session.v3.jsonl', import.meta.url)

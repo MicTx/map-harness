@@ -348,6 +348,84 @@
   }
 }
 
+/* Inline download badge following a clickable local file annotation. */
+.fileDownloadBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 1.25em;
+  min-width: 1.25em;
+  margin-inline-start: 4px;
+  padding: 0 4px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-weight: 500;
+  line-height: 1;
+  vertical-align: -0.18em;
+  cursor: pointer;
+  transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out, transform 100ms ease-out;
+}
+
+.fileDownloadBadge:focus-visible {
+  outline: none;
+  color: var(--dsw-alias-link);
+  border-color: var(--dsw-alias-link);
+  box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
+
+@media (hover: hover) {
+  .fileDownloadBadge:hover:not(:disabled) {
+    color: var(--dsw-alias-link);
+    border-color: var(--dsw-alias-link);
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.fileDownloadBadge:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.fileDownloadBadgeLoading {
+  cursor: progress;
+  opacity: 0.65;
+}
+
+.fileDownloadBadgeReady {
+  color: var(--dsw-alias-state-success-primary, var(--dsw-alias-link));
+  border-color: var(--dsw-alias-state-success-primary, var(--dsw-alias-link));
+}
+
+.fileDownloadBadgeError {
+  color: var(--dsw-alias-state-error-primary);
+  border-color: var(--dsw-alias-state-error-primary);
+}
+
+.fileDownloadBadgeIcon {
+  flex: none;
+  display: block;
+}
+
+.compact .fileDownloadBadge {
+  height: 1.2em;
+  min-width: 1.2em;
+  padding: 0 3px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fileDownloadBadge {
+    transition: none;
+  }
+
+  .fileDownloadBadge:active:not(:disabled) {
+    transform: none;
+  }
+}
+
 .compact {
   max-width: 100%;
   font-size: var(--dsh-content-font-size-secondary, 13px);
