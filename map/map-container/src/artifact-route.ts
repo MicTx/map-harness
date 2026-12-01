@@ -5,14 +5,15 @@
  * that session's store, and the read itself re-runs authorization and
  * whole-content digest verification. The route adds only what the browser
  * needs: an exact-ref whitelist, a fixed refusal vocabulary with no storage
- * detail, and an octet-stream response.
+ * detail, and record-derived download headers.
  *
  * The route never lists, writes, or resolves loose references: it accepts one
  * `res-…@vN` / `art-…@vN` ref and nothing else.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import { MAX_ARTIFACT_BYTES, parseCatalogRef } from '@map-harness/spatial-catalog'
-import type { SessionSpatialCatalog } from '@map-harness/spatial-catalog'
+import { MAX_ARTIFACT_BYTES, parseCatalogRef, RESOURCE_MEDIA_TYPE } from '@map-harness/spatial-catalog'
+import type { ArtifactMethod, SessionSpatialCatalog } from '@map-harness/spatial-catalog'
+import type { DataExportFormat } from './data-export.ts'
 
 /** Path of the artifact download route. */
 export const MAP_ARTIFACT_ROUTE = '/api/map/artifact'
@@ -79,14 +80,64 @@ function bodyOf(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
     : new Uint8Array(bytes)
 }
 
-/** One octet-stream response carrying the exact version bytes. */
-function bytesResponse(bytes: Uint8Array, ref: string): Response {
+const EXPORT_DOWNLOADS = {
+  geojson: { extension: '.geojson', mediaType: RESOURCE_MEDIA_TYPE },
+  csv: { extension: '.csv', mediaType: 'text/csv' },
+  kml: { extension: '.kml', mediaType: 'application/vnd.google-earth.kml+xml' },
+  shapefile: { extension: '.zip', mediaType: 'application/zip' },
+} satisfies Record<DataExportFormat, { extension: string; mediaType: string }>
+
+const GENERIC_DOWNLOAD = { extension: '', mediaType: 'application/octet-stream' }
+
+function formatOf(method: ArtifactMethod): DataExportFormat | undefined {
+  switch (method.algorithm) {
+    case 'data-export-geojson':
+    case 'turf-buffer':
+    case 'turf-union':
+    case 'turf-difference':
+    case 'uniform-kernel-density':
+    case 'viz-grid-aggregate':
+    case 'scale-scan':
+    case 'stream-materialize': return 'geojson'
+    case 'data-export-csv': return 'csv'
+    case 'data-export-kml':
+    case 'kml-2.2-export': return 'kml'
+    case 'data-export-shapefile': return 'shapefile'
+  }
+  const { format } = method.parameters
+  switch (format) {
+    case 'geojson':
+    case 'csv':
+    case 'kml':
+    case 'shapefile': return format
+    default: return undefined
+  }
+}
+
+function safeStem(layerId: number | string | undefined, fallback: string): string {
+  if (typeof layerId !== 'string') return fallback
+  const cleaned = layerId.toWellFormed().replace(/[<>:"/\\|?*\p{Cc}\p{Cf}]/gu, '_').trim()
+  const stem = Array.from(cleaned).slice(0, 60).join('').replace(/^[. ]+|[. ]+$/g, '')
+  if (stem === '' || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(stem)) return fallback
+  return stem
+}
+
+function dispositionOf(filename: string, fallback: string): string {
+  if (/^[\x20-\x7E]+$/.test(filename)) return `attachment; filename="${filename}"`
+  const encoded = encodeURIComponent(filename).replace(/['()*]/g, value => `%${value.charCodeAt(0).toString(16).toUpperCase()}`)
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`
+}
+
+/** The verified bytes carry the filename and media type determined by the catalog record. */
+function bytesResponse(bytes: Uint8Array, ref: string, download: typeof GENERIC_DOWNLOAD, layerId?: number | string): Response {
+  const filename = `${safeStem(layerId, ref)}${download.extension}`
   return new Response(bodyOf(bytes), {
     status: 200,
     headers: {
-      'content-type': 'application/octet-stream',
+      'content-type': download.mediaType,
       'content-length': String(bytes.byteLength),
-      'content-disposition': `attachment; filename="${ref}"`,
+      'content-disposition': dispositionOf(filename, `${ref}${download.extension}`),
+      'x-content-type-options': 'nosniff',
       'cache-control': 'no-store',
     },
   })
@@ -106,9 +157,9 @@ export async function serveArtifactRequest(request: Request, catalog: ArtifactCa
     if (key !== 'session' && key !== 'ref') return refuse('unknown-ref')
   }
   const session = url.searchParams.get('session')
-  if (!admissibleSession(session)) return refuse('unknown-session')
+  if (!admissibleSession(session) || url.searchParams.getAll('session').length !== 1) return refuse('unknown-session')
   const ref = url.searchParams.get('ref')
-  if (ref === null || ref.length === 0 || ref.length > MAX_REF_CHARS) return refuse('unknown-ref')
+  if (ref === null || ref.length === 0 || ref.length > MAX_REF_CHARS || url.searchParams.getAll('ref').length !== 1) return refuse('unknown-ref')
   let kind: 'resource' | 'artifact'
   try {
     kind = parseCatalogRef(ref).kind
@@ -120,10 +171,14 @@ export async function serveArtifactRequest(request: Request, catalog: ArtifactCa
   try {
     if (kind === 'resource') {
       const read = await view.readResourceBytes(ref, catalog.deploymentDomain(), MAX_ARTIFACT_BYTES)
-      return bytesResponse(read.bytes, ref)
+      return bytesResponse(read.bytes, ref, read.resource.mediaType === RESOURCE_MEDIA_TYPE ? EXPORT_DOWNLOADS.geojson : GENERIC_DOWNLOAD)
     }
     const read = await view.readArtifactBytes(ref, catalog.deploymentDomain())
-    return bytesResponse(read.bytes, ref)
+    const { method } = read.artifact
+    const format = formatOf(method)
+    return format === undefined
+      ? bytesResponse(read.bytes, ref, GENERIC_DOWNLOAD)
+      : bytesResponse(read.bytes, ref, EXPORT_DOWNLOADS[format], method.parameters.layer_id)
   } catch (error) {
     return refuse(refusalOf(error))
   }

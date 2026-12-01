@@ -4,6 +4,7 @@ import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {
   SessionRenameDialogInjected, SessionRenameDialogProps, SessionRenameTarget,
 } from '../contract/slots.ts'
+import { imeSubmitHandlers } from '../ime-submit.ts'
 import css from '../rows/WorkspaceBrowser.module.css'
 
 /**
@@ -80,14 +81,7 @@ function RenameForm({ request, renameSession, onSettle, t }: {
         disabled={renaming}
         onFocus={(e) => { e.target.select() }}
         onChange={(e) => { setDraft(e.target.value); setError(null) }}
-        onCompositionStart={() => { composingRef.current = true }}
-        onCompositionEnd={() => { composingRef.current = false }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !composingRef.current && !e.nativeEvent.isComposing && Reflect.get(e.nativeEvent, 'keyCode') !== 229) {
-            e.preventDefault()
-            confirm()
-          }
-        }}
+        {...imeSubmitHandlers(composingRef, confirm)}
       />
       {error !== null && <div className={css.renameError} role="alert">{error}</div>}
     </Modal>

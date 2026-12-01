@@ -10,7 +10,7 @@
  * hid it); an increment lists only what settled after the last admitted
  * snapshot. The exact text digest deduplicates: an identical visible
  * snapshot suppresses re-injection, and a digest is "confirmed" only when
- * the projection folds it from an accepted `user/message`.
+ * it enters the surface as a committed `user/message`.
  *
  * @module @map-harness/spatial-context/snapshot
  */
@@ -27,15 +27,6 @@ export const MAX_SNAPSHOT_EVIDENCE = 12
 /** Maximum resource candidates one snapshot renders. */
 export const MAX_SNAPSHOT_RESOURCES = 8
 
-/** The accepted-injection facts the dedupe reads from the visible surface. */
-export interface VisibleInjection {
-  readonly seq: number
-  readonly kind: 'baseline' | 'increment'
-  /** Goal revision the visible snapshot was composed against. */
-  readonly goal: number
-  readonly digest: string
-}
-
 /** What one snapshot admits: the message content plus its identity. */
 export interface ComposedSnapshot {
   readonly kind: 'baseline' | 'increment'
@@ -45,7 +36,6 @@ export interface ComposedSnapshot {
   readonly bytes: number
 }
 
-/** Read-face inputs the composer needs beyond the frame itself. */
 /** The authorization availability of one catalog ref at composition time. */
 export type RefAvailability = 'available' | 'revoked' | 'tombstoned' | 'recalled' | 'unknown'
 
@@ -63,13 +53,6 @@ export interface SnapshotInputs {
   readonly mapView: { readonly center: readonly [number, number]; readonly zoom: number; readonly wkid: number } | undefined
   /** The camera the user's browser last settled on (what the user sees), when one was reported. */
   readonly userViewport?: { readonly center: readonly [number, number]; readonly zoom: number; readonly extent: readonly [number, number, number, number]; readonly wkid: number; readonly mode: 'map' | 'scene' }
-  /**
-   * The newest visible text of each tracked line (see {@link lastVisibleLinesOf}),
-   * keyed by line prefix. An increment repeats a tracked line only when its
-   * current text differs. Absent means no comparison: only new facts compose
-   * an increment.
-   */
-  readonly lastLines?: Readonly<Record<string, string>>
   /** The mounted map's display environment (mode and basemap), when the map unit is mounted. */
   readonly mapEnvironment?: { readonly mode: 'map' | 'scene'; readonly basemap: string }
   /** The mounted map's study AOI; `null` when none is set, `undefined` when no map unit is mounted. */
@@ -91,7 +74,11 @@ export interface SnapshotInputs {
   readonly refAvailability?: (ref: string) => RefAvailability
 }
 
-/** Compute the 16-hex digest over one snapshot body. */
+/**
+ * Compute the 16-hex digest over one snapshot body.
+ * @param body - snapshot text excluding its header line.
+ * @returns the first 16 hex characters of the SHA-256 digest.
+ */
 export function digestOf(body: string): string {
   return createHash('sha256').update(body, 'utf8').digest('hex').slice(0, 16)
 }
@@ -99,23 +86,6 @@ export function digestOf(body: string): string {
 /** Build the versioned header line for one snapshot body. */
 function headerOf(kind: 'baseline' | 'increment', goalRevision: number, digest: string): string {
   return `spatial-context/snapshot v1 kind=${kind} goal=${goalRevision} digest=${digest}`
-}
-
-/**
- * Read the accepted injections currently visible on the model surface.
- * The caller scans `session.surface.nodes` and decodes each visible
- * `user/message` with this plugin's source; only parseable snapshots count.
- * @param texts - the injected snapshot texts visible on the surface, with their event seqs.
- */
-export function visibleInjectionsOf(texts: readonly { readonly seq: number; readonly text: string }[]): VisibleInjection[] {
-  const visible: VisibleInjection[] = []
-  for (const { seq, text } of texts) {
-    const header = parseSnapshotHeader(text)
-    if (header !== undefined) {
-      visible.push({ seq, kind: header.kind, goal: header.goal, digest: header.digest })
-    }
-  }
-  return visible
 }
 
 /** Prefix of the user-viewport line; the agent reads it back from the newest visible snapshot. */
@@ -143,20 +113,64 @@ const STOP_LINE_PREFIX = '停止建议:'
 const TRACKED_LINE_PREFIXES = ['图层清单:', '视觉候选:', '视觉变化候选:', 'AOI:', USER_VIEWPORT_LINE_PREFIX, STOP_LINE_PREFIX] as const
 
 /**
- * Read the newest visible text of every tracked line from the snapshots
- * still on the model surface.
- * @param texts - the visible snapshot texts with their event seqs, in any order.
- * @returns the newest line per tracked prefix.
+ * Lookup index for one generation of the committed surface. Digests span
+ * goals, while the baseline and latest snapshot are looked up per goal.
  */
-export function lastVisibleLinesOf(texts: readonly { readonly seq: number; readonly text: string }[]): Record<string, string> {
-  const lines: Record<string, string> = {}
-  for (const { text } of [...texts].sort((left, right) => left.seq - right.seq)) {
+export class VisibleSnapshots {
+  private readonly goals = new Map<number, { baseline: boolean; latestSeq: number }>()
+  private readonly digests = new Set<string>()
+  private readonly lines = new Map<string, { seq: number; text: string }>()
+
+  /**
+   * Index one committed text from this producer. Replacement nodes can be
+   * out of sequence order. Legacy text without a header still supplies tracked lines.
+   * @param seq - the committed event sequence.
+   * @param text - the message's joined text blocks.
+   */
+  add(seq: number, text: string): void {
+    const header = parseSnapshotHeader(text)
+    if (header !== undefined) {
+      this.digests.add(header.digest)
+      const goal = this.goals.get(header.goal)
+      if (goal === undefined) {
+        this.goals.set(header.goal, { baseline: header.kind === 'baseline', latestSeq: seq })
+      } else {
+        goal.baseline ||= header.kind === 'baseline'
+        goal.latestSeq = Math.max(goal.latestSeq, seq)
+      }
+    }
     for (const textLine of text.split('\n')) {
       const prefix = TRACKED_LINE_PREFIXES.find(candidate => textLine.startsWith(candidate))
-      if (prefix !== undefined) lines[prefix] = textLine
+      if (prefix !== undefined && seq >= (this.lines.get(prefix)?.seq ?? -1)) {
+        this.lines.set(prefix, { seq, text: textLine })
+      }
     }
   }
-  return lines
+
+  /**
+   * @param goal - goal revision.
+   * @returns its latest snapshot sequence, or undefined without a visible baseline for the goal.
+   */
+  latestSeqWithBaseline(goal: number): number | undefined {
+    const snapshots = this.goals.get(goal)
+    return snapshots?.baseline ? snapshots.latestSeq : undefined
+  }
+
+  /**
+   * @param digest - snapshot body digest.
+   * @returns whether any visible snapshot carries the digest.
+   */
+  hasDigest(digest: string): boolean {
+    return this.digests.has(digest)
+  }
+
+  /**
+   * @param prefix - tracked line prefix.
+   * @returns the last line with this prefix in the highest-sequence visible message carrying it.
+   */
+  lineOf(prefix: string): string | undefined {
+    return this.lines.get(prefix)?.text
+  }
 }
 
 /**
@@ -379,23 +393,21 @@ function budgetRefusalOf(inputs: SnapshotInputs): BudgetRefusal | undefined {
 }
 
 /** Compose the increment snapshot listing only what settled after `sinceSeq`. */
-function composeIncrement(inputs: SnapshotInputs, sinceSeq: number): string | undefined {
+function composeIncrement(inputs: SnapshotInputs, sinceSeq: number, visible: VisibleSnapshots): string | undefined {
   const { frame } = inputs
   const lines: string[] = []
   const newEvidence = frame.evidence.filter(entry => entry.seq > sinceSeq).slice(-MAX_SNAPSHOT_EVIDENCE)
   const newResources = frame.resources.filter(resource => resource.presentedAt > sinceSeq).slice(-MAX_SNAPSHOT_RESOURCES)
   const planChanged = frame.plan !== null && frame.plan.sourceSeq > sinceSeq
-  const last = inputs.lastLines
-  // The viewport line always compares; it repeats only after the user moved.
   const viewportLine = inputs.userViewport === undefined ? undefined : userViewportLineOf(inputs.userViewport)
   const changedLines = [
-    ...(viewportLine === undefined || viewportLine === last?.[USER_VIEWPORT_LINE_PREFIX] ? [] : [viewportLine]),
-    ...(last === undefined || inputs.mapRevision === undefined
+    ...(viewportLine === undefined || viewportLine === visible.lineOf(USER_VIEWPORT_LINE_PREFIX) ? [] : [viewportLine]),
+    ...(inputs.mapRevision === undefined
       ? []
-      : [layerListLine(inputs), proposalsLine(inputs), changesLine(inputs), aoiLine(inputs)].filter(text => last[prefixOf(text)] !== text)),
+      : [layerListLine(inputs), proposalsLine(inputs), changesLine(inputs), aoiLine(inputs)].filter(text => visible.lineOf(prefixOf(text)) !== text)),
   ]
   const stopText = `${STOP_LINE_PREFIX} ${stopLine(evaluateStops(frame, budgetRefusalOf(inputs)))}`
-  const stopChanged = last !== undefined && last[STOP_LINE_PREFIX] !== stopText
+  const stopChanged = visible.lineOf(STOP_LINE_PREFIX) !== stopText
   if (newEvidence.length === 0 && newResources.length === 0 && !planChanged && changedLines.length === 0 && !stopChanged) return undefined
   lines.push(`自上次注入 seq=${sinceSeq} 的新事实:`)
   lines.push(...changedLines)
@@ -424,44 +436,25 @@ function prefixOf(text: string): string {
 
 /**
  * Compose the snapshot the next model request should see, or `undefined`
- * when nothing needs injecting (no accepted goal, nothing new, or the exact
- * snapshot is already visible).
+ * when there is no goal or no change since the visible snapshot.
  * @param inputs - the frame and composition inputs.
  * @param visible - the accepted injections still visible on the model surface.
  * @returns the composed snapshot, or `undefined` to inject nothing.
  */
 export function composeSnapshot(
   inputs: SnapshotInputs,
-  visible: readonly VisibleInjection[],
+  visible: VisibleSnapshots,
 ): ComposedSnapshot | undefined {
   const { frame } = inputs
   if (frame.goal === null) return undefined
   const goalRevision = frame.goal.goalRevision
-  const visibleForGoal = visible.filter(injection => injection.goal === goalRevision)
-  const visibleBaseline = visibleForGoal.find(injection => injection.kind === 'baseline')
-  const newestVisible = visibleForGoal.reduce((newest, injection) => injection.seq > (newest?.seq ?? -1) ? injection : newest, undefined as VisibleInjection | undefined)
-  if (visibleBaseline === undefined) {
-    const body = composeBaseline(inputs)
-    const digest = digestOf(body)
-    return { kind: 'baseline', digest, text: `${headerOf('baseline', goalRevision, digest)}\n${body}`, bytes: Buffer.byteLength(`${headerOf('baseline', goalRevision, digest)}\n${body}`, 'utf8') }
-  }
-  if (newestVisible !== undefined) {
-    const body = composeIncrement(inputs, newestVisible.seq)
-    if (body === undefined) return undefined
-    const digest = digestOf(body)
-    const text = `${headerOf('increment', goalRevision, digest)}\n${body}`
-    return { kind: 'increment', digest, text, bytes: Buffer.byteLength(text, 'utf8') }
-  }
-  return undefined
-}
-
-/**
- * Whether one composed snapshot is already visible verbatim on the surface.
- * @param composed - the snapshot about to inject.
- * @param visible - the accepted injections still visible on the model surface.
- */
-export function isDuplicate(composed: ComposedSnapshot, visible: readonly VisibleInjection[]): boolean {
-  return visible.some(injection => injection.digest === composed.digest)
+  const sinceSeq = visible.latestSeqWithBaseline(goalRevision)
+  const kind = sinceSeq === undefined ? 'baseline' : 'increment'
+  const body = sinceSeq === undefined ? composeBaseline(inputs) : composeIncrement(inputs, sinceSeq, visible)
+  if (body === undefined) return undefined
+  const digest = digestOf(body)
+  const text = `${headerOf(kind, goalRevision, digest)}\n${body}`
+  return { kind, digest, text, bytes: Buffer.byteLength(text, 'utf8') }
 }
 
 /** The resource candidates one snapshot rendering used (exported for tests). */

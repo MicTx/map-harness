@@ -115,14 +115,11 @@ export {
   composeBudgetNotice,
   composeSnapshot,
   digestOf,
-  isDuplicate,
-  lastVisibleLinesOf,
-  visibleInjectionsOf,
   MAX_SNAPSHOT_EVIDENCE,
   MAX_SNAPSHOT_RESOURCES,
   STOP_NOTICE_RESERVE_BYTES,
   type ComposedSnapshot,
   type SnapshotInputs,
-  type VisibleInjection,
+  VisibleSnapshots,
 } from './snapshot.ts'
 export { name, apply, inject, Config, SPATIAL_CONTEXT_SERVICE, type SpatialContextPluginConfig, type SpatialContextService } from './plugin.ts'

@@ -169,7 +169,6 @@ function sourceId(value: unknown): value is string {
 
 function boundedText(value: unknown, maximum: number): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= maximum
-    // oxlint-disable-next-line no-control-regex -- Deployment text must reject control bytes.
     && !/[\u0000-\u001f\u007f]/.test(value)
 }
 

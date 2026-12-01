@@ -33,9 +33,9 @@ const packageDirs = [
   { name: '@map-harness/spatial-collab', dir: 'spatial-collab', src: 'src' },
   { name: '@map-harness/spatial-terrain', dir: 'spatial-terrain', src: 'src' },
   { name: '@map-harness/spatial-realtime', dir: 'spatial-realtime', src: 'src' },
-  { name: '@map-harness/stream-providers', dir: 'stream-providers', src: 'src' },
   { name: '@map-harness/spatial-scale', dir: 'spatial-scale', src: 'src' },
   { name: '@map-harness/spatial-connect', dir: 'spatial-connect', src: 'src' },
+  { name: '@map-harness/spatial-python', dir: 'spatial-python', src: 'src' },
   { name: '@map-harness/spatial-perf', dir: 'spatial-perf', src: 'src' },
   { name: '@map-harness/spatial-observability', dir: 'spatial-observability', src: 'src' },
 ]
@@ -59,9 +59,9 @@ const allowedEdges = new Map([
   ['@map-harness/spatial-viz', []],
   ['@map-harness/spatial-collab', ['@map-harness/spatial-catalog']],
   ['@map-harness/spatial-realtime', []],
-  ['@map-harness/stream-providers', ['@map-harness/spatial-realtime']],
-  ['@map-harness/spatial-scale', []],
+  ['@map-harness/spatial-scale', ['@map-harness/spatial-storage']],
   ['@map-harness/spatial-connect', ['@map-harness/lbs-keyring']],
+  ['@map-harness/spatial-python', []],
   ['@map-harness/spatial-perf', []],
   ['@map-harness/spatial-observability', []],
 ])
@@ -242,7 +242,7 @@ test('wrapper, build aggregate, patch rows, and package manifests agree on the p
   const artifactPaths = [...wrapperText.matchAll(/'((?:client-ui-brand|ui-settings-lbs|layers|map-container|tools|arcgis-mcp|spatial-catalog|spatial-storage|spatial-context|spatial-accessibility|spatial-statistics|spatial-decision|spatial-collab|spatial-terrain|spatial-realtime|spatial-scale)\/lib\/[^']+)'/g)].map(m => m[1])
   const patchNames = [...patchText.matchAll(/name: '(@map-harness\/[a-z-]+)'/g)].map(m => m[1])
 
-  assert.deepEqual(new Set(buildPackages), new Set(['@map-harness/client-ui-brand', '@map-harness/lbs-keyring', '@map-harness/ui-settings-lbs', '@map-harness/map-layers', '@map-harness/map-container', '@map-harness/map-tools', '@map-harness/arcgis-mcp', '@map-harness/spatial-storage', '@map-harness/spatial-realtime', '@map-harness/stream-providers', '@map-harness/spatial-catalog', '@map-harness/spatial-context', '@map-harness/spatial-accessibility', '@map-harness/spatial-statistics', '@map-harness/spatial-decision', '@map-harness/spatial-viz', '@map-harness/spatial-collab', '@map-harness/spatial-terrain', '@map-harness/spatial-scale', '@map-harness/spatial-perf', '@map-harness/spatial-observability', '@map-harness/spatial-connect', '@map-harness/mcp-transport']), 'build aggregate package set')
+  assert.deepEqual(new Set(buildPackages), new Set(['@map-harness/client-ui-brand', '@map-harness/lbs-keyring', '@map-harness/ui-settings-lbs', '@map-harness/map-layers', '@map-harness/map-container', '@map-harness/map-tools', '@map-harness/arcgis-mcp', '@map-harness/spatial-storage', '@map-harness/spatial-realtime', '@map-harness/spatial-catalog', '@map-harness/spatial-context', '@map-harness/spatial-accessibility', '@map-harness/spatial-statistics', '@map-harness/spatial-decision', '@map-harness/spatial-viz', '@map-harness/spatial-collab', '@map-harness/spatial-terrain', '@map-harness/spatial-scale', '@map-harness/spatial-perf', '@map-harness/spatial-observability', '@map-harness/spatial-connect', '@map-harness/spatial-python']), 'build aggregate package set')
   assert.deepEqual(new Set(linkedPackages), new Set([...buildPackages, '@map-harness/map-web']), 'wrapper links the built packages plus the map-web bundle')
   for (const name of patchNames) {
     assert.ok(linkedPackages.includes(name), `patch inserts "${name}" which the wrapper does not link into the profile`)

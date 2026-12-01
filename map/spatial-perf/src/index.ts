@@ -15,3 +15,15 @@ export * from './workloads.ts'
 export * from './report.ts'
 export * from './calibration.ts'
 export * from './run-benchmark.ts'
+export {
+  SPATIAL_PERF_SERVICE,
+  PerfBudgetRefusal,
+  apply,
+  createSpatialPerfService,
+  inject,
+  name,
+  type PerfHostContext,
+  type ScaleBudgetCheckInput,
+  type SpatialPerfPluginConfig,
+  type SpatialPerfService,
+} from './plugin.ts'

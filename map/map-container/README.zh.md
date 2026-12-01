@@ -109,6 +109,7 @@ kind: package-reference
 
 - `src/tool-cards/` 是全部空间工具唯一的展示字典：每个工具一条中文动作短语、一个图标类别，以及卡片列出的参数与结果字段，配带单位的格式化器（米/公里、平方米/平方公里、WGS84 度、计数）。几何数组与大段 JSON 不进卡片；残缺或流式中的参数退化为只显示动作名。
 - 浏览器按字典条目各注册一个 keyed `tool.call.toolview` 行（`MapToolCard`）。行只从持久化的调用切片派生标题（`动作 · 对象`）、参数与结果行和失败错误码，因此实时流与回放渲染一致；字典之外的工具保持通用行。
+- 已完成轮次末尾根据配对的 `data_export` 调用和带有效元数据的成功结果显示下载卡片。同一制品版本每轮只显示一次。轮尾卡片和图层面板共用[目录下载契约](../docs/map-container-binding.md)。
 - `@map-harness/map-tools` 用 `withPresentation` 包装每个注册的空间工具，复用同一字典生成 Host 的 `presentCall`/`presentResult` 卡片（ACP 与 CLI 面）。模型可见的 `output.render` 文本不变。
 - 新增或改名空间工具必须在同一改动里补字典条目。`map-tools` 把字典重新声明为 `Record<SpatialToolName, …>`，缺条目即 `tsc` 失败；`withPresentation` 在注册时拒绝未收录的工具；`tools/tests/presentation.spec.mjs` 断言字典键与目录完全一致。
 - 地图标签页浮层与工具行共用 `map-theme.ts`，样式读宿主 `--dsw-*` 设计 token，随宿主亮/暗主题切换。

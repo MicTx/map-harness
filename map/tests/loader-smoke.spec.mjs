@@ -62,7 +62,7 @@ test('wrapper preparation initializes the Map profile and diagnostics compose it
     assert.match(dump, /# == @map-harness\/map-web/)
 
     const mapSection = dump.slice(dump.indexOf('# == @map-harness/map-web'))
-    for (const row of ['map-client-ui-brand', 'map-lbs-keyring', 'map-ui-settings-lbs', 'map-container', 'arcgis-mcp', 'spatial-catalog', 'spatial-context', 'spatial-context-agent-fallback', 'spatial-accessibility', 'spatial-collab', 'spatial-connect', 'mcp-transport', 'stream-providers']) {
+    for (const row of ['map-client-ui-brand', 'map-lbs-keyring', 'map-ui-settings-lbs', 'map-container', 'arcgis-mcp', 'spatial-observability', 'spatial-perf', 'spatial-catalog', 'spatial-context', 'spatial-context-agent-fallback', 'spatial-accessibility', 'spatial-collab', 'spatial-connect', 'spatial-python']) {
       assert.match(mapSection, new RegExp(`^- id: ${row}\\n  name: '@map-harness/`, 'm'), `map bundle section lacks row ${row}`)
     }
 
@@ -98,7 +98,7 @@ test('wrapper preparation initializes the Map profile and diagnostics compose it
       'spatial-storage', 'spatial-realtime', 'spatial-scale', 'spatial-catalog',
       'spatial-context', 'spatial-accessibility', 'spatial-statistics',
       'spatial-decision', 'spatial-viz', 'spatial-collab', 'spatial-terrain',
-      'spatial-perf', 'spatial-observability', 'spatial-connect', 'mcp-transport', 'stream-providers',
+      'spatial-perf', 'spatial-observability', 'spatial-connect', 'spatial-python',
     ]
     const scopeDir = join(profileDir, 'node_modules', '@map-harness')
     assert.deepEqual(

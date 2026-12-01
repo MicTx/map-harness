@@ -15,6 +15,11 @@
  */
 
 export { type MapContainerState, type MapLayerRecord, type MapLayerLegend, type MapLayerStream, type MapLayerTerrain, type MapViewRecord, type MapAoiRecord, type MapOperationSummary, type GeoJsonFeatureCollection } from './registry.ts'
+export {
+  DATA_META_KIND, DATA_META_SCHEMA_VERSION, MAX_DATA_META_BYTES, DATA_EXPORT_FORMATS, DATA_EXPORT_TOOLS,
+  decodeDataExportMeta, type DataExportArtifactEntry, type DataExportFormat, type DataExportMeta,
+  type DataExportToolName, type DecodedDataExportMeta,
+} from './data-export.ts'
 export { viewEngineKey } from './view-policy.ts'
 export { blendEarlyImagery } from './imagery-display.ts'
 /** Read face of the map source service used by host tool consumers. */
@@ -161,6 +166,7 @@ export { type MapObservationRequest } from './protocol.ts'
 export { AGENT_ANNOTATION_META_KIND, AGENT_ANNOTATION_SCHEMA_VERSION, decodeAgentAnnotationMeta } from './agent-annotation.ts'
 export {
   DISPLAY_GEOMETRY_TYPES,
+  EXTERNALIZE_LAYER_DATA_BYTES,
   MAP_MUTATION_TOOL_NAMES,
   MAP_PENDING_TOOL_NAMES,
   MAP_META_KIND,
@@ -217,6 +223,7 @@ export {
   type MapOperationPostState,
   type MapOperationRecord,
   type MapPendingCall,
+  type MapLayerDataRef,
   type MapProjectedLayer,
   type MapProjectionState,
   type VisualChangeUserChange,
@@ -255,4 +262,44 @@ export {
 } from './visual-proposal-protocol.ts'
 export { visualProposalGeometryOf, type VisualProposalMathRefusal } from './visual-proposal-math.ts'
 export { visualProposalLayerOf } from './visual-proposal-layer.ts'
+export {
+  MAP_HEALTH_ROUTE,
+  registerHealthRoute,
+  serveHealthRequest,
+  type HealthObservabilityProvider,
+  type MapHealthResponseBody,
+  type MapHealthRuntimeSnapshot,
+} from './health-route.ts'
+export {
+  createTileRouteCache,
+  DEFAULT_TILE_CACHE_MAX_BYTES,
+  DEFAULT_TILE_CACHE_MAX_ENTRIES,
+  MAP_TILES_ROUTE,
+  parseTileRequestUrl,
+  registerTileRoute,
+  serveTileRequest,
+  type ParsedTileRequest,
+  type TileLayerSource,
+  type TileRefusalCode,
+  type TileRouteCache,
+  type TileRouteHost,
+} from './tile-route.ts'
+export {
+  ARCGIS_ENGINE_CAPABILITIES,
+  DEFAULT_MAP_ENGINE_ID,
+  HEADLESS_VECTOR_ENGINE_ID,
+  VECTOR_TILE_HEADLESS_CAPABILITIES,
+  createArcgisEngineAdapter,
+  createMapEngineRegistry,
+  createVectorTileHeadlessAdapter,
+  describeHeadlessLayers,
+  type ArcgisOccurrenceOptions,
+  type MapEngineAdapter,
+  type MapEngineCapabilities,
+  type MapEngineId,
+  type MapEngineLoader,
+  type MapEngineRegistry,
+  type VectorTileHeadlessOptions,
+  type VectorTileLayerDescriptor,
+} from './client/engine/index.ts'
 export * from './tool-cards/index.ts'

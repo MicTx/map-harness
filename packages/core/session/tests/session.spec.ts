@@ -32,6 +32,30 @@ describe('Session', () => {
     expect(surface).toBe(session.surface)
   })
 
+  it('visits only committed user messages from a surface position', () => {
+    const session = Session.create(brandString<SessionId>('surface-user-read'))
+    session.append('session/end-seed', {})
+    session.append('system/message', { turn: 1, step: 1, message: createSystemMessage('system') }, { surfaceOp: 'append' })
+    const message = createUserMessage({ content: [{ type: 'text', text: 'user' }], source: { kind: 'user' } })
+    const first = session.append('user/message', message, { surfaceOp: 'append' })
+    const second = session.append('user/message', message, { surfaceOp: 'append' })
+    const visited = (from: number) => {
+      const events: SessionEvent<'user/message'>[] = []
+      return { end: session.visitSurfaceUserMessages(from, event => events.push(event)), events }
+    }
+    expect(visited(0)).toEqual({ end: 3, events: [first, second] })
+    expect(visited(0).events[0]).toBe(first)
+    expect(visited(2)).toEqual({ end: 3, events: [second] })
+    expect(visited(3)).toEqual({ end: 3, events: [] })
+
+    const replacement = session.append('user/message', message, {
+      surfaceOp: { op: 'replace', startSeq: first.seq, endSeq: second.seq },
+      sourceEventSeqs: [first.seq, second.seq],
+    })
+    expect(visited(0)).toEqual({ end: 2, events: [replacement] })
+    expect(visited(1).events[0]).toBe(replacement)
+  })
+
   it('derives message history from the event log', () => {
     const session = Session.create(brandString<SessionId>('s1'))
     session.append('turn/start', { turn: 1 })

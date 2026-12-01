@@ -259,7 +259,7 @@ export class LbsPoolController {
     if (change.kind === 'remove') {
       const removed = poolOf(current, change.vendorId).slots.find(slot => slot.id === change.slotId)
       if (removed !== undefined && this.descriptions[removed.ref]?.configured === true) {
-        try { await this.ctx.remote.credentials.unset(removed.ref) } catch { /* next save reports it */ }
+        try { await this.ctx.remote.credentials.unset(removed.ref) } catch (_unsetFailed) { /* next save reports it */ }
       }
     }
     await this.load()
@@ -336,7 +336,7 @@ export class LbsPoolController {
     const current = normalizeDocument(snapshot.value)
     const slot = poolOf(current, vendorId).slots.find(entry => entry.id === slotId)
     if (slot === undefined || poolOf(current, vendorId).slots.length <= 1) return
-    try { await this.ctx.remote.credentials.unset(slot.ref) } catch { /* reload reports it */ }
+    try { await this.ctx.remote.credentials.unset(slot.ref) } catch (_unsetFailed) { /* reload reports it */ }
     const result = applyPoolEdit(current, { kind: 'remove', vendorId, slotId }, { nextSlotSerial: this.slotSerial })
     await this.form.mutate([vendorOp(vendorId, poolOf(result.document, vendorId))], snapshot.revision)
     Reflect.deleteProperty(this.drafts, `${vendorId}:${slotId}`)

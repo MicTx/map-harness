@@ -95,7 +95,7 @@ export function listSessionStores(root: string): readonly SessionStoreEntry[] {
     let hasDatabase = false
     try {
       hasDatabase = lstatSync(join(absolute, STORE_DB_NAME)).isFile()
-    } catch {
+    } catch (_databaseMissing) {
       // A session directory without a database file is a first use that died
       // before `createStoreRoot` finished; it stays listed, not deleted.
     }

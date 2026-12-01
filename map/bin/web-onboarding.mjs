@@ -123,7 +123,7 @@ async function credentialStore(home, dependencies = {}) {
   ctx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, loadLayeredEnv('dsh', home))
   const fiber = ctx.plugin(LocalCredentialProvider, { dshHome: home, watch: false })
   try { await fiber } catch (error) {
-    try { await ctx.fiber.dispose() } catch { /* The original configuration failure is actionable. */ }
+    try { await ctx.fiber.dispose() } catch (_disposeFailed) { /* The original configuration failure is actionable. */ }
     throw error
   } finally { /* The selected home remains fixed for the service child. */ }
   return { ctx, credentials: ctx.credentials, dispose: () => ctx.fiber.dispose() }

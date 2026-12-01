@@ -18,7 +18,7 @@ test('direct registration attaches cards to every catalog tool', async () => {
   try {
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(directTools)
+    await ctx.plugin(directTools, { toolSurface: 'full' })
     for (const name of SPATIAL_MCP_TOOL_NAMES) {
       const view = ctx.tools.get(name).presentCall({})
       assert.equal(view.card, 'generic')

@@ -11,6 +11,14 @@
       "types": "./lib/types/index.d.ts",
       "default": "./lib/types/index.js"
     },
+    "./duckdb": {
+      "types": "./lib/types/duckdb.d.ts",
+      "default": "./lib/types/duckdb.js"
+    },
+    "./mvt": {
+      "types": "./lib/types/mvt.d.ts",
+      "default": "./lib/types/mvt.js"
+    },
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
@@ -18,8 +26,12 @@
     "build": "tsc -b tsconfig.json",
     "test": "node --test --experimental-strip-types tests/*.spec.mjs"
   },
+  "dependencies": {
+    "@duckdb/node-api": "2.0.1-r.1"
+  },
   "files": [
-    "lib/types/**/*.d.ts"
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.js"
   ],
   "license": "PolyForm-Noncommercial-1.0.0"
 }

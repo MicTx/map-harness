@@ -11,7 +11,7 @@
 | 对话样式 | `layer_set_style` 预设改符号后面板 chip 主色与画布像素同源（chip 即像素 oracle）；逐要素覆盖改色经同一 `symbolVersion`/`overridesVersion` 生效；heatmap 与 imagery 家族入图 |
 | 面板回流 | 组隐藏排队的 `[map-panel v1]` 批次以用户输入到达模型，经 `layer_set_state` 生效，pending 清除；模型驱动变更零新增面板请求 |
 | 冲突可见性 | 过期 `expected_revision` 是可见拒绝且不烧修订；重试成功；`map_undo` 逐操作补偿 |
-| 导出获取 | `data_export map:true` 逐层制品；对话粘贴 ref 经「按引用下载」取得字节，SHA-256 与制品记录一致；层下载按钮直取资源版本字节 |
+| 导出获取 | 图层管理提交 Shapefile 导出后收到排队提示，成功结果在轮尾显示下载卡片。下载的中文文件名以 `.zip` 结尾，包含 `.shp`、`.shx`、`.dbf` 和 `.prj`。直接下载同一源图层得到 `.geojson`。批量导出的成功版本逐一显示，下载字节与制品摘要一致。 |
 | 保存恢复 | `map_save` 后杀进程树、同 `MAPHARNESS_HOME` 重启：投影 revision、图层、符号、分组、面板与制品路由全部恢复；业务级目录关闭重开恢复同 ref 同 digest |
 | 负样本 | 截断 `.shp` 稳定拒绝且 `catalog_resolve` 零新行；revoked 源导出拒绝（`GOVERNANCE_REVOKED`）；畸形导入零残留 |
 

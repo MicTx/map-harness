@@ -381,7 +381,7 @@ export class AccessibilityRunService {
     } catch (error: unknown) {
       try {
         this.store.db.exec('ROLLBACK')
-      } catch {
+      } catch (_rollbackFailed) {
         // The original failure is the caller's answer.
       }
       throw new AccessibilityError('ACCESS_IO', `run row could not be persisted: ${String(error)}`)

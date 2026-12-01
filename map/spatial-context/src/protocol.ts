@@ -200,7 +200,7 @@ export function initialSpatialContextState(): SpatialContextState {
 }
 
 /** Persisted projection state schema: validates cache rows and restore seeds. */
-export const spatialContextStateSchema = z.object({
+export const spatialContextStateSchema: z.ZodType<SpatialContextState> = z.object({
   stateVersion: z.literal(DECISION_FRAME_STATE_VERSION),
   goal: z.object({
     questionId: z.string().min(1),
@@ -214,10 +214,10 @@ export const spatialContextStateSchema = z.object({
     planRevision: z.number().int().positive(),
     goalRevision: z.number().int().nonnegative(),
     questionId: z.string().min(1),
-    interpretation: z.string().optional(),
+    interpretation: z.string().exactOptional(),
     methods: z.array(z.object({
       name: z.string().min(1),
-      rationale: z.string().optional(),
+      rationale: z.string().exactOptional(),
     }).strict()),
     steps: z.array(z.string()),
     gaps: z.array(z.object({
@@ -233,17 +233,17 @@ export const spatialContextStateSchema = z.object({
     kind: z.enum(['analysis-result', 'catalog-result', 'map-save-receipt', 'failed-tool', 'decision-change']),
     tool: z.string().min(1),
     status: z.enum(['succeeded', 'partial', 'unknown', 'not_applicable', 'failed']),
-    ref: z.string().optional(),
-    contentDigest: z.string().optional(),
-    scanFeatures: z.number().int().nonnegative().optional(),
+    ref: z.string().exactOptional(),
+    contentDigest: z.string().exactOptional(),
+    scanFeatures: z.number().int().nonnegative().exactOptional(),
     limitations: z.array(z.string()),
     metrics: z.array(z.object({
       name: z.string().min(1).max(MAX_EVIDENCE_TEXT_CHARS),
       value: z.union([z.number(), z.string().max(MAX_EVIDENCE_TEXT_CHARS)]).nullable(),
-      unit: z.string().min(1).max(MAX_EVIDENCE_TEXT_CHARS).optional(),
-    }).strict()).min(1).max(MAX_EVIDENCE_METRICS).optional(),
-    claimLevel: z.string().min(1).max(MAX_EVIDENCE_TEXT_CHARS).optional(),
-    goalRevision: z.number().int().positive().optional(),
+      unit: z.string().min(1).max(MAX_EVIDENCE_TEXT_CHARS).exactOptional(),
+    }).strict()).min(1).max(MAX_EVIDENCE_METRICS).exactOptional(),
+    claimLevel: z.string().min(1).max(MAX_EVIDENCE_TEXT_CHARS).exactOptional(),
+    goalRevision: z.number().int().positive().exactOptional(),
   }).strict()),
   resources: z.array(z.object({
     ref: z.string().min(1),
@@ -288,7 +288,7 @@ export const spatialContextStateSchema = z.object({
     scanFeatures: z.number().int().nonnegative(),
     gapRetries: z.record(z.string(), z.number().int().nonnegative()),
   }).strict(),
-}).strict() as unknown as z.ZodType<SpatialContextState>
+}).strict()
 
 /** Append one diagnostic, dropping the oldest beyond the bound. */
 function withDiagnostic(state: SpatialContextState, seq: number, code: FrameDiagnosticCode): SpatialContextState {
@@ -736,6 +736,23 @@ function settlePendingFrameCall(
   return settleFrameResult(withoutPending, { resultSeq, pending, isError, meta, citedCallSeq })
 }
 
+/** Unwrap a proxied `spatial_tool_call` payload to the target tool name for frame call tracking. */
+function unwrapSpatialToolName(name: string, rawArguments: unknown): string {
+  if (name !== 'spatial_tool_call') return name
+  let parsed: unknown = rawArguments
+  if (typeof rawArguments === 'string') {
+    try {
+      parsed = JSON.parse(rawArguments)
+    } catch (malformedProxyArguments) {
+      void malformedProxyArguments
+      return name
+    }
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return name
+  const target = (parsed as { readonly name?: unknown }).name
+  return typeof target === 'string' && target.length > 0 ? target : name
+}
+
 /** The pure `decisionFrame` fold over one accepted session event. */
 export function foldSpatialContextEvent(state: SpatialContextState, event: {
   readonly type: string
@@ -756,8 +773,8 @@ export function foldSpatialContextEvent(state: SpatialContextState, event: {
     return { ...state, budget: foldStep(state.budget) }
   }
   if (event.type === 'tool/call') {
-    const data = event.data as { callId: string; name: string }
-    return foldToolCall(state, { seq: event.seq, data })
+    const data = event.data as { callId: string; name: string; arguments?: unknown }
+    return foldToolCall(state, { seq: event.seq, data: { callId: data.callId, name: unwrapSpatialToolName(data.name, data.arguments) } })
   }
   if (event.type === 'tool/ptc-dispatch-start') {
     if (!('subCallId' in event.data) || typeof event.data.subCallId !== 'string'

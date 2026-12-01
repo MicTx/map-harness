@@ -65,14 +65,27 @@ test('browser halves stay closure-factory artifacts for the Web module loader', 
   for (const [id, path] of clientEntries) {
     assertBuilt(path)
     const text = readFileSync(join(mapRoot, path), 'utf8')
-    const idPattern = JSON.stringify(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     assert.match(
       text,
-      new RegExp(`window\\.__ModuleLoader__\\.load\\(\\{\\s*id: ${idPattern}`),
+      new RegExp(`window\\.__ModuleLoader__\\.load\\(\\{\\s*id:\\s*["'\`]${escapedId}["'\`]`),
       `${id} client artifact must open with its loader registration`,
     )
-    assert.match(text, /factory: \(require\) =>/, `${id} client artifact must keep the closure factory`)
+    assert.match(text, /factory:\s*(?:\(require\)|[A-Za-z_$][\w$]*)\s*=>/, `${id} client artifact must keep the closure factory`)
   }
+  const entryPath = join(mapRoot, 'map-container/lib/client.js')
+  const entryText = readFileSync(entryPath, 'utf8')
+  assert.ok(statSync(entryPath).size < 1_500_000, `map-container/lib/client.js must stay split and minified (<1.5 MB), got ${statSync(entryPath).size} bytes`)
+  assert.match(entryText, /\.async\(\s*["'`]\.\/client\.occurrence\.js["'`]\s*\)/, 'map-container/lib/client.js must lazily load client.occurrence.js via require.async')
+  const chunkPath = join(mapRoot, 'map-container/lib/client.occurrence.js')
+  assertBuilt('map-container/lib/client.occurrence.js')
+  const chunkText = readFileSync(chunkPath, 'utf8')
+  assert.match(
+    chunkText,
+    /window\.__ModuleLoader__\.load\(\{\s*id:\s*["'`]@map-harness\/map-container["'`]\s*,\s*chunk:\s*["'`]client\.occurrence\.js["'`]/,
+    'map-container/lib/client.occurrence.js must carry its chunk loader registration',
+  )
+  assert.match(chunkText, /factory:\s*(?:\(require\)|[A-Za-z_$][\w$]*)\s*=>/, 'map-container/lib/client.occurrence.js must keep the closure factory')
 })
 
 test('generated declarations document every map-layer export', () => {

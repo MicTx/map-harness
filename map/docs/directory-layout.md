@@ -44,6 +44,7 @@
 ├── spatial-store/                     spatial-catalog 的 root
 │   ├── sessions/<sessionId>/          每会话一库
 │   │   ├── store.db
+│   │   ├── spatial.duckdb             每会话离线隔离 DuckDB 库（0600，按需创建）
 │   │   ├── files/<id 前 6 位>/<id>-v<N>.geojson
 │   │   ├── staging/  backups/  trash/
 │   │   └── scale/{versions,staging}/

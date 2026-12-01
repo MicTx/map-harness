@@ -72,6 +72,10 @@ export {
   type WeightMatrix,
 } from './weights.ts'
 export {
+  buildWeightMatrixFromDuckDb,
+  type DuckDbWeightQueryClient,
+} from './duckdb-weights.ts'
+export {
   MAX_EVIDENCE_ROWS,
   SIGNIFICANCE_ALPHA,
   computeAutocorrelation,

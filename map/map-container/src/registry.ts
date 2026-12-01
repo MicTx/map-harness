@@ -114,14 +114,34 @@ export interface MapLayerStream {
   readonly materialized?: readonly { readonly exportDigest: string; readonly artifactRef: string }[]
 }
 
+/** Default byte threshold at which catalog-backed layer GeoJSON externalizes to `dataRef`. */
+export const EXTERNALIZE_LAYER_DATA_BYTES = 16 * 1024
+
+/** External immutable GeoJSON artifact reference when large catalog data stays out of projection state. */
+export interface MapLayerDataRef {
+  readonly kind: 'catalog-artifact'
+  readonly ref: string
+  readonly digest: string
+  readonly byteLength: number
+  readonly mediaType: 'application/geo+json'
+  readonly bbox?: readonly [number, number, number, number]
+  readonly featureCount?: number
+}
+
 /** One data layer loaded into a container. Data is WGS84 GeoJSON; sourceCrs records the file's original CRS when known. */
 export interface MapLayerRecord {
   readonly id: string
   readonly name: string
   /** Protected authoring role; absent means an ordinary model/business layer. */
   readonly role?: 'user-annotation' | 'visual-proposal' | 'visual-change'
-  /** The GeoJSON payload in WGS84; the view reprojects for display. Absent on imagery layers. */
+  /** The GeoJSON payload in WGS84; the view reprojects for display. Absent on imagery or externalized layers before hydration. */
   readonly data?: GeoJsonFeatureCollection
+  /** External catalog artifact reference when `data` is stored out-of-band instead of inlined. */
+  readonly dataRef?: MapLayerDataRef
+  /** Feature count carried explicitly so panel/audit views do not require full `data` inline. */
+  readonly featureCount?: number
+  /** Precomputed WGS84 extent `[west, south, east, north]` when carried alongside `dataRef`. */
+  readonly bbox?: readonly [number, number, number, number]
   /** Source coordinate reference system the data was read as, when known (e.g. `EPSG:4547`). Display-only metadata. */
   readonly sourceCrs?: string
   readonly opacity: number

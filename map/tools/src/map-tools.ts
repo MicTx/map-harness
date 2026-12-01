@@ -20,8 +20,10 @@ import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
+  EXTERNALIZE_LAYER_DATA_BYTES,
   type GeoJsonFeatureCollection,
   type MapContainerService,
+  type MapLayerDataRef,
   type MapLayerLegend,
   type MapPendingCall,
   type MapProjectedLayer,
@@ -142,10 +144,10 @@ function requirePendingMutation(
  * @param rawSymbol - the raw `symbol` argument, or `undefined`.
  * @returns the layer, carrying the versioned symbol when one was given.
  */
-function withModelSymbol(layer: MapProjectedLayer, rawSymbol: unknown): MapProjectedLayer {
+function withModelSymbol(layer: MapProjectedLayer, rawSymbol: unknown, resolvedData?: GeoJsonFeatureCollection): MapProjectedLayer {
   if (rawSymbol === undefined || rawSymbol === null) return layer
   const symbol = modelSymbolOf(rawSymbol, layer.id)
-  assertHeatmapAdmissible(symbol, layer)
+  assertHeatmapAdmissible(symbol, resolvedData === undefined ? layer : { ...layer, data: resolvedData })
   return { ...layer, symbol }
 }
 
@@ -155,15 +157,16 @@ function stableTileTokenOf(urlTemplate: string): string {
 }
 
 /** Summarize one projected layer for tool output. */
-function summarize(layer: MapProjectedLayer): LayerSummary & { opacity: number; group?: string } {
+function summarize(layer: MapProjectedLayer): LayerSummary & { opacity: number; group?: string; externalized?: boolean } {
   return {
     id: layer.id,
     name: layer.name,
-    featureCount: (layer.data as { features?: unknown[] })?.features?.length ?? 0,
+    featureCount: layer.featureCount ?? layer.dataRef?.featureCount ?? (layer.data as { features?: unknown[] })?.features?.length ?? 0,
     sourceCrs: layer.sourceCrs ?? 'EPSG:4326',
     visible: layer.visible,
     opacity: layer.opacity,
     ...(layer.group === undefined ? {} : { group: layer.group }),
+    ...(layer.dataRef === undefined ? {} : { externalized: true }),
   }
 }
 
@@ -234,6 +237,10 @@ export const mapAddLayer = defineTool({
     let layerId_: string
     let layerName: string
     let data: GeoJsonFeatureCollection | undefined
+    let resolvedData: GeoJsonFeatureCollection | undefined
+    let dataRef: MapLayerDataRef | undefined
+    let featureCount: number | undefined
+    let computedBbox: [number, number, number, number] | undefined
     let sourceCrs: string
     let layerIdentity: { displayDigest?: string; artifactRef?: string; resourceRef?: string; legend?: MapLayerLegend; imagery?: ImagerySpec }
     if (tileUrl !== undefined) {
@@ -264,7 +271,25 @@ export const mapAddLayer = defineTool({
       const copy = buildDisplayCopy(identity.bytes, nativeCrs)
       layerId_ = layerId ?? ref
       layerName = name ?? ref
-      data = copy.data
+      resolvedData = copy.data
+      computedBbox = bboxOf(copy.data)
+      featureCount = copy.data.features.length
+      const normalizedCrs = nativeCrs.trim().toUpperCase()
+      const isWgs84Source = normalizedCrs === 'EPSG:4326' || normalizedCrs === 'OGC:CRS84' || normalizedCrs === 'CRS84'
+      if (isWgs84Source && identity.bytes.byteLength >= EXTERNALIZE_LAYER_DATA_BYTES) {
+        data = undefined
+        dataRef = {
+          kind: 'catalog-artifact',
+          ref,
+          digest: copy.displayDigest,
+          byteLength: identity.bytes.byteLength,
+          mediaType: 'application/geo+json',
+          ...(computedBbox === undefined ? {} : { bbox: computedBbox }),
+          featureCount,
+        }
+      } else {
+        data = copy.data
+      }
       sourceCrs = nativeCrs
       layerIdentity = {
         displayDigest: copy.displayDigest,
@@ -287,6 +312,9 @@ export const mapAddLayer = defineTool({
       layerId_ = layerId ?? sourcePath
       layerName = name ?? sourcePath.split('/').pop() ?? sourcePath
       data = loaded.data
+      resolvedData = loaded.data
+      computedBbox = bboxOf(loaded.data)
+      featureCount = loaded.data.features.length
       sourceCrs = loaded.sourceCrs
       assertDisplaySupported(loaded.data)
       layerIdentity = { displayDigest: displayDigestOf(loaded.data) }
@@ -303,9 +331,10 @@ export const mapAddLayer = defineTool({
       visible: true,
       sourceCallSeq: pending.callSeq,
       ...(data === undefined ? {} : { data }),
+      ...(dataRef === undefined ? {} : { dataRef, ...(featureCount === undefined ? {} : { featureCount }), ...(computedBbox === undefined ? {} : { bbox: computedBbox }) }),
       ...layerIdentity,
     }
-    const styled = withModelSymbol(layer, rawSymbol)
+    const styled = withModelSymbol(layer, rawSymbol, resolvedData)
     const change = { op: 'add-layer', layer: styled } as const
     const targetRevision = validateMapChangeCandidate(state, change)
     const replacing = state.layers.some(existing => existing.id === layer.id)
@@ -313,7 +342,7 @@ export const mapAddLayer = defineTool({
     return {
       layer: summarize(styled),
       ...(styled.symbol === undefined ? {} : { symbol_version: styled.symbol.symbolVersion }),
-      bbox: data === undefined ? null : (bboxOf(data) ?? null),
+      bbox: computedBbox ?? null,
       total_layers: replacing ? state.layers.length : state.layers.length + 1,
       meta,
     }
@@ -964,7 +993,11 @@ export const mapFitView = defineTool({
       if (layer === undefined) {
         throw new SpatialError('INVALID_ARGUMENT', `unknown layer_id "${layerId}"; current layers: ${state.layers.map(entry => entry.id).join(', ') || '(none)'}`)
       }
-      const layerBbox = layer.data === undefined ? undefined : bboxOf(layer.data)
+      const layerBbox = layer.data !== undefined
+        ? (bboxOf(layer.data) ?? undefined)
+        : layer.bbox !== undefined
+          ? ([...layer.bbox] as [number, number, number, number])
+          : undefined
       if (layerBbox === undefined) {
         throw new SpatialError('INVALID_ARGUMENT', `layer "${layerId}" has no drawable extent (no coordinates)`)
       }

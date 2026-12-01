@@ -17,7 +17,7 @@
 ## 不可变版本（ingest）
 
 - 版本身份 = 内容寻址：`scl-<resourceId>@<contentDigest 前 12 位>`。相同字节再摄取返回既有版本（幂等）；字节变化自动成为新版本，新旧版本互不失效。
-- 布局：`versions/<resourceId>/<digest12>/manifest.json` + `chunks/<i>.ndjson`。行格式 NDJSON：`{i: 要素序号, g: 原始几何, p: 原始属性}`。
+- 布局：`versions/<resourceId>/<digest12>/manifest.json` + ZSTD 压缩 GeoParquet row-group 分块（`chunks/<i>.parquet`，`geoparquet.ts` 经每会话隔离 DuckDB 读写）并保持历史 `chunks/<i>.ndjson`（`{i: 要素序号, g: 原始几何, p: 原始属性}`）只读兼容。
 - chunk：固定行数的 row-group，各带 sha256 digest、字节长度、bbox。manifest 携带 schema（逐列观察类型）、geometryTypes、featureCount、nativeCrs、时间字段观察范围（可选）、授权域、chunk 索引、总字节、ingestedAt。
 - 提交点唯一：manifest 最后落盘；没有 manifest 的版本目录是未完成暂存，任何读取都不可解析。摄取失败清空暂存目录，零残留。
 - 来源可追溯：manifest 记录 `sourceRef`（注册资源 ref）与 `sourceDigest`；读取时的授权域检查与目录一致（域不符具名 `SCALE_FORBIDDEN`）。

@@ -18,6 +18,9 @@ export type ConnectErrorCode =
   | 'CONNECT_UNKNOWN_CONNECTION'
   | 'CONNECT_STATE'
   | 'CONNECT_ABORTED'
+  | 'CONNECT_IMPORT_REFUSED'
+  | 'CONNECT_IMPORT_TOO_LARGE'
+  | 'CONNECT_CATALOG_UNAVAILABLE'
 
 /**
  * One connection-plane failure with a stable code prefix in its

@@ -11,6 +11,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-ptc-runtime'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { z } from 'zod'
 import { withPresentation } from './presentation/index.ts'
 import { mapAddLayer, mapRemoveLayer, mapSetView, mapSetMode, mapGetState, mapFitView, mapDraw, mapLocate, mapListBasemaps, mapSetBasemap, mapSetImagery } from './map-tools.ts'
 import { layerSetState, layerSetStyle } from './layer-tools.ts'
@@ -47,9 +48,26 @@ import { ARCGIS_MCP_SERVICE } from './mcp-service.ts'
 import { createMapRunCodeTool } from './ptc-tool.ts'
 import { SPATIAL_MCP_TOOL_NAMES, type SpatialToolName } from './spatial-catalog.ts'
 import { teammateMapWriteGuard } from './team-scope.ts'
+import {
+  CORE_SPATIAL_TOOL_SET,
+  createSpatialToolCallTool,
+  createSpatialToolSearchTool,
+  type ToolSurfaceMode,
+} from './tool-discovery.ts'
 
 /** Function-plugin name under the Loader. */
 export const name = '@map-harness/map-tools'
+
+/** Deployment-varying configuration for `@map-harness/map-tools`. */
+export interface MapToolsConfig {
+  /** Top-level spatial tool surface strategy (`compact` by default; `full` exposes all 75 tools directly). */
+  readonly toolSurface?: ToolSurfaceMode
+}
+
+/** Loader config schema accepting omitted config (defaults to `'compact'`) and rejecting invalid modes. */
+export const Config = z.object({
+  toolSurface: z.enum(['compact', 'full']).optional(),
+}).optional()
 
 /** Required host services: the tool registry the tools register into. */
 export const inject = ['tools']
@@ -138,26 +156,100 @@ export const DIRECT_SPATIAL_HANDLERS: Record<SpatialToolName, ToolDefinition> = 
   scale_scan: scaleScan,
 }
 
+interface OptionalSpatialObservability {
+  recordOperation?(input: {
+    readonly plane: 'catalog' | 'run' | 'data' | 'render' | 'process' | 'provider'
+    readonly outcome: 'succeeded' | 'failed'
+    readonly segment?: 'compute' | 'scan' | 'commit' | 'render'
+    readonly latencyMs?: number
+    readonly code?: 'INTERNAL_FAILURE'
+    readonly detail?: string
+  }): void
+}
+
+function recordToolTelemetry(
+  ctx: Context,
+  toolName: string,
+  outcome: 'succeeded' | 'failed',
+  latencyMs: number,
+  detail?: string,
+): void {
+  try {
+    const obs = ctx.get('spatialObservability', false) as OptionalSpatialObservability | undefined
+    if (obs?.recordOperation === undefined) return
+    const plane = toolName.startsWith('catalog_')
+      ? 'catalog'
+      : toolName.startsWith('run_')
+        ? 'run'
+        : toolName.startsWith('scale_') || toolName.startsWith('data_') || toolName.startsWith('stream_')
+          ? 'data'
+          : toolName.startsWith('map_') || toolName.startsWith('layer_') || toolName.startsWith('viz_')
+            ? 'render'
+            : 'process'
+    obs.recordOperation({
+      plane,
+      outcome,
+      segment: 'compute',
+      latencyMs,
+      ...(detail === undefined ? {} : { detail }),
+    })
+  } catch {
+    // Telemetry failure must never abort or delay a spatial tool call.
+  }
+}
+
+function withTelemetry(ctx: Context, tool: ToolDefinition): ToolDefinition {
+  return {
+    ...tool,
+    async execute(...callArgs: Parameters<ToolDefinition['execute']>) {
+      const startedAt = process.hrtime.bigint()
+      try {
+        const result = await tool.execute(...callArgs)
+        const latencyMs = Number(process.hrtime.bigint() - startedAt) / 1e6
+        const isError = typeof result === 'object' && result !== null && 'isError' in result
+          && (result as { readonly isError?: unknown }).isError === true
+        recordToolTelemetry(ctx, tool.name, isError ? 'failed' : 'succeeded', latencyMs)
+        return result
+      } catch (error: unknown) {
+        const latencyMs = Number(process.hrtime.bigint() - startedAt) / 1e6
+        recordToolTelemetry(ctx, tool.name, 'failed', latencyMs, error instanceof Error ? error.message : 'tool failed')
+        throw error
+      }
+    },
+  }
+}
+
 /** Resolve the spatial catalog for this agent composition. */
 function resolveSpatialTools(ctx: Context): readonly ToolDefinition[] {
   const service = ctx.get(ARCGIS_MCP_SERVICE)
-  if (service !== undefined) return createSpatialMcpToolDefinitions(ctx, service)
-  return SPATIAL_MCP_TOOL_NAMES.map((toolName) => withPresentation(DIRECT_SPATIAL_HANDLERS[toolName]))
+  const tools = service !== undefined
+    ? createSpatialMcpToolDefinitions(ctx, service)
+    : SPATIAL_MCP_TOOL_NAMES.map((toolName) => withPresentation(DIRECT_SPATIAL_HANDLERS[toolName]))
+  return tools.map(tool => withTelemetry(ctx, tool))
 }
 
 /**
- * Host plugin body: register every map and analysis tool for the process
- * lifetime; the registry disposes them with this plugin. A mounted internal
- * MCP provider upgrades legacy installed presets to the MCP-backed
- * definitions (every spatial tool in `SPATIAL_TOOL_CATALOG` through
- * `tools/list`/`tools/call`); compositions without that provider retain the
- * direct compatibility path.
+ * Host plugin body: register the spatial tool surface for the process lifetime;
+ * the registry disposes them with this plugin. In `compact` mode (the default),
+ * core map/layer/observation/catalog/export tools stay top-level alongside
+ * `spatial_tool_search` and `spatial_tool_call`; `full` mode exposes all 75
+ * catalog tools directly. `map_run_code` always binds the full 75-tool catalog.
  * @param ctx - the host root context carrying the tool registry.
+ * @param config - optional plugin configuration selecting `toolSurface`.
  */
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, config: MapToolsConfig = {}): void {
+  const parsed = Config.parse(config)
+  const toolSurface: ToolSurfaceMode = parsed?.toolSurface ?? 'compact'
   const spatialTools = resolveSpatialTools(ctx)
+  const exposedTools = toolSurface === 'full'
+    ? spatialTools
+    : [
+      ...spatialTools.filter(tool => CORE_SPATIAL_TOOL_SET.has(tool.name as SpatialToolName)),
+      createSpatialToolSearchTool(spatialTools),
+      createSpatialToolCallTool(spatialTools),
+    ]
   ctx.effect(function* () {
-    for (const tool of spatialTools) yield ctx.tools.register(tool)
+    for (const tool of exposedTools) yield ctx.tools.register(tool)
     yield ctx.tools.guard(teammateMapWriteGuard)
   }, '@map-harness/map-tools: tools')
   ctx.inject(['ptcRuntime'], (ptcCtx) => {
@@ -254,6 +346,11 @@ export {
   type SpatialToolName,
 } from './spatial-catalog.ts'
 export { MAP_RUN_CODE_TOOL_NAME, createMapRunCodeTool } from './ptc-tool.ts'
+export {
+  jsonSchemaNodeToZod,
+  toolParametersToZodObject,
+  type CompiledSchemaNode,
+} from './schema-registry.ts'
 export {
   TEAMMATE_MAP_WRITE_DENIAL,
   isSubagentCaller,
@@ -374,3 +471,14 @@ export {
   type ScaleToolName as ScaleMetaToolName,
   type SpatialScaleMeta,
 } from './scale-meta.ts'
+export {
+  CORE_SPATIAL_TOOL_NAMES,
+  CORE_SPATIAL_TOOL_SET,
+  MAX_TOOL_SEARCH_RESULTS,
+  SPATIAL_TOOL_CALL_NAME,
+  SPATIAL_TOOL_SEARCH_NAME,
+  createSpatialToolCallTool,
+  createSpatialToolSearchTool,
+  resolveProxiedSpatialToolCall,
+  type ToolSurfaceMode,
+} from './tool-discovery.ts'

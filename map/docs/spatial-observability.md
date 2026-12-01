@@ -1,6 +1,6 @@
 # 空间观测运维（spatial-observability）
 
-English name: **Spatial observability and operations**. 包标识 `@map-harness/spatial-observability`，方法契约 **`spatial-observability@1`**。纯库，无 host 行；消费方是采纳 correlation scope 的 map 自有面（tools、provider adapter、catalog、run service、render 平面）、本包门禁 lane（`node map/bin/test.mjs`）与本文的 runbook 诊断流程。
+English name: **Spatial observability and operations**. 包标识 `@map-harness/spatial-observability`，方法契约 **`spatial-observability@1`**。由 `map-web` 挂载为 `spatialObservability` host 服务（无全局单例可变状态），并供采纳 correlation scope 的 map 自有面（`map-container` 含脱敏 `GET /api/map/health`、`spatial-catalog`、`map-tools`、`arcgis-mcp`）非阻塞消费；门禁 lane 为 `node map/bin/test.mjs`，故障诊断流程见本文 runbook。
 
 ## 1. 契约要素
 

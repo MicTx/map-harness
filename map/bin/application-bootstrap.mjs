@@ -168,13 +168,13 @@ if (publicDiagnostic) {
     let output = '', expired = false
     const timer = setTimeout(() => {
       expired = true
-      try { terminal.kill() } catch { /* the terminal may have already released its worker */ }
+      try { terminal.kill() } catch (_alreadyReleased) { /* the terminal may have already released its worker */ }
     }, 30000)
     terminal.onData(data => { output += data })
     terminal.onExit(({ exitCode }) => {
       clearTimeout(timer)
       if (expired || exitCode !== 0 || !output.includes('map-native-pty')) {
-        try { terminal.kill() } catch { /* the timeout path may have already killed the terminal */ }
+        try { terminal.kill() } catch (_alreadyKilled) { /* the timeout path may have already killed the terminal */ }
         reject(new Error('The installed terminal helper failed.'))
         return
       }

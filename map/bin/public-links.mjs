@@ -52,7 +52,7 @@ export function unpublishedTargetOf({ published, excluded }) {
     const { path } = splitMarkdownUrlTarget(url)
     if (path === '') return false
     let decoded = path
-    try { decoded = decodeURIComponent(path) } catch { /* A malformed escape is matched as authored; the private link gates own it. */ }
+    try { decoded = decodeURIComponent(path) } catch (_malformedEscape) { /* A malformed escape is matched as authored; the private link gates own it. */ }
     const target = posix.normalize(posix.join(posix.dirname(file), decoded)).replace(/\/+$/u, '')
     if (target === '' || target === '.' || target.startsWith('../')) return false
     if (publishedFiles.has(target) || publishedDirs.has(target)) return false

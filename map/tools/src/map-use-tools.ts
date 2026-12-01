@@ -31,7 +31,8 @@ import {
 } from '@map-harness/map-container'
 import { featureIdOf } from '@map-harness/spatial-viz'
 import { z } from 'zod'
-import { sessionOf } from './catalog-tools.ts'
+import { catalogServiceOf, sessionOf } from './catalog-tools.ts'
+import { resolveLayerFeatureCollection } from './layer-data.ts'
 import { SpatialError } from './spatial-errors.ts'
 import { serviceOf } from './service-context.ts'
 import { renderJson, round6 } from './output.ts'
@@ -313,14 +314,18 @@ export const mapUse = defineTool({
       if (!agreed) {
         throw new SpatialError('STALE_OBSERVATION', 'The click coordinate disagreed with the cited observation; observe again.')
       }
-      const hits = outcome.hits.map(hit => {
+      const hits = []
+      for (const hit of outcome.hits) {
         const layer = settledState.layers.find(candidate => candidate.id === hit.layerId && candidate.visible && candidate.opacity > 0)
-        const feature = layer?.data?.features?.find((candidate, index) => featureIdOf(candidate, index) === hit.featureId)
+        const resolved = layer === undefined
+          ? undefined
+          : layer.data ?? await resolveLayerFeatureCollection(layer, catalogServiceOf(exec))
+        const feature = resolved?.features?.find((candidate, index) => featureIdOf(candidate, index) === hit.featureId)
         if (layer === undefined || feature === undefined) throw new SpatialError('STALE_OBSERVATION', 'The clicked feature is not in the current displayed layer.')
         const properties = feature.properties ?? {}
-        return interactionHitOf({ layerId: layer.id, layerName: layer.name, featureId: hit.featureId }, properties,
-          layer.symbol?.presentation === 'single' ? layer.symbol.label?.field ?? 'name' : 'name')
-      })
+        hits.push(interactionHitOf({ layerId: layer.id, layerName: layer.name, featureId: hit.featureId }, properties,
+          layer.symbol?.presentation === 'single' ? layer.symbol.label?.field ?? 'name' : 'name'))
+      }
       return z.json().parse({
         action: 'click',
         action_id: exec.callId,

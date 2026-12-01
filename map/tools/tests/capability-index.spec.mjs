@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { createArcgisMcpRuntime } from '../../arcgis-mcp/src/runtime.ts'
 import {
   ARCGIS_MAP_TOOL_NAMES,
   COLLAB_TOOL_NAMES,
@@ -73,11 +74,18 @@ test('the direct fallback covers the catalog exhaustively and only the catalog',
   assert.deepEqual(Object.keys(DIRECT_SPATIAL_HANDLERS).sort(), [...SPATIAL_MCP_TOOL_NAMES].sort())
 })
 
-test('the internal MCP provider registers exactly the catalog names', () => {
+test('the internal MCP provider registers exactly the catalog names', async () => {
   const source = readFileSync(catalogPath, 'utf8')
-  const registered = [...source.matchAll(/server\.registerTool\('([a-z_]+)'/g)].map(match => match[1])
-  assert.equal(new Set(registered).size, registered.length, 'duplicate server.registerTool name in arcgis-mcp catalog.ts')
-  assert.deepEqual([...registered].sort(), [...SPATIAL_MCP_TOOL_NAMES].sort())
+  assert.match(source, /SPATIAL_MCP_TOOL_NAMES/, 'arcgis-mcp catalog.ts must derive registrations from SPATIAL_MCP_TOOL_NAMES')
+  assert.match(source, /DIRECT_SPATIAL_HANDLERS/, 'arcgis-mcp catalog.ts must derive schemas and handlers from DIRECT_SPATIAL_HANDLERS')
+  const runtime = await createArcgisMcpRuntime()
+  try {
+    const registered = runtime.service.catalog().map(tool => tool.name)
+    assert.equal(new Set(registered).size, registered.length, 'duplicate tool name in arcgis-mcp runtime catalog')
+    assert.deepEqual([...registered].sort(), [...SPATIAL_MCP_TOOL_NAMES].sort())
+  } finally {
+    await runtime.dispose()
+  }
 })
 
 test('the tool directory doc covers every catalog name', () => {

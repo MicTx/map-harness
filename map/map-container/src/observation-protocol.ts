@@ -129,7 +129,7 @@ export interface ObservationComposition {
 
 /** One projected layer's visible presentation facts the composition digest covers. */
 export type ObservationCompositionLayer = Pick<MapProjectedLayer,
-  'id' | 'role' | 'visible' | 'opacity' | 'data' | 'style' | 'symbol' | 'overrides'
+  'id' | 'role' | 'visible' | 'opacity' | 'data' | 'dataRef' | 'featureCount' | 'bbox' | 'style' | 'symbol' | 'overrides'
   | 'imagery' | 'group' | 'terrain' | 'stream' | 'displayDigest' | 'resourceRef' | 'artifactRef' | 'legend'>
 
 /**
@@ -154,6 +154,7 @@ export function observationCompositionOf(layers: readonly ObservationComposition
     opacity: layer.opacity,
     digest: layer.displayDigest ?? stableDigestOf({
     data: layer.data ?? null,
+    dataRef: layer.dataRef ?? null,
     style: layer.style ?? null,
     symbol: layer.symbol ?? null,
     overrides: layer.overrides ?? null,

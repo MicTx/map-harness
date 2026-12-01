@@ -4,13 +4,13 @@
  * self-describing bytes. Every serializer is pure — authorization, source
  * selection, and artifact publication belong to the tool layer.
  */
-import type { GeoJsonFeatureCollection } from '@map-harness/map-container'
+import type { DataExportFormat, GeoJsonFeatureCollection } from '@map-harness/map-container'
 import { csvBytesOf } from './csv.ts'
 import { kmlDocumentOf } from './kml.ts'
 import { shapefileBytesOf } from './shapefile.ts'
 
 /** The export formats `data_export` publishes. */
-export type ExportFormat = 'geojson' | 'csv' | 'kml' | 'shapefile'
+export type ExportFormat = DataExportFormat
 
 /** One serialized export result. */
 export interface ExportPayload {

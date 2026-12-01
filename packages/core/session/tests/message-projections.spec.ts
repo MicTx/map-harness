@@ -55,6 +55,10 @@ describe('plugin-owned message projections', () => {
     expect(session.deriveMessages()[0]?.content).toEqual([{ type: 'text', text: 'projected' }])
     expect(session.surface.replaceGeneration).toBe(0)
     expect(session.surface.contentGeneration).toBe(1)
+    const visited: SessionEvent<'user/message'>[] = []
+    session.visitSurfaceUserMessages(0, event => visited.push(event))
+    expect(visited).toEqual([source])
+    expect(visited[0]).toBe(source)
     const folded = foldSurface(session.snapshotEvents(), definitions)
     expect(deriveEventMessage(source, folded.projectedMessages)).toEqual(session.deriveMessages()[0])
     expect(source.data.content).toEqual([{ type: 'text', text: 'original' }])

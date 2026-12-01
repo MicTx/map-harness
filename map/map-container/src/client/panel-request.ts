@@ -14,6 +14,7 @@
  */
 import { z } from 'zod'
 import { resolveSymbolPreset } from '@map-harness/map-layers'
+import { DATA_EXPORT_FORMATS, type DataExportFormat } from '../data-export.ts'
 
 /** Wire version of the panel request text; the first text line carries it. */
 export const PANEL_TEXT_VERSION = 1
@@ -31,7 +32,7 @@ export const PANEL_MAX_REQUESTS_PER_TEXT = 32
 export const PANEL_MAX_STATE_ENTRIES = 32
 
 /** The export formats `data_export` produces; the panel vocabulary accepts exactly these. */
-export type PanelExportFormat = 'geojson' | 'csv' | 'kml' | 'shapefile'
+export type PanelExportFormat = DataExportFormat
 
 /** One `set-state` target: a layer id plus at least one presentation field. */
 export interface PanelStateEntry {
@@ -112,7 +113,7 @@ const requestSchema = z.discriminatedUnion('op', [
     id: requestId,
     op: z.literal('export'),
     layer: layerRef,
-    format: z.enum(['geojson', 'csv', 'kml', 'shapefile']),
+    format: z.enum(DATA_EXPORT_FORMATS),
   }).strict(),
 ])
 

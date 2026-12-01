@@ -88,7 +88,7 @@ const after = observation('obs-after', 'obs-2', 5, afterSelection)
 const candidate = { before, after, beforeCallId: 'obs-1', afterCallId: 'obs-2' }
 
 test('current projection generation carries bounded history and refuses stale rows', () => {
-  assert.equal(MAP_PROJECTION_STATE_VERSION, 21)
+  assert.equal(MAP_PROJECTION_STATE_VERSION, 22)
   const state = initialMapProjectionState()
   assert.equal(state.observationHistory.length, 0)
   assert.equal(state.comparisons.length, 0)

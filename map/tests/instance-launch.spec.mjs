@@ -215,6 +215,6 @@ test('dev-web forwards the selected profile and preload before the CLI, keeping 
   assert.equal(stock.preload, undefined)
   assert.deepEqual(stock.appArgs, [])
   assert.equal(map.profile, 'map-web')
-  assert.equal(map.preload, resolve('map/bin/instance-preload.mjs'))
+  assert.equal(map.preload, resolve(repo, 'map/bin/instance-preload.mjs'))
   assert.deepEqual(map.appArgs, ['--no-open'])
 })

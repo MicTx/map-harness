@@ -44,7 +44,7 @@
 
 ## 浏览器工作台（map-container client）
 
-`Workbench.tsx` 渲染状态行（`role="status"` 播报选择数与固定帧，并标注缺测帧）、时间轴（prev/next/play/pause/slider，全部可键盘操作）、按图例分级的分布图（类柱点击 = 刷选，`aria-pressed`）、分页属性表（行按钮选择要素）、导出按钮与导出状态、以及最近操作的 AOI/变更历史；播放由组件定时器驱动 `axisAdvance`，不产生模型事件。图例芯片由统一图层行面板（`LayerPanel.tsx`）渲染：每个类芯片 `role="img"` 标注类号，展开图例列出半开区间与颜色；图例仍由 `legendOf(style)` 派生。文案全部走 `mapContainer` locale 字典（zh/en）。
+`Workbench.tsx` 渲染状态行（`role="status"` 播报选择数与固定帧，并标注缺测帧）、时间轴（prev/next/play/pause/slider，全部可键盘操作）、按图例分级的分布图（类柱点击 = 刷选，`aria-pressed`）、分页属性表（行按钮选择要素）、导出按钮与导出状态、以及最近操作的 AOI/变更历史；播放由组件定时器驱动 `axisAdvance`，不产生模型事件。图例芯片由统一图层行面板（`LayerPanel.tsx` 与 `client/panel/` 分区）渲染：每个类芯片 `role="img"` 标注类号，展开图例列出半开区间与颜色；图例仍由 `legendOf(style)` 派生。文案全部走 `mapContainer` locale 字典（zh/en）。
 
 ## 测试
 

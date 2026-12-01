@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.2-rc.3/map-remove-unused-transport-stream/guide.md
+/:
+  en: 2dc285c144f742f8
+  zh: 6b7fdc65119a905d
+/unused-stream-providers-and-mcp-transport-packages-removed:
+  en: f2ede01ecc142b07
+  zh: a404e61d1f205a8f
+/unused-stream-providers-and-mcp-transport-packages-removed/change:
+  en: 45d87930753f7290
+  zh: a5f3a25e91427c39
+/unused-stream-providers-and-mcp-transport-packages-removed/migration:
+  en: 1320565369b9bb48
+  zh: 5e773c18ffa95b41

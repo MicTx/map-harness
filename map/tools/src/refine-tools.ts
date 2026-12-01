@@ -1,11 +1,12 @@
 /** `map_refine_aoi`: replace a pixel-rectangle AOI candidate with real building footprints from the configured source. */
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { buildMapChangeMeta, validateMapChangeCandidate, type GeoJsonFeatureCollection, type MapContainerService, type MapPendingCall, type MapProjectedLayer } from '@map-harness/map-container'
+import { buildMapChangeMeta, validateMapChangeCandidate, type MapContainerService, type MapPendingCall, type MapProjectedLayer } from '@map-harness/map-container'
 import type { Footprint, FootprintResult, SpatialFootprintsService } from '@map-harness/spatial-connect/src/footprints-contract.ts'
 import { SpatialError } from './spatial-errors.ts'
 import { serviceOf } from './service-context.ts'
-import { sessionOf } from './catalog-tools.ts'
+import { catalogServiceOf, sessionOf } from './catalog-tools.ts'
+import { resolveLayerFeatureCollection } from './layer-data.ts'
 import { bboxOf, renderJson } from './output.ts'
 
 const EARTH_RADIUS_M = 6371008.8
@@ -62,8 +63,13 @@ export function bboxAreaM2(bbox: readonly [number, number, number, number]): num
   return (east - west) * rad * EARTH_RADIUS_M * Math.cos((south + north) / 2 * rad) * (north - south) * rad * EARTH_RADIUS_M
 }
 
-function layerBbox(layer: MapProjectedLayer): [number, number, number, number] | undefined {
-  const box = layer.data === undefined ? null : bboxOf(layer.data)
+async function layerBbox(
+  layer: MapProjectedLayer,
+  exec: ToolRunContext,
+): Promise<[number, number, number, number] | undefined> {
+  if (layer.bbox !== undefined) return [...layer.bbox] as [number, number, number, number]
+  const data = layer.data ?? (layer.dataRef !== undefined ? await resolveLayerFeatureCollection(layer, catalogServiceOf(exec)) : undefined)
+  const box = data === undefined ? null : bboxOf(data)
   return box === null ? undefined : box
 }
 
@@ -147,7 +153,7 @@ export const mapRefineAoi = defineTool({
     if (candidateId !== undefined) {
       const layer = state.layers.find(entry => entry.id === candidateId)
       if (layer === undefined) throw new SpatialError('INVALID_ARGUMENT', `No layer with id ${candidateId} exists in this session.`)
-      const box = layerBbox(layer)
+      const box = await layerBbox(layer, exec)
       if (box === undefined) throw new SpatialError('INVALID_ARGUMENT', `Layer ${candidateId} carries no feature geometry to refine.`)
       window = box
       refines = candidateId
@@ -188,7 +194,7 @@ export const mapRefineAoi = defineTool({
       opacity: 0.85,
       visible: true,
       sourceCallSeq: pending.callSeq,
-      data: { type: 'FeatureCollection', features } as unknown as GeoJsonFeatureCollection,
+      data: { type: 'FeatureCollection', features },
     }
     const styledRefined = refined
     const change = { op: 'add-layer', layer: styledRefined } as const

@@ -9,13 +9,35 @@ import {
 import { Client, type CallToolResult, type Tool } from '@modelcontextprotocol/client'
 import { InMemoryTransport, McpServer, type ServerContext } from '@modelcontextprotocol/server'
 import { registerArcgisMapTools } from './catalog.ts'
+import { registerBuiltInMcpApps, type McpAppDescriptor } from './mcp-apps.ts'
 
 /** Private MCP request metadata key carrying an unguessable execution binding. */
 export const EXECUTION_TOKEN_META_KEY = 'map-harness/execution-token'
 
+/** Telemetry sample emitted after each MCP provider tool invocation. */
+export interface ArcgisMcpTelemetryEvent {
+  readonly toolName: string
+  readonly outcome: 'succeeded' | 'failed'
+  readonly latencyMs: number
+  readonly code?: string
+}
+
+/** Options accepted by {@link createArcgisMcpRuntime}. */
+export interface ArcgisMcpRuntimeOptions {
+  /** Optional best-effort telemetry observer for MCP calls (errors ignored). */
+  readonly onCallTelemetry?: (event: ArcgisMcpTelemetryEvent) => void
+  /** Enable registration of read-only SEP-1865 `ui://` MCP App resources (defaults to `true`). */
+  readonly mcpAppsEnabled?: boolean
+}
+
 /** Connected provider runtime and its quiescent cleanup operation. */
 export interface ArcgisMcpRuntime {
   readonly service: ArcgisMcpService
+  readonly mcpApps: readonly McpAppDescriptor[]
+  /** List MCP resource descriptors registered on the internal server via MCP `resources/list`. */
+  listResources(): ReturnType<Client['listResources']>
+  /** Read a registered MCP resource via MCP `resources/read`. */
+  readResource(uri: string): ReturnType<Client['readResource']>
   /** Abort in-flight requests, close both protocol peers, and release bindings. */
   dispose(): Promise<void>
 }
@@ -61,9 +83,12 @@ function executionToken(context: ServerContext): string {
 
 /**
  * Create and initialize the internal MCP client/server pair.
+ * @param options - optional telemetry callbacks.
  * @returns a ready service whose catalog came from tools/list and whose calls use tools/call.
  */
-export async function createArcgisMcpRuntime(): Promise<ArcgisMcpRuntime> {
+export async function createArcgisMcpRuntime(
+  options: ArcgisMcpRuntimeOptions = {},
+): Promise<ArcgisMcpRuntime> {
   const bindings = new Map<string, ToolExecution>()
   const inFlight = new Set<Promise<CallToolResult>>()
   const lifecycle = new AbortController()
@@ -79,6 +104,7 @@ export async function createArcgisMcpRuntime(): Promise<ArcgisMcpRuntime> {
     if (execution === undefined) throw new Error('ArcGIS MCP execution binding is absent or expired')
     return execution
   })
+  const mcpApps = registerBuiltInMcpApps(server, { enabled: options.mcpAppsEnabled ?? true })
 
   const client = new Client({ name: 'map-harness', version: '0.1.0' })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
@@ -116,6 +142,7 @@ export async function createArcgisMcpRuntime(): Promise<ArcgisMcpRuntime> {
       while (bindings.has(token)) token = randomUUID()
       bindings.set(token, execution)
       const signal = AbortSignal.any([execution.signal, lifecycle.signal])
+      const startedAt = process.hrtime.bigint()
       let operation: Promise<CallToolResult> | undefined
       try {
         operation = client.callTool({
@@ -124,7 +151,27 @@ export async function createArcgisMcpRuntime(): Promise<ArcgisMcpRuntime> {
           _meta: { [EXECUTION_TOKEN_META_KEY]: token },
         }, { signal, toolDefinition: tool })
         inFlight.add(operation)
-        return await operation
+        const result = await operation
+        const latencyMs = Number(process.hrtime.bigint() - startedAt) / 1e6
+        try {
+          options.onCallTelemetry?.({ toolName: name, outcome: result.isError ? 'failed' : 'succeeded', latencyMs })
+        } catch {
+          // Telemetry errors never interrupt MCP tool responses.
+        }
+        return result
+      } catch (error: unknown) {
+        const latencyMs = Number(process.hrtime.bigint() - startedAt) / 1e6
+        try {
+          options.onCallTelemetry?.({
+            toolName: name,
+            outcome: 'failed',
+            latencyMs,
+            code: error instanceof Error ? error.name : 'Error',
+          })
+        } catch {
+          // Ignore telemetry reporter errors.
+        }
+        throw error
       } finally {
         if (operation !== undefined) inFlight.delete(operation)
         bindings.delete(token)
@@ -153,6 +200,9 @@ export async function createArcgisMcpRuntime(): Promise<ArcgisMcpRuntime> {
 
   return {
     service,
+    mcpApps,
+    listResources: () => client.listResources(),
+    readResource: (uri: string) => client.readResource({ uri }),
     dispose: () => disposal ??= disposeRuntime(),
   }
 }

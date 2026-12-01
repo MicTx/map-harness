@@ -119,3 +119,27 @@ export {
   sessionStoreRoot,
   type SessionStoreEntry,
 } from './sessions.ts'
+export {
+  DUCKDB_EXTENSION_DIR_ENV,
+  DUCKDB_FILE_NAME,
+} from './duckdb-constants.ts'
+export {
+  assertValidTileCoords,
+  DEFAULT_MVT_BUFFER,
+  DEFAULT_MVT_EXTENT,
+  decodeVectorTile,
+  encodeGeoJsonToMvt,
+  MAX_MVT_ZOOM,
+  tileBoundsWebMercator,
+  tileBoundsWgs84,
+  type DecodedMvtFeature,
+  type DecodedMvtLayer,
+  type DecodedVectorTile,
+  type EncodedMvtTile,
+  type EncodeMvtOptions,
+  type MvtGeomType,
+  type MvtInputCollection,
+  type MvtInputFeature,
+  type MvtScalar,
+  type Wgs84Bbox,
+} from './mvt.ts'

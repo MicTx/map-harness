@@ -11,6 +11,10 @@
       "types": "./lib/types/index.d.ts",
       "default": "./lib/index.js"
     },
+    "./parquet": {
+      "types": "./lib/types/parquet.d.ts",
+      "default": "./lib/parquet.js"
+    },
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
@@ -19,8 +23,12 @@
     "test": "node --test --experimental-strip-types tests/*.spec.mjs",
     "watch": "tsdown --watch"
   },
+  "dependencies": {
+    "@map-harness/spatial-storage": "workspace:^"
+  },
   "files": [
     "lib/index.js",
+    "lib/parquet.js",
     "lib/types/**/*.d.ts"
   ],
   "license": "PolyForm-Noncommercial-1.0.0"

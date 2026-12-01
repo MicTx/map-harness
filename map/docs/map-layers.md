@@ -19,7 +19,7 @@
 
 `SYMBOL_PRESETS` 是稳定 id 的预设表（`preset:<name>`）：marker 形状 × 色板基准 × 尺寸/透明度档位、四种线型、含半透明与仅描边两种面层档位、两种热力图档位。预设是工具边界的显式 resolve 步骤：id 展开为完整符号后再校验。
 
-## 投影变更词（meta v8 / state v21）
+## 投影变更词（meta v9 / state v22）
 
 三个变更词折叠进单一 `mapContainer` 投影，走既有 CAS/配对/幂等/撤销纪律：
 
@@ -30,7 +30,7 @@
 - `set-basemap`：`{ selection: BasemapSelection | null }`。`null` 只表示回到历史固定底图，不伪装成显式来源；逆变更为先前选择，兼容性在折叠层再次校验。
 - `set-imagery-display`：`{ display: ImageryDisplayState }`。三层显隐、近期影像透明度 `[0,1]` 与固定早期 Wayback release；可见早期影像必须绑定固定 release，逆变更为先前显示状态。
 
-层记录新增 `symbol`、`overrides`、`group`、`imagery`，状态携带显式 `basemap`、`imageryDisplay` 与可选 `role`；`MAP_META_SCHEMA_VERSION` 8、`MAP_PROJECTION_STATE_VERSION` 21（旧缓存行弃置重折叠）。v1–v7 记录照常解码；`set-basemap`、`set-imagery-display` 与其新字段只属 v8，旧版本构建对 v8 只读拒绝。heatmap 与分类样式互斥、且要求全 Point 要素——工具与折叠双层拒绝。`role: 'user-annotation'` 只允许固定 `user-annotations` 层使用，普通模型变更词不得创建、替换、移动或移除该层。
+层记录新增 `symbol`、`overrides`、`group`、`imagery` 与可选外置 `dataRef`，状态携带显式 `basemap`、`imageryDisplay` 与可选 `role`；`MAP_META_SCHEMA_VERSION` 9（v9 新增 `>= 16 KiB` 目录图层 `dataRef` 外置与 `STATE_SNAPSHOT`/`STATE_DELTA` 同步）、`MAP_PROJECTION_STATE_VERSION` 22（旧缓存行弃置重折叠）。v1–v8 记录照常解码；`set-basemap`、`set-imagery-display` 与其新字段只属 v8+，旧版本构建对新版记录只读拒绝。heatmap 与分类样式互斥、且要求全 Point 要素——工具与折叠双层拒绝。`role: 'user-annotation'` 只允许固定 `user-annotations` 层使用，普通模型变更词不得创建、替换、移动或移除该层。
 
 ## 工具面
 

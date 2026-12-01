@@ -16,6 +16,8 @@ import { createGestureSubmit } from './gesture-submit.ts'
 import { createPanelChangeSubmit } from './change-submit.ts'
 import { en, NS, zh } from './locales.ts'
 import { MapToolCard } from './MapToolCard.tsx'
+import { MapExportCards } from './MapExportCards.tsx'
+import { turnExportsDefinition } from './turn-exports.ts'
 import { installMapTheme } from './map-theme.ts'
 import { TOOL_CARD_DICTIONARY } from '../tool-cards/index.ts'
 import { mapSourceResourceProvider } from './source-client.ts'
@@ -41,6 +43,10 @@ export function apply(ctx: ClientContext): void {
       yield ctx.slots.register({ name: 'tool.call.toolview', key, locale: NS }, MapToolCard)
     }
   }), 'map-container: tool rows')
+  ctx.effect(() => ctx.uiConversation.events.register(turnExportsDefinition), 'map-container: turn export data')
+  ctx.effect(() => ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
+    name: 'conversation.chat.turnTail', id: 'map-exports', locale: NS,
+  }, MapExportCards)), 'map-container: turn export cards')
   const t = ctx.locale.bind(NS)
   // The panel write channel: same queue seam, its own retain reference source.
   const panelSubmit = createGestureSubmit(ctx, 'mapPanel')

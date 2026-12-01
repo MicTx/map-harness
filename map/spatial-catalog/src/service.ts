@@ -285,6 +285,36 @@ export interface SessionSpatialCatalog {
    * `context` denials.
    */
   refStateOf(ref: string, domain?: string): Promise<'available' | 'revoked' | 'tombstoned' | 'recalled' | 'unknown'>
+  /** Lazily open this session's isolated DuckDB database (`spatial.duckdb`). */
+  openDuckDb(options?: OpenCatalogDuckDbOptions): Promise<CatalogSessionDuckDb>
+}
+
+/** Parameter primitive accepted by per-session DuckDB queries. */
+export type CatalogDuckDbParam = string | number | boolean | bigint | Uint8Array | null
+
+/** Options for opening a session's isolated DuckDB handle through the catalog. */
+export interface OpenCatalogDuckDbOptions {
+  /** Open the existing session DuckDB database in read-only mode when true. */
+  readonly readOnly?: boolean
+  /** Optional local directory holding pre-installed DuckDB extensions. */
+  readonly extensionDirectory?: string
+}
+
+/** Structural DuckDB handle returned by `SessionSpatialCatalog.openDuckDb`. */
+export interface CatalogSessionDuckDb {
+  readonly sessionId: string
+  readonly dbPath: string
+  readonly readOnly: boolean
+  readonly hasSpatialExtension: boolean
+  /** Execute one SQL query and normalize returned rows as plain objects. */
+  all<T extends Record<string, unknown> = Record<string, unknown>>(
+    sql: string,
+    params?: readonly CatalogDuckDbParam[],
+  ): Promise<readonly T[]>
+  /** Execute one SQL statement without returning rows. */
+  run(sql: string, params?: readonly CatalogDuckDbParam[]): Promise<void>
+  /** Close the DuckDB handle after waiting for in-flight queries. */
+  close(): Promise<void>
 }
 
 /**

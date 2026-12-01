@@ -127,6 +127,23 @@ function foldSpatialCatalogEvent(
   return state
 }
 
+/** Unwrap a proxied `spatial_tool_call` event to its target tool name for pending-publish pairing. */
+function unwrapSpatialToolName(name: string, rawArguments: unknown): string {
+  if (name !== 'spatial_tool_call') return name
+  let parsed: unknown = rawArguments
+  if (typeof rawArguments === 'string') {
+    try {
+      parsed = JSON.parse(rawArguments)
+    } catch (malformedProxyArguments) {
+      void malformedProxyArguments
+      return name
+    }
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return name
+  const target = (parsed as { readonly name?: unknown }).name
+  return typeof target === 'string' && target.length > 0 ? target : name
+}
+
 /** The `spatialCatalog` projection unit registered on `ctx.sessionProjections`. */
 export const spatialCatalogProjectionDefinition = {
   key: 'spatialCatalog',
@@ -135,7 +152,7 @@ export const spatialCatalogProjectionDefinition = {
   init: () => initialSpatialCatalogState(),
   apply: (state: SpatialCatalogProjectionState, event: SessionEvent): SpatialCatalogProjectionState => {
     if (event.type === 'tool/call') {
-      return appendPendingPublish(state, event.data.callId, event.seq, event.data.name)
+      return appendPendingPublish(state, event.data.callId, event.seq, unwrapSpatialToolName(event.data.name, event.data.arguments))
     }
     if (event.type !== 'tool/result') return foldSpatialCatalogEvent(state, event)
     let callId: string | undefined = event.data.message.toolCallId

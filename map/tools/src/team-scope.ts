@@ -9,6 +9,22 @@ import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { serviceOf } from './service-context.ts'
 import { isLeadOnlyMapTool } from './spatial-catalog.ts'
 
+function unwrapProxyTargetName(name: string, rawArguments: unknown): string {
+  if (name !== 'spatial_tool_call') return name
+  let parsed: unknown = rawArguments
+  if (typeof rawArguments === 'string') {
+    try {
+      parsed = JSON.parse(rawArguments)
+    } catch (malformedProxyArguments) {
+      void malformedProxyArguments
+      return name
+    }
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return name
+  const target = (parsed as { readonly name?: unknown }).name
+  return typeof target === 'string' && target.length > 0 ? target : name
+}
+
 /** The live session object owned by an agent tool execution. */
 export type MapToolSession = NonNullable<ToolExecution['agent']>['session']
 
@@ -66,8 +82,9 @@ export function resolveMapReadSession(exec: Pick<ToolExecution, 'agent'>): MapTo
  * @param exec - pending tool execution metadata.
  * @returns denial message for Lead-only tools called by a subagent, or `undefined`.
  */
-export function teammateMapWriteGuard(exec: Pick<ToolExecution, 'agent' | 'name'>): string | undefined {
-  if (isSubagentCaller(exec) && isLeadOnlyMapTool(exec.name)) {
+export function teammateMapWriteGuard(exec: Pick<ToolExecution, 'agent' | 'name' | 'arguments'>): string | undefined {
+  const targetName = unwrapProxyTargetName(exec.name, exec.arguments)
+  if (isSubagentCaller(exec) && isLeadOnlyMapTool(targetName)) {
     return TEAMMATE_MAP_WRITE_DENIAL
   }
   return undefined

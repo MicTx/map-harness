@@ -67,6 +67,8 @@ Append, seed/restore, and event adoption/snapshot reject any `header.system` and
 
 Session log positions use two numeric types. `SessionSeq` identifies an existing event or inclusive event watermark; `SessionLogOffset` identifies a gap, prefix length, or read boundary and may equal the event count. `SessionSeqCursor` adds the `-1` “no event yet” value, while `OptionalSessionSeq` uses `null` when absence is data. The constructors validate non-negative safe integers, and the brands disappear at runtime, so durable JSON and wire values remain ordinary numbers.
 
+`session.visitSurfaceUserMessages(fromPosition, visit)` visits the committed user events from a zero-based `surface.nodes` position in one pass and returns the next unread position. An incremental reader can keep that cursor through tail appends and rebuild when `surface.contentGeneration` changes. Use derived history for content with message projections applied.
+
 <a id="write-experimental-plugin-records"></a>
 
 ### Write experimental plugin records

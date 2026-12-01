@@ -30,6 +30,18 @@ export function mapCaptureFooterColors(doc: Document | undefined = globalThis.do
 
 /** The overlay stylesheet text. */
 export const MAP_THEME_CSS = `
+[data-map-export-cards] { display: grid; gap: 8px; min-width: 0; }
+[data-map-export-card] {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px;
+  padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-card-fill);
+  color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 18px;
+}
+[data-map-export-label] { display: grid; gap: 2px; overflow-wrap: anywhere; }
+[data-map-export-label] small { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+[data-map-export-error] {
+  grid-column: 1 / -1; font-size: 12px; color: var(--dsw-alias-state-error-primary); overflow-wrap: anywhere;
+}
 [data-map-container] {
   position: absolute; inset: 0; overflow: hidden;
   display: flex; flex-direction: column;

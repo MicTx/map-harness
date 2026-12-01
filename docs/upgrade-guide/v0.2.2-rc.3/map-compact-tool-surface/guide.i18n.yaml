@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.2-rc.3/map-compact-tool-surface/guide.md
+/:
+  en: cf7374658af35411
+  zh: 6900aaf145be7531
+/map-spatial-tools-default-to-compact-discovery-surface:
+  en: 3b36a5dfdbf0f856
+  zh: 9db5eb5fddcc2b2c
+/map-spatial-tools-default-to-compact-discovery-surface/change:
+  en: 5029a4e6c4f3e0f9
+  zh: e792e6922bc9ca35
+/map-spatial-tools-default-to-compact-discovery-surface/migration:
+  en: fa7a6da290b652ca
+  zh: 567c972dda5daffe

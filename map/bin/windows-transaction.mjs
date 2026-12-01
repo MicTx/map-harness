@@ -80,7 +80,7 @@ export async function runWindowsTransactionWorker(options, deps = {}) {
     return result
   } finally {
     if (worker !== undefined && worker.exitCode === null && !worker.killed) {
-      try { worker.kill() } catch { /* the worker may have exited between the check and the signal */ }
+      try { worker.kill() } catch (_workerAlreadyExited) { /* the worker may have exited between the check and the signal */ }
       await new Promise(resolve => { worker.once('exit', resolve); setTimeout(resolve, 10000).unref?.() })
     }
     rmSync(directory, { recursive: true, force: true })

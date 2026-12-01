@@ -135,6 +135,11 @@ const GENERIC_SKIPS: readonly GenericSkip[] = [
   // The map-web patch names the `cordis` preset id (one of the four
   // non-analyst rows it lists), not the package.
   { file: 'map/profiles/map-web/cordis.patch.yml', upstream: ['cordis'] },
+  // These name the `cordis` preset id, not the package.
+  { file: 'apps/web/tests/creator-persona.e2e.ts', upstream: ['cordis'] },
+  { file: 'docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.md', upstream: ['cordis'] },
+  { file: 'docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.zh.md', upstream: ['cordis'] },
+  { file: 'packages/experimental/cua/tests/agent-scopes.spec.ts', upstream: ['cordis'] },
   // The loader smoke reads the shipped preset's `agent.cordis.yml` manifest
   // filename and asserts the `preset-cordis` row's preset id; both are
   // product data.

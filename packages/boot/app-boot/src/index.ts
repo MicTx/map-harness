@@ -282,7 +282,9 @@ interface AppBootLoader extends Loader {
 }
 
 function bootstrapInclude(ctx: Context): Entry | undefined {
-  const loader: AppBootLoader | undefined = ctx.get('loader')
+  // The Context declaration types the service as present; a context without Loader, or one whose Loader was disposed,
+  // reads it as undefined.
+  const loader = ctx.loader as AppBootLoader | undefined
   const entry = loader?.appBootRootInclude?.deref()
   return entry !== undefined && loader?.store[entry.id] === entry ? entry : undefined
 }

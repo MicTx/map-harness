@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { WorkspaceActionRequest, WorkspaceBrowserProps } from '../contract/slots.ts'
+import { imeSubmitHandlers } from '../ime-submit.ts'
 import css from './WorkspaceBrowser.module.css'
 
 type Props = Pick<WorkspaceBrowserProps, 'renameWorkspace' | 'deleteWorkspace' | 'settleWorkspaceAction' | 't'> & {
@@ -97,15 +98,7 @@ export function WorkspaceDialogs({ request, workspaces, renameWorkspace, deleteW
         disabled={renaming}
         onFocus={(e) => { e.target.select() }}
         onChange={(e) => { setRenameDraft(e.target.value); setRenameError(null) }}
-        onCompositionStart={() => { composingRef.current = true }}
-        onCompositionEnd={() => { composingRef.current = false }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !composingRef.current
-            && !e.nativeEvent.isComposing && Reflect.get(e.nativeEvent, 'keyCode') !== 229) {
-            e.preventDefault()
-            confirmRename()
-          }
-        }}
+        {...imeSubmitHandlers(composingRef, confirmRename)}
       />
       {renameDuplicate && (
         <div className={css.renameError} role="alert">{t('conflict.named', { name: renameTrimmed })}</div>

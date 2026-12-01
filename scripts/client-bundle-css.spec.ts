@@ -196,6 +196,20 @@ async function loadImport(plugin: BundlePlugin, context: PluginContext, source: 
   return plugin.stylesheetBundle(output.code, id)
 }
 
+/**
+ * Build a fixture package's browser client face in memory.
+ * @param root - Fixture package root.
+ * @returns The unwritten bundles; the caller disposes them.
+ */
+async function buildBrowserClient(root: string): Promise<TsdownBundle[]> {
+  const config = clientFaceConfigs(root).find(candidate => candidate.platform === 'browser')
+  if (config === undefined) throw new Error('browser config missing')
+  return build({
+    ...config, cwd: root, config: false, tsconfig: false,
+    write: false, clean: false, exports: false, report: false, logLevel: 'silent',
+  })
+}
+
 describe('client bundle CSS Modules', () => {
   it('emits portable stylesheet bundles with legal comments and source maps', async () => {
     const root = await assetPackage({
@@ -204,14 +218,9 @@ describe('client bundle CSS Modules', () => {
       'src/client/base.css': 'body { margin: 0; }\n',
       'src/client/inline.css': '.inline { display: block; }\n',
     })
-    const config = clientFaceConfigs(root).find(candidate => candidate.platform === 'browser')
-    if (config === undefined) throw new Error('browser config missing')
     let builds: TsdownBundle[] = []
     try {
-      builds = await build({
-        ...config, cwd: root, config: false, tsconfig: false,
-        write: false, clean: false, exports: false, report: false, logLevel: 'silent',
-      })
+      builds = await buildBrowserClient(root)
       const output = builds.flatMap(bundle => bundle.chunks).find(chunk => chunk.type === 'chunk' && chunk.fileName === 'client.js')
       if (output?.type !== 'chunk') throw new Error('browser chunk missing')
       expect(output.code).not.toContain(root)
@@ -358,15 +367,9 @@ describe('client bundle package asset imports', () => {
       'src/client/assets/whale.png': WHALE,
       'lib/types/client/index.js': 'import whale from "./assets/whale.png"\nexport const url = whale\nexport const text = "__dshPackageAsset("\n',
     })
-    const config = clientFaceConfigs(root).find(candidate => candidate.platform === 'browser')
-    if (config === undefined) throw new Error('browser config missing')
-
     let builds: TsdownBundle[] = []
     try {
-      builds = await build({
-        ...config, cwd: root, config: false, tsconfig: false,
-        write: false, clean: false, exports: false, report: false, logLevel: 'silent',
-      })
+      builds = await buildBrowserClient(root)
       const output = builds.flatMap(bundle => bundle.chunks).find(chunk => chunk.type === 'chunk' && chunk.fileName === 'client.js')
       const code = output?.type === 'chunk' ? output.code : ''
       // The minifier may print either string quote.

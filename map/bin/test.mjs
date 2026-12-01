@@ -58,12 +58,11 @@ const suites = [
   packageSuite('spatial-collab package tests (contract/engine/lifecycle)', 'spatial-collab'),
   packageSuite('spatial-terrain package tests (contract/surface/los)', 'spatial-terrain'),
   packageSuite('spatial-realtime package tests (contract/runtime/checkpoint)', 'spatial-realtime'),
-  packageSuite('stream-providers package tests (contract/sse/completions/fusion/service)', 'stream-providers'),
   packageSuite('spatial-scale package tests (contract/store/worker/record)', 'spatial-scale'),
   packageSuite('spatial-perf package tests (workload/instrument/budgets/benchmark)', 'spatial-perf'),
   packageSuite('spatial-observability package tests (contract/sanitize/instrument/health/faults/correlation)', 'spatial-observability'),
   packageSuite('spatial-connect package tests (contract/postgres/objectstore/cog/service/live)', 'spatial-connect'),
-  packageSuite('mcp-transport package tests (contract/stdio/http/service/live)', 'mcp-transport'),
+  packageSuite('spatial-python package tests (worker/isolation/degradation)', 'spatial-python'),
   packageSuite('map-tools package tests', 'tools'),
   packageSuite('arcgis-mcp package tests (incl. provider lifecycle)', 'arcgis-mcp'),
   packageSuite('ui-settings-lbs package tests (controller/form credentials)', 'ui-settings-lbs'),
@@ -137,6 +136,11 @@ const suites = [
   {
     label: 'map native application sealing gate',
     command: ['--test', join(mapRoot, 'tests', 'application-sea.spec.mjs'), join(mapRoot, 'tests', 'application-package.spec.mjs')],
+    cwd: mapRoot,
+  },
+  {
+    label: 'map GIS benchmark gate',
+    command: ['--test', '--experimental-strip-types', join(mapRoot, 'tests', 'gis-benchmark.spec.mjs')],
     cwd: mapRoot,
   },
   {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { composeSnapshot } from '../src/snapshot.ts'
+import { composeSnapshot, VisibleSnapshots } from '../src/snapshot.ts'
 import { FRAME_SPATIAL_TOOL_NAMES, initialSpatialContextState } from '../src/protocol.ts'
 import { DEFAULT_BUDGET_CONFIG } from '../src/budget.ts'
 
@@ -31,7 +31,7 @@ test('spatial context exposes the basemap tools and renders the selected source 
     mapAoi: null,
     budget: DEFAULT_BUDGET_CONFIG,
     nowMs: 2_000,
-  }, [])
+  }, new VisibleSnapshots())
   assert.ok(composed)
   assert.ok(composed.text.includes('地图环境: 3D 场景, 底图=Esri World Imagery + Esri World Boundaries and Places'))
   assert.ok(composed.text.includes('视觉变化候选: 无（map_mark_changes 的两图候选未经用户确认，不当作已确认变化）'))

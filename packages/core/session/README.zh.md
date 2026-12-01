@@ -67,6 +67,8 @@ session.deriveMessages()         // the derived model history
 
 会话日志位置使用两种数字类型。`SessionSeq` 标识已有事件或包含端点的事件水位；`SessionLogOffset` 标识间隙、前缀长度或读取边界，并且可以等于事件数量。`SessionSeqCursor` 添加 `-1` 这个“尚无事件”值，`OptionalSessionSeq` 则在缺失本身属于数据时使用 `null`。构造函数会校验非负安全整数，brand 在运行时会被擦除，因此持久 JSON 与 wire 值仍是普通数字。
 
+`session.visitSurfaceUserMessages(fromPosition, visit)` 从 `surface.nodes` 从零开始的位置起一次遍历已提交用户事件，并返回下一个未读位置。增量读取方可在尾部追加时保留该游标，并在 `surface.contentGeneration` 变化时重建。应用了消息投影的内容通过派生历史读取。
+
 <a id="write-experimental-plugin-records"></a>
 
 ### 写入实验性插件记录

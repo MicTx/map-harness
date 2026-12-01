@@ -237,10 +237,10 @@ describe('empty catch source discovery', () => {
     expect(() => verifyEmptyCatch(root)).toThrow(/verify-empty-catch: an empty catch/u)
   })
 
-  it('includes untracked source while excluding ignored files, vendor, archives and other extensions', () => {
+  it('includes untracked source while excluding ignored files, vendor, archives, task packages and other extensions', () => {
     const root = fixture()
     write(root, '.gitignore', 'ignored/\n')
-    for (const file of ['ignored/input.ts', 'vendor/input.ts', '.agents/notes/archived/input.ts', 'docs/input.md']) {
+    for (const file of ['ignored/input.ts', 'vendor/input.ts', '.agents/notes/archived/input.ts', '.spec/input.ts', 'docs/input.md']) {
       write(root, file, broken)
     }
     git(root, 'add', '.')

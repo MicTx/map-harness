@@ -34,7 +34,7 @@
  * the crumbs name where the walk ended, and Open's fallback target follows
  * them.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconEditOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular,
@@ -69,6 +69,16 @@ export interface DirectoryBrowserProps {
   busy: boolean
   /** Localized copy. */
   t: Translate
+}
+
+/**
+ * Whether a key press submits: Enter outside any IME composition.
+ * @param event - Key press on a text input.
+ * @param composing - Whether the input's composition guard saw an unfinished composition.
+ * @returns `true` for an Enter that no IME consumes.
+ */
+function isSubmitEnter(event: KeyboardEvent<HTMLInputElement>, composing: boolean): boolean {
+  return event.key === 'Enter' && !composing && !event.nativeEvent.isComposing && Reflect.get(event.nativeEvent, 'keyCode') !== 229
 }
 
 /** Failure text from the injected directory operation. */
@@ -900,7 +910,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
                   // wrapper above (they must work after focus Tabs onto the
                   // rows); this handler owns only submission.
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter' && !composingRef.current && !event.nativeEvent.isComposing && Reflect.get(event.nativeEvent, 'keyCode') !== 229) {
+                    if (isSubmitEnter(event, composingRef.current)) {
                       event.preventDefault()
                       // Trim only detects a blank draft; the Host gets the
                       // original text — a real directory name may end in
@@ -1024,7 +1034,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
             onChange={(event) => { setFolderDraft(event.target.value) }}
             {...compositionGuard}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && !composingRef.current && !event.nativeEvent.isComposing && Reflect.get(event.nativeEvent, 'keyCode') !== 229) {
+              if (isSubmitEnter(event, composingRef.current)) {
                 event.preventDefault()
                 confirmCreate()
               }

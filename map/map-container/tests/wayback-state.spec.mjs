@@ -75,7 +75,7 @@ test('a prepared earlier/recent pair is versioned, persisted and does not switch
       inserted: [{ id: 'history-prepare', role: 'user', content: [{ type: 'text', text }], source: { kind: 'map-user-change', form: 'notice', summary: 'Prepare historical comparison' } }],
     })
     const state = rig.state(session)
-    assert.equal(MAP_PROJECTION_STATE_VERSION, 21)
+    assert.equal(MAP_PROJECTION_STATE_VERSION, 22)
     assert.equal(state.revision, 1)
     assert.deepEqual(state.basemap, before.basemap)
     assert.deepEqual(state.view, before.view)
