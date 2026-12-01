@@ -1316,6 +1316,9 @@ importers:
       '@deepseek-ai/dsh-host-directory-picker':
         specifier: workspace:*
         version: link:../../packages/host/directory-picker
+      '@duckdb/node-api':
+        specifier: 2.0.1-r.1
+        version: 2.0.1-r.1
       '@map-harness/arcgis-mcp':
         specifier: workspace:*
         version: link:../arcgis-mcp
@@ -1331,9 +1334,6 @@ importers:
       '@map-harness/map-tools':
         specifier: workspace:*
         version: link:../tools
-      '@map-harness/mcp-transport':
-        specifier: workspace:*
-        version: link:../mcp-transport
       '@map-harness/spatial-accessibility':
         specifier: workspace:*
         version: link:../spatial-accessibility
@@ -1358,6 +1358,9 @@ importers:
       '@map-harness/spatial-perf':
         specifier: workspace:*
         version: link:../spatial-perf
+      '@map-harness/spatial-python':
+        specifier: workspace:*
+        version: link:../spatial-python
       '@map-harness/spatial-realtime':
         specifier: workspace:*
         version: link:../spatial-realtime
@@ -1376,9 +1379,6 @@ importers:
       '@map-harness/spatial-viz':
         specifier: workspace:*
         version: link:../spatial-viz
-      '@map-harness/stream-providers':
-        specifier: workspace:*
-        version: link:../stream-providers
       '@map-harness/ui-settings-lbs':
         specifier: workspace:*
         version: link:../ui-settings-lbs
@@ -1546,6 +1546,9 @@ importers:
       '@deepseek-ai/dsh-client-store':
         specifier: workspace:*
         version: link:../../packages/client/store
+      '@deepseek-ai/dsh-client-ui-chat':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-chat
       '@deepseek-ai/dsh-client-ui-conversation':
         specifier: workspace:*
         version: link:../../packages/client/ui-conversation
@@ -1591,25 +1594,6 @@ importers:
       react:
         specifier: ^18.2.0
         version: 18.3.1
-      zod:
-        specifier: ^4.4.3
-        version: 4.6.6
-
-  map/mcp-transport:
-    dependencies:
-      '@modelcontextprotocol/client':
-        specifier: 2.0.0
-        version: 2.0.0
-    devDependencies:
-      '@deepseek-ai/cordis':
-        specifier: workspace:~
-        version: link:../../vendor/cordis
-      '@deepseek-ai/schemastery':
-        specifier: link:../../vendor/schemastery
-        version: link:../../vendor/schemastery
-      '@modelcontextprotocol/server':
-        specifier: 2.0.0
-        version: 2.0.0
       zod:
         specifier: ^4.4.3
         version: 4.6.6
@@ -1749,23 +1733,7 @@ importers:
         specifier: ^7.1.0
         version: 7.4.0
 
-  map/spatial-realtime: {}
-
-  map/spatial-scale: {}
-
-  map/spatial-statistics: {}
-
-  map/spatial-storage: {}
-
-  map/spatial-terrain: {}
-
-  map/spatial-viz: {}
-
-  map/stream-providers:
-    dependencies:
-      '@map-harness/spatial-realtime':
-        specifier: workspace:^
-        version: link:../spatial-realtime
+  map/spatial-python:
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~
@@ -1773,6 +1741,26 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../vendor/schemastery
         version: link:../../vendor/schemastery
+
+  map/spatial-realtime: {}
+
+  map/spatial-scale:
+    dependencies:
+      '@map-harness/spatial-storage':
+        specifier: workspace:^
+        version: link:../spatial-storage
+
+  map/spatial-statistics: {}
+
+  map/spatial-storage:
+    dependencies:
+      '@duckdb/node-api':
+        specifier: 2.0.1-r.1
+        version: 2.0.1-r.1
+
+  map/spatial-terrain: {}
+
+  map/spatial-viz: {}
 
   map/tools:
     dependencies:
@@ -21406,6 +21394,44 @@ packages:
       search-insights:
         optional: true
 
+  '@duckdb/node-api@2.0.1-r.1':
+    resolution: {integrity: sha512-YAuAEZOgd511AZkXl0i3c7WFlTdIE6hEa5avih+fwJ+FYgkhgyis9IU7b++IEadT2+9tGRh8QZK9qALOtLwdXw==}
+
+  '@duckdb/node-bindings-darwin-arm64@2.0.1-r.1':
+    resolution: {integrity: sha512-QifZjrl3fev63wEIDpSNVdvClA0TdZ/4KAlBwmfdymdG57xPZihGak5PbHmT4IC4V7bgV6nzembJkz6qf/2gXQ==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@duckdb/node-bindings-darwin-x64@2.0.1-r.1':
+    resolution: {integrity: sha512-aEHIDa/isgQLUzkxAbgOhsu4oE8IunLzBS+/90Jnxab892FQ1HJa+AcXTaoWrDZLPfhOA+HKniN68QK6ioZ1wA==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@duckdb/node-bindings-linux-x64-musl@2.0.1-r.1':
+    resolution: {integrity: sha512-PiEMFB3c3cH7Y1SwkTF749M/bOlzhBP/xlc/QwaHgKJPstNEfSWe8S3Q0XQrlbcYxokJJG83g3Q8EQVjnmbtkg==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@duckdb/node-bindings-linux-x64@2.0.1-r.1':
+    resolution: {integrity: sha512-BTVwKGQ1Np/CkOhNq5VNDJRJHKC6+XgVJ23wqjxviHDGdkeFmnfdCs6OzUADQ42BTKhnBzh+5bKQX1lB0gbo9A==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@duckdb/node-bindings-win32-arm64@2.0.1-r.1':
+    resolution: {integrity: sha512-v22ziq/h3+mYkqY29EU5ej56wEh3I/wyEBFbDne0L0NmX+JF2y+1NTeZfJP23uT/CmrMqj0ehb4rBjMH+DSo/Q==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@duckdb/node-bindings-win32-x64@2.0.1-r.1':
+    resolution: {integrity: sha512-tIyo4NP52GhxRz5ReL9wy6JqcMNfsRr2mVOO40lsx9GB8jE1SRyXZEVFoIskQST8jTiSZV+ezLOPIof62Va/SA==}
+    cpu: [x64]
+    os: [win32]
+
+  '@duckdb/node-bindings@2.0.1-r.1':
+    resolution: {integrity: sha512-Na56IXKC/Rz7wE41VtTyPyX5Q+MtjYWPKcqOdK3kB2TcirUHVRHJUivmspiBP2ImWCnkX5Ko/rp+j5hw+ohdng==}
+
   '@earendil-works/pi-agent-core@1.3.0':
     resolution: {integrity: sha512-2jvpxZs47PFD5mSQb/yK0pGHJ5yO7Nu22u9mFjHbSLRgu62vZ9rupimDSIp4arnqOadyv0AWvYHtCSpFoJV7ag==}
     engines: {node: '>=22.19.0'}
@@ -30100,6 +30126,39 @@ snapshots:
       search-insights: 2.17.3
     transitivePeerDependencies:
       - '@algolia/client-search'
+
+  '@duckdb/node-api@2.0.1-r.1':
+    dependencies:
+      '@duckdb/node-bindings': 2.0.1-r.1
+
+  '@duckdb/node-bindings-darwin-arm64@2.0.1-r.1':
+    optional: true
+
+  '@duckdb/node-bindings-darwin-x64@2.0.1-r.1':
+    optional: true
+
+  '@duckdb/node-bindings-linux-x64-musl@2.0.1-r.1':
+    optional: true
+
+  '@duckdb/node-bindings-linux-x64@2.0.1-r.1':
+    optional: true
+
+  '@duckdb/node-bindings-win32-arm64@2.0.1-r.1':
+    optional: true
+
+  '@duckdb/node-bindings-win32-x64@2.0.1-r.1':
+    optional: true
+
+  '@duckdb/node-bindings@2.0.1-r.1':
+    dependencies:
+      detect-libc: 2.1.2
+    optionalDependencies:
+      '@duckdb/node-bindings-darwin-arm64': 2.0.1-r.1
+      '@duckdb/node-bindings-darwin-x64': 2.0.1-r.1
+      '@duckdb/node-bindings-linux-x64': 2.0.1-r.1
+      '@duckdb/node-bindings-linux-x64-musl': 2.0.1-r.1
+      '@duckdb/node-bindings-win32-arm64': 2.0.1-r.1
+      '@duckdb/node-bindings-win32-x64': 2.0.1-r.1
 
   '@earendil-works/pi-agent-core@1.3.0(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.31.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(supports-color@9.4.0)(undici@8.10.2)(ws@8.21.3)(zod@4.6.6)':
     dependencies:

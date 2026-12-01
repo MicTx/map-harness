@@ -343,7 +343,13 @@ test('a clear sweep walks the panel listing order', () => {
 })
 
 test('the panel wires every bulk derivation it exposes', () => {
-  const source = readFileSync(new URL('../src/client/LayerPanel.tsx', import.meta.url), 'utf8')
+  const source = [
+    '../src/client/LayerPanel.tsx',
+    '../src/client/panel/LayerListSection.tsx',
+    '../src/client/panel/AnnotationSection.tsx',
+    '../src/client/panel/BasemapSection.tsx',
+    '../src/client/panel/ProposalAndChangeSection.tsx',
+  ].map(rel => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n')
   // A derivation that exists but is never called is dead wiring, not delivery.
   for (const symbol of ['panelBulkStateChange', 'panelClearOrder']) {
     assert.match(source, new RegExp(`${symbol}\\(`, 'u'), `${symbol} must be called`)

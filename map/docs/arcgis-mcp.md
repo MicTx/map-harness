@@ -32,7 +32,7 @@ adapter 把 `ToolExecution.signal` 传给 MCP client request。MCP handler 同�
 
 MCP server 暴露固定 75 个名称（完整名单以 `SPATIAL_MCP_TOOL_NAMES` 为准），保持 map-analyst 的模型词汇稳定；public ToolRuntime 名与 raw MCP 名一致（内部 provider 是这些名字的唯一权威，无需 server 限定前缀）。统一身份表 `SPATIAL_TOOL_CATALOG`（`map/tools/src/spatial-catalog.ts`）逐工具记录 name、family、owner、provider、durable meta kind 与 schema 版本；provider 的 tools/list 冻结、agent 侧 adapter 与最终模型 assemble 都对照同一张表，未知/重复/缺失名在定义期抛错。server dispatch 到 `map/tools` 已导出的 ToolDefinition handler，不复制文件读取、坐标校验、来源准入、reducer 或结果语义；tools/list schema 与 direct definitions 由 parity 测试锁定（全部 75 个工具全覆盖），目录一致性与文档覆盖由 [capability-index](capability-index.md) 门禁锁定。
 
-MCP参数说明由`arcgis-mcp/src/catalog.ts`声明，不会自动继承direct工具的参数描述。`map_use`的action独占字段和finish-only reason说明在两处保持一致，由`arcgis-mcp.spec.mjs`逐字段对照；运行时互斥校验仍归工具解析器，说明文字不能代替拒绝规则。
+MCP 参数 schema 与字段说明均由 `@map-harness/map-tools` 的 `schema-registry.ts` 单源导出，`arcgis-mcp/src/catalog.ts` 仅通过 `toolParametersToZodObject` 自动派生 `server.registerTool` 所需的 Zod 对象，不再手写重复 schema。`map_use` 的 action 独占字段和 finish-only reason 说明在单源定义，`arcgis-mcp.spec.mjs` 与 `capability-index.spec.mjs` 锁定 75 个工具的 `tools/list` schema parity；运行时互斥校验仍归工具解析器，说明文字不能代替拒绝规则。
 
 | 工具 | MCP 结果 | 持久化作用 |
 |---|---|---|
@@ -100,7 +100,7 @@ MCP参数说明由`arcgis-mcp/src/catalog.ts`声明，不会自动继承direct�
 | `scale_read` | scale-read | `spatial-scale` v1 |
 | `scale_scan` | scale-scan | `spatial-scale` v1 |
 
-`map-analyst` 注册 75 个 MCP-backed 同名空间工具；`@map-harness/map-tools` root 入口在发现 host `arcgisMcp` 服务时解析同一组 MCP definitions（未挂 provider 的其他 composition 继续使用 direct definitions，geo direct 与 MCP 路径产出同一 canonical value），并在 `ptcRuntime` 可用且激活 preset 非 `ptc` 时按需注册 `map_run_code`（`ptc-tool.ts`，包装同一组空间工具以支持并发只读与计算批处理）。`a-index.ts` 与 `/mcp` 入口均登记 `teammateMapWriteGuard`（`team-scope.ts`）：subagent teammate（`session.header.origin === 'subagent'`）在 `LEAD_ONLY_MAP_TOOL_NAMES` 上被拒绝（`TEAMMATE_MAP_WRITE_DENIAL`），只读工具（`map_get_state` 经 `subagents.rootOf(agent).session` 读取 Lead 地图）、计算、目录与 `map_run_code` 保持可用；`CONCURRENCY_SAFE_SPATIAL_TOOLS` 携带 `isConcurrencySafe: () => true`。`map_run_code`、`workflow` 或 `preset-ptc` 发起的嵌套 `exec.parent` dispatch 对全部 `SpatialToolFamily` 开放（`supportsNestedDispatch` 返回 `true`），保留 ToolRuntime 护栏、`pendingCallOf` 配对与 presentation metadata。`@map-harness/map-tools/mcp` 在 host provider 缺失时直接报错。
+`map-analyst` 默认以 `toolSurface: 'compact'` 注册 21 个核心 MCP-backed 空间工具加上 `spatial_tool_search`/`spatial_tool_call`（共 23 个顶级工具，按需发现其余空间能力并经 `spatial_tool_call` 转调底层 75 个冻结 MCP 工具；需要全量暴露时可通过插件 `Config.toolSurface: 'full'` 恢复 75 个顶级工具）。`@map-harness/map-tools` root 入口在发现 host `arcgisMcp` 服务时解析同一组 MCP definitions（未挂 provider 的其他 composition 继续使用 direct definitions，geo direct 与 MCP 路径产出同一 canonical value），并在 `ptcRuntime` 可用且激活 preset 非 `ptc` 时按需注册 `map_run_code`（`ptc-tool.ts`，包装同一组空间工具以支持并发只读与计算批处理）。`a-index.ts` 与 `/mcp` 入口均登记 `teammateMapWriteGuard`（`team-scope.ts`），并在判断 `LEAD_ONLY_MAP_TOOL_NAMES` 前对 `spatial_tool_call` 先行解包：subagent teammate（`session.header.origin === 'subagent'`）在 `LEAD_ONLY_MAP_TOOL_NAMES` 上被拒绝（`TEAMMATE_MAP_WRITE_DENIAL`），只读工具（`map_get_state` 经 `subagents.rootOf(agent).session` 读取 Lead 地图）、计算、目录与 `map_run_code` 保持可用；`CONCURRENCY_SAFE_SPATIAL_TOOLS` 携带 `isConcurrencySafe: () => true`。`map_run_code`、`workflow` 或 `preset-ptc` 发起的嵌套 `exec.parent` dispatch 对全部 `SpatialToolFamily` 开放（`supportsNestedDispatch` 返回 `true`），保留 ToolRuntime 护栏、`pendingCallOf` 配对与 presentation metadata。`@map-harness/map-tools/mcp` 在 host provider 缺失时直接报错。
 
 ## 结果与重放
 
@@ -112,7 +112,7 @@ MCP result 的 `content` 是模型可见文本，`structuredContent` 保留结�
 
 状态改变只在 Session 接受成功结果并折叠版本化 metadata 后成立；未知工具、schema error、文件/坐标校验失败、缺 map service、缺已接受 `tool/call` 配对和取消都返回 error 且不改权威地图。
 
-`mapContainer` 与 `spatialCatalog`、`spatialAccessibility`、`decisionFrame`（`spatial-context/src/protocol.ts`）共同按 pending call（`tool/call` 的 `callId` 或 `tool/ptc-dispatch-start` 的 `subCallId` + `callSeq`）配对每次工具调用，允许同一步存在多个并发调用。折叠准入：成功（`isError !== true`）、配对（`pending.callId === callId/subCallId` 且 `meta.sourceCallSeq === pending.callSeq`；`tool/result` 另要求事件 `sourceEventSeqs` 引用一致，`tool/ptc-dispatch` 不要求携带 `sourceEventSeqs`）、首次结算（surface replacement 不会重复应用）、`targetRevision` 匹配当前 revision、容量合规；error、取消、未配对、未知 schemaVersion/kind、过期 revision 与超限只产生有界只读诊断。task-required 工具在 map 层定义生成期拒绝；`map-web` profile 在 root 保留 `tool-executor-native` 启用与 `tool-executor-ptc` 禁用，同时启用 `preset-ptc`、默认开启 `agent-team`（`defaultEnabled: true`），并在 `map-analyst` 中挂载 `tool-jobs`、隔离 `delegation` 组与按需 `map_run_code`。右栏和 conversation Map 使用同一 projection，拥有不同 occurrence key 和 ArcGIS 实例。
+`mapContainer` 与 `spatialCatalog`、`spatialAccessibility`、`decisionFrame`（`spatial-context/src/protocol.ts`）共同按 pending call（`tool/call` 的 `callId` 或 `tool/ptc-dispatch-start` 的 `subCallId` + `callSeq`，并在折叠前统一解包 `spatial_tool_call` 的目标工具名与参数）配对每次工具调用，允许同一步存在多个并发调用。折叠准入：成功（`isError !== true`）、配对（`pending.callId === callId/subCallId` 且 `meta.sourceCallSeq === pending.callSeq`；`tool/result` 另要求事件 `sourceEventSeqs` 引用一致，`tool/ptc-dispatch` 不要求携带 `sourceEventSeqs`）、首次结算（surface replacement 不会重复应用）、`targetRevision` 匹配当前 revision、容量合规；error、取消、未配对、未知 schemaVersion/kind、过期 revision 与超限只产生有界只读诊断。task-required 工具在 map 层定义生成期拒绝；`map-web` profile 在 root 保留 `tool-executor-native` 启用与 `tool-executor-ptc` 禁用，同时启用 `preset-ptc`、默认开启 `agent-team`（`defaultEnabled: true`），并在 `map-analyst` 中配置 `toolSurface: 'compact'`、挂载 `tool-jobs`、隔离 `delegation` 组与按需 `map_run_code`。右栏和 conversation Map 使用同一 projection，拥有不同 occurrence key 和 ArcGIS 实例。
 
 ## 真实视觉验收
 
@@ -121,6 +121,10 @@ MCP result 的 `content` 是模型可见文本，`structuredContent` 保留结�
 ## 错误码与结果语义
 
 map 层每个失败结果（MCP `isError` 或 direct 抛错）的文本以稳定错误码开头：`CRS_UNKNOWN`（未收录/不可解析 CRS）、`WORKSPACE_ESCAPE`（路径越界、符号链接、非常规文件）、`RESOURCE_TOO_LARGE`（字节/要素/坐标/深度/meta 上限）、`INVALID_GEOJSON`（UTF-8/JSON/集合/几何/坐标校验）、`GEOMETRY_UNSUPPORTED`（无几何要素、算子不适用的几何）、`INVALID_ARGUMENT`（数值边界、feature_index 范围）、`IMPORT_FORMAT_INVALID`（导入内容与格式不符、容器/配套结构不合法）、`IMPORT_ENCODING_INVALID`（声明或嗅探的编码无法解码内容）、`CALL_CANCELED`（取消）、`SPATIAL_SERVICE_UNAVAILABLE`（fs/会话上下文缺失、读取失败）。码是契约，后接诊断文本。`OUTCOME_UNKNOWN` 在本 provider 不出现：内部目录只执行同步本地 handler，取消/卸载在本地 handler 结算前不向调度器完成（dispose barrier），不存在"可能已提交"的悬挂副作用；该码预留给外部 provider 阶段。取消与失败共享同一条准入规则：错误结果无 meta、不折叠、地图不变。
+
+## 外部只读 MCP Apps（SEP-1865）
+
+`@map-harness/arcgis-mcp` 在保留内部 75 工具由 `mapContainer` session projection 单一权威折叠的同时，提供可选只读 MCP App 资源（`ui://map-harness/map-state-viewer`，MIME 为 `text/html;profile=mcp-app`）及同源 HTTP 路由 `GET /api/map/mcp-apps`；响应强制严格 CSP，只读桥接器（`createReadOnlyMcpAppHost`）拒绝所有地图写/变更工具（`MCP_APP_MUTATION_FORBIDDEN`）。契约与隔离细节见 [mcp-apps.md](mcp-apps.md)。
 
 ## 输入与非目标
 

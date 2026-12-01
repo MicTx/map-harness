@@ -31,6 +31,7 @@ import {
   type ScaleOp,
   type ScaleReadRequest,
   type ScaleReadResult,
+  type ScaleAdmissionGate,
   boundedSummaryOf,
   buildScanRecord,
   jobChunksOf,
@@ -62,10 +63,11 @@ function scaleCatalogOf(exec: ToolRunContext): SessionSpatialCatalog {
   return catalogServiceOf(exec)
 }
 
-/** Open the scale store over the deployment's store root. */
+/** Open the scale store over the deployment's store root with optional runtime budget enforcement. */
 function scaleStoreOf(exec: ToolRunContext) {
   const catalog = scaleCatalogOf(exec)
-  return openScaleStore(join(catalog.storeRoot(), SCALE_STORE_DIR))
+  const gate = exec.agent?.ctx?.get('spatialPerf', false) as ScaleAdmissionGate | undefined
+  return openScaleStore(join(catalog.storeRoot(), SCALE_STORE_DIR), gate === undefined ? {} : { admissionGate: gate })
 }
 
 /** The authorization domain every scale byte moves under (deployment-owned). */

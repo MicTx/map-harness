@@ -3,8 +3,8 @@
 import type { MarkdownFileDownloadLink } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
-/** Relative path of the authenticated backend link-minting route. */
-export const FILE_DOWNLOAD_LINK_ENDPOINT = 'api/file/download-link'
+/** Route key of the authenticated backend link-minting route; requests resolve it document-relative. */
+export const FILE_DOWNLOAD_LINK_ENDPOINT = '/api/file/download-link'
 
 /** Localized failure messages mapped from Host download-link refusal statuses. */
 export interface FileDownloadErrorMessages {
@@ -27,7 +27,7 @@ export async function requestSessionFileDownloadLink(
   resolveFilePath: (path: string) => string,
   messages: FileDownloadErrorMessages,
 ): Promise<MarkdownFileDownloadLink> {
-  const endpoint = new URL(FILE_DOWNLOAD_LINK_ENDPOINT, document.baseURI).href
+  const endpoint = new URL(FILE_DOWNLOAD_LINK_ENDPOINT.slice(1), document.baseURI).href
   let response: Response
   try {
     response = await fetch(endpoint, {

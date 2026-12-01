@@ -46,12 +46,11 @@ const OWNER_DIR_TOKENS = [
   'spatial-collab',
   'spatial-terrain',
   'spatial-realtime',
-  'stream-providers',
   'spatial-scale',
   'spatial-perf',
   'spatial-observability',
   'spatial-connect',
-  'mcp-transport',
+  'spatial-python',
 ]
 
 /** Packages whose rows are delivery contracts: command documented, package absent. */

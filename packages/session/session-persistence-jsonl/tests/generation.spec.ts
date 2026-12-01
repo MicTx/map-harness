@@ -1210,9 +1210,12 @@ describe('JSONL immutable generation publication', () => {
       const source = compression === 'zstd'
         ? await encodeZstd(0, [event0])
         : Buffer.from(line(header(0)) + line(event0))
-      const expected = compression === 'zstd'
-        ? await encodeZstd(SESSION_FORMAT_VERSION, [event0])
-        : Buffer.from(line(header(SESSION_FORMAT_VERSION)) + line(event0))
+      // One-shot and streaming zstd write different frame headers on some Node versions, so the
+      // other migration's bytes come from a real migration rather than a hand-encoded generation.
+      const sibling = options(await tempRoot(), compression)
+      await writeFile(sibling.sourcePath, source)
+      await ensureJsonlGenerationCurrent(sibling)
+      const expected = await readFile(sibling.currentPath)
       const appended = compression === 'zstd'
         ? await compressZstdFrame(line(event1))
         : Buffer.from(line(event1))

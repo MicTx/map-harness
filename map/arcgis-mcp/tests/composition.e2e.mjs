@@ -6,12 +6,14 @@ import { createServer as createHttpsServer } from 'node:https'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, extname, join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { zstdCompressSync } from 'node:zlib'
 import { Resolver } from 'node:dns/promises'
 import { connect as connectTcp, isIP } from 'node:net'
 import sharp from 'sharp'
+import extractZip from 'extract-zip'
 import { chromium } from '../../../apps/web/node_modules/playwright/index.mjs'
 import { deriveReplayScript, parseSessionLog, resolveScriptedEntry } from '../../../packages/test-support/llm-replay/lib/index.js'
 import { createZstdFrameDecoder, scanZstdFrames } from '../../../packages/session/session-persistence-jsonl/lib/types/zstd.js'
@@ -32,6 +34,33 @@ const mapBin = join(root, 'map', 'bin', 'map-harness.mjs')
 const applicationCommand = process.env.MAP_APPLICATION_BIN ? resolve(process.env.MAP_APPLICATION_BIN) : process.execPath
 const applicationPrefix = process.env.MAP_APPLICATION_BIN ? [] : [mapBin]
 const pickerPatch = join(root, 'apps', 'web', 'tests', 'pin-browse-picker.overlay.yml')
+const requiredCoreSpatialTools = [
+  'catalog_register',
+  'catalog_resolve',
+  'data_export',
+  'layer_set_state',
+  'layer_set_style',
+  'map_add_layer',
+  'map_compare_views',
+  'map_draw',
+  'map_fit_view',
+  'map_get_state',
+  'map_locate',
+  'map_mark_changes',
+  'map_markup',
+  'map_observe',
+  'map_remove_layer',
+  'map_save',
+  'map_set_basemap',
+  'map_set_imagery',
+  'map_set_mode',
+  'map_set_view',
+  'map_use',
+]
+const requiredDiscoveryProxyTools = [
+  'spatial_tool_call',
+  'spatial_tool_search',
+]
 const requiredMapTools = [
   'data_export',
   'data_import',
@@ -212,7 +241,7 @@ async function waitForInstanceRecord(mapHome, timeoutMs = 15_000) {
   while (Date.now() < deadline) {
     try {
       if (JSON.parse(readFileSync(record, 'utf8')).state === 'stopped') return
-    } catch {
+    } catch (_recordUnreadable) {
       // absent or mid-write; keep waiting until the deadline
     }
     await new Promise(resolve => setTimeout(resolve, 50))
@@ -232,7 +261,7 @@ async function killDetachedService(mapHome, timeoutMs = 15_000) {
   const alive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
   const state = read()
   const pid = Number.isInteger(state?.pid) ? state.pid : undefined
-  if (pid !== undefined && alive(pid)) { try { process.kill(pid, 'SIGKILL') } catch { /* raced its exit */ } }
+  if (pid !== undefined && alive(pid)) { try { process.kill(pid, 'SIGKILL') } catch (_alreadyExited) { /* raced its exit */ } }
   const deadline = Date.now() + timeoutMs
   while (pid !== undefined && alive(pid) && Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 50))
@@ -835,7 +864,7 @@ for (const [legacyPreset, offlineHint, onlineSource] of [[false, false, false], 
         ]))
       } else if (mainRequests === 2) {
         response.end(toolResponse([
-          { id: 'composition-buffer', name: 'geo_buffer', input: { path: 'sample-points.geojson', distance_m: 500 } },
+          { id: 'composition-buffer', name: 'spatial_tool_call', input: { name: 'geo_buffer', arguments: { path: 'sample-points.geojson', distance_m: 500 } } },
         ]))
       } else if (mainRequests === 3) {
         response.end(textResponse('composition success'))
@@ -1155,9 +1184,12 @@ for (const [legacyPreset, offlineHint, onlineSource] of [[false, false, false], 
       assert.match(installed, /id: legacy-map-tools/, 'user-owned registrations remain intact')
     }
     const allNames = main[0].tools.map(tool => tool.name)
-    const toolNames = allNames.filter(name => requiredMapTools.includes(name)).sort()
-    assert.deepEqual(toolNames, requiredMapTools, 'the map, layer, and data tools the profile promises are all mounted')
-    assert.equal(new Set(toolNames).size, requiredMapTools.length)
+    for (const coreName of requiredCoreSpatialTools) {
+      assert.ok(allNames.includes(coreName), `core spatial tool ${coreName} must stay in the model toolset`)
+    }
+    for (const proxyName of requiredDiscoveryProxyTools) {
+      assert.ok(allNames.includes(proxyName), `discovery/proxy tool ${proxyName} must stay in the model toolset`)
+    }
     const compareTool = main[0].tools.find(tool => tool.name === 'map_compare_views')
     const changeTool = main[0].tools.find(tool => tool.name === 'map_mark_changes')
     assert.ok(compareTool, 'map_compare_views must be in the native model toolset')
@@ -1167,11 +1199,12 @@ for (const [legacyPreset, offlineHint, onlineSource] of [[false, false, false], 
     // Native-only presentation: the map profile pins the tools row to native,
     // so the PTC transport (`run_code`) must never reach the model tool list.
     assert.equal(allNames.includes('run_code'), false, 'run_code must not appear in the native model toolset')
-    for (const geo of requiredGeoTools) {
-      assert.ok(allNames.includes(geo), `${geo} must stay in the model toolset`)
-    }
-    for (const chain of requiredDataChainTools) {
-      assert.ok(allNames.includes(chain), `${chain} must stay in the model toolset`)
+    const expectedCompactSet = new Set([...requiredCoreSpatialTools, ...requiredDiscoveryProxyTools])
+    const compactSpatialTools = main[0].tools.filter(tool => expectedCompactSet.has(tool.name))
+    const compactSchemaBytes = Buffer.byteLength(JSON.stringify(compactSpatialTools), 'utf8')
+    assert.ok(compactSchemaBytes <= 35_000, `compact top-level spatial schemas byte size ${compactSchemaBytes} exceeded 35,000`)
+    for (const longTail of ['stats_zonal', 'location_allocate', 'terrain_viewshed', 'scale_ingest', 'geo_buffer']) {
+      assert.equal(allNames.includes(longTail), false, `long-tail tool ${longTail} must stay behind spatial_tool_search/call in compact mode`)
     }
     // The geo analysis call really dispatched through the internal MCP
     // provider: the next request's transcript carries its model content with
@@ -1486,7 +1519,7 @@ test('P0b chain: register, resolve, buffer the second point, load the artifact, 
         assert.ok(refs.length >= 2, `resolve must present both feature refs (saw ${refs})`)
         const betaRef = refs[1]
         response.end(toolResponse([
-          { id: 'chain-buffer', name: 'geo_buffer', input: { ref: { resource: resourceRef, feature: betaRef }, distance_m: 1000 } },
+          { id: 'chain-buffer', name: 'spatial_tool_call', input: { name: 'geo_buffer', arguments: { ref: { resource: resourceRef, feature: betaRef }, distance_m: 1000 } } },
         ]))
       } else if (index === 3) {
         const artifactRef = fromTranscript(parsed, 'art-[a-f0-9-]+@v1')
@@ -1543,7 +1576,7 @@ test('P0b chain: register, resolve, buffer the second point, load the artifact, 
         const refs = [...JSON.stringify(parsed.messages).matchAll(/f-[a-f0-9]{16}/g)].map(match => match[0])
         const betaRef = refs[1]
         response.end(toolResponse([
-          { id: 'restart-area', name: 'geo_area', input: { ref: { resource: resourceRef, feature: betaRef } } },
+          { id: 'restart-area', name: 'spatial_tool_call', input: { name: 'geo_area', arguments: { ref: { resource: resourceRef, feature: betaRef } } } },
         ]))
       } else {
         const transcript = JSON.stringify(parsed.messages)
@@ -1628,11 +1661,11 @@ test('P3-visualization: viz_classify styles the map and the unified layer row ca
         ]))
       } else if (mainRequests === 3) {
         response.end(toolResponse([
-          { id: 'viz-style', name: 'viz_classify', input: {
+          { id: 'viz-style', name: 'spatial_tool_call', input: { name: 'viz_classify', arguments: {
             layer_id: 'zones', field: 'score', unit: '分', classification: 'equal-interval', class_count: 3,
             time_field: 'time', timezone: 'UTC', granularity: 'day',
             time_from: '2026-01-01T00:00:00Z', time_to: '2026-01-04T00:00:00Z',
-          } },
+          } } },
         ]))
       } else {
         response.end(textResponse('viz applied'))
@@ -1950,8 +1983,8 @@ test('rendered pixels: the classified polygons paint the map band, survive the 3
         response.end(toolResponse([
           {
             id: 'pixels-classify',
-            name: 'viz_classify',
-            input: { layer_id: 'parcels', field: 'score', unit: '分', classification: 'equal-interval', class_count: 3 },
+            name: 'spatial_tool_call',
+            input: { name: 'viz_classify', arguments: { layer_id: 'parcels', field: 'score', unit: '分', classification: 'equal-interval', class_count: 3 } },
           },
         ]))
       } else if (mainRequests === 4) {
@@ -2594,7 +2627,7 @@ test('panel user writes: a panel click applies immediately, the model reads the 
       }
     }, { session: sessionId, ref: sourceRef })
     assert.equal(legs.authorized.status, 200)
-    assert.equal(legs.authorized.type, 'application/octet-stream')
+    assert.equal(legs.authorized.type, 'application/geo+json')
     assert.ok(legs.authorized.disposition?.includes(sourceRef), 'the response names the exact version')
     assert.ok(legs.authorized.bytes > 0)
     assert.equal(legs.refused.status, 404)
@@ -2640,7 +2673,7 @@ test('layer workbench: autonomous import decisions land as layers, and honest re
       transcripts.push(JSON.stringify(parsed.messages ?? []).slice(-9000))
       if (mainRequests === 1) {
         response.end(toolResponse([
-          { id: 'lw-import-gate', name: 'data_import', input: { path: 'hospitals.csv', name: 'hospitals' } },
+          { id: 'lw-import-gate', name: 'spatial_tool_call', input: { name: 'data_import', arguments: { path: 'hospitals.csv', name: 'hospitals' } } },
         ]))
       } else if (mainRequests === 2) {
         // The gated result must be model-visible with candidates and a fingerprint.
@@ -2652,8 +2685,8 @@ test('layer workbench: autonomous import decisions land as layers, and honest re
         const fingerprint = [...transcripts.at(-1).matchAll(/candidates_fingerprint\\?":\\?"([0-9a-f]{64})/g)].map(match => match[1]).at(-1)
         assert.ok(fingerprint, 'the confirmation fingerprint is in the transcript')
         response.end(toolResponse([
-          { id: 'lw-import-confirm', name: 'data_import', input: { path: 'hospitals.csv', name: 'hospitals', lon_column: 'x', lat_column: 'y', confirm: { fingerprint } } },
-          { id: 'lw-import-roads', name: 'data_import', input: { path: 'roads.shp.zip', name: 'roads' } },
+          { id: 'lw-import-confirm', name: 'spatial_tool_call', input: { name: 'data_import', arguments: { path: 'hospitals.csv', name: 'hospitals', lon_column: 'x', lat_column: 'y', confirm: { fingerprint } } } },
+          { id: 'lw-import-roads', name: 'spatial_tool_call', input: { name: 'data_import', arguments: { path: 'roads.shp.zip', name: 'roads' } } },
         ]))
       } else if (mainRequests === 3) {
         const refs = [...new Set([...transcripts.at(-1).matchAll(/res-[a-f0-9]{24}@v1/g)].map(match => match[0]))]
@@ -2667,7 +2700,7 @@ test('layer workbench: autonomous import decisions land as layers, and honest re
         response.end(textResponse('导入完成：医院与道路两个图层已上图。'))
       } else if (mainRequests === 5) {
         response.end(toolResponse([
-          { id: 'lw-import-broken', name: 'data_import', input: { path: 'truncated.shp.zip', name: 'broken' } },
+          { id: 'lw-import-broken', name: 'spatial_tool_call', input: { name: 'data_import', arguments: { path: 'truncated.shp.zip', name: 'broken' } } },
         ]))
       } else if (mainRequests === 6) {
         // The refusal must be a visible, stable tool error in the transcript.
@@ -2760,7 +2793,7 @@ test('layer workbench: autonomous import decisions land as layers, and honest re
     assert.equal((await page.locator('[data-map-panel-layer]').count()), 2, 'the refused import adds no panel row')
     const failures = stderr.value.split('\n').filter(line => /Error|error|failed|warn/.test(line)
       && !/key|token|secret|password|authorization/i.test(line)
-      && !/did not activate|trace-warnings/.test(line)).slice(-6)
+      && !/did not activate|trace-warnings|Wayback catalog fetch failed/.test(line)).slice(-6)
     assert.deepEqual(failures, [])
     assert.equal(mainRequests >= 7, true, `the scripted chain ran to completion (${mainRequests} rounds)`)
   } catch (error) {
@@ -2875,8 +2908,8 @@ test('layer workbench: styles, legend chips and panel requests stay consistent t
       const step = scriptStep
       if (step === 1) {
         response.end(toolResponse([
-          { id: 'lw2-import-hospitals', name: 'data_import', input: { path: 'hospitals.confirmed.csv', name: 'hospitals', lon_column: 'lon', lat_column: 'lat', id_column: '名称' } },
-          { id: 'lw2-import-roads', name: 'data_import', input: { path: 'roads.shp.zip', name: 'roads' } },
+          { id: 'lw2-import-hospitals', name: 'spatial_tool_call', input: { name: 'data_import', arguments: { path: 'hospitals.confirmed.csv', name: 'hospitals', lon_column: 'lon', lat_column: 'lat', id_column: '名称' } } },
+          { id: 'lw2-import-roads', name: 'spatial_tool_call', input: { name: 'data_import', arguments: { path: 'roads.shp.zip', name: 'roads' } } },
         ]))
       } else if (step === 2) {
         const refs = [...new Set([...fullTranscript.matchAll(/res-[a-f0-9]{24}@v1/g)].map(match => match[0]))]
@@ -3137,7 +3170,7 @@ test('layer workbench: styles, legend chips and panel requests stay consistent t
 
     const failures = stderr.value.split('\n').filter(line => /Error|error|failed|warn/.test(line)
       && !/key|token|secret|password|authorization/i.test(line)
-      && !/did not activate|trace-warnings/.test(line)).slice(-6)
+      && !/did not activate|trace-warnings|Wayback catalog fetch failed/.test(line)).slice(-6)
     assert.deepEqual(failures, [])
   } finally {
     await new Promise(resolveClose => provider.close(resolveClose))
@@ -3499,7 +3532,7 @@ test('map basemap: controlled source pairs render, panel labels toggle, and a se
     assert.ok(matchingLogs.length > 0, 'the accepted basemap change is durable')
     const sessionLog = matchingLogs[0].text
     assert.equal(sessionLog.includes(`127.0.0.1:${String(sourcePort)}`), false)
-    assert.match(sessionLog, /\[map-user-change v\d+\]/)
+    assert.match(sessionLog, /\[map-user-change v\d+(?:\s+[a-z-]+)?\]/)
     // Keep the Session in the isolated test home; the repository evidence only
     // needs its integrity digest and the assertions above.
     writeEvidence(evidenceDir, 'basemap-session-digest.json', JSON.stringify({
@@ -3746,9 +3779,16 @@ test('user annotations: draw, edit, undo, export, and recover in a second Loader
     await page.getByRole('button', { name: /未命名标记/ }).first().waitFor({ timeout: 30_000 })
     const narrowPanel = await annotationGroup.evaluate(element => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth }))
     assert.ok(narrowPanel.scrollWidth <= narrowPanel.clientWidth + 1)
-    for (const button of await annotationGroup.getByRole('button').all()) {
-      const box = await button.boundingBox()
-      assert.ok(box)
+    const boxes = await annotationGroup.evaluate((panel) => {
+      return [...panel.querySelectorAll('button')]
+        .map((button) => {
+          const rect = button.getBoundingClientRect()
+          return { x: rect.x, width: rect.width, height: rect.height }
+        })
+        .filter((rect) => rect.width > 0 && rect.height > 0)
+    })
+    assert.ok(boxes.length >= 4, `expected at least 4 visible annotation buttons, saw ${boxes.length}`)
+    for (const box of boxes) {
       assert.ok(box.x >= 0)
       assert.ok(box.x + box.width <= 390)
     }
@@ -3934,6 +3974,8 @@ test('layer workbench: dialogue exports reach the browser and survive an app res
   for (const name of ['hospitals.confirmed.csv', 'roads.shp.zip']) {
     cpSync(join(fixtureRoot, name), join(workspace, name))
   }
+  const roadsLayerId = '道路数据'
+  const panelExport = Promise.withResolvers()
 
   /** Scripted phase counter over the provider rounds this test authored. */
   let scriptStep = 0
@@ -3957,36 +3999,53 @@ test('layer workbench: dialogue exports reach the browser and survive an app res
       const step = scriptStep
       if (step === 1) {
         response.end(toolResponse([
-          { id: 'lw3-import-hospitals', name: 'data_import', input: { path: 'hospitals.confirmed.csv', name: 'hospitals', lon_column: 'lon', lat_column: 'lat', id_column: '名称' } },
-          { id: 'lw3-import-roads', name: 'data_import', input: { path: 'roads.shp.zip', name: 'roads' } },
+          { id: 'lw3-import-hospitals', name: 'spatial_tool_call', input: { name: 'data_import', arguments: { path: 'hospitals.confirmed.csv', name: 'hospitals', lon_column: 'lon', lat_column: 'lat', id_column: '名称' } } },
+          { id: 'lw3-import-roads', name: 'spatial_tool_call', input: { name: 'data_import', arguments: { path: 'roads.shp.zip', name: 'roads' } } },
         ]))
       } else if (step === 2) {
-        const refs = [...new Set([...fullTranscript.matchAll(/res-[a-f0-9]{24}@v1/g)].map(match => match[0]))]
-        assert.equal(refs.length, 2, `both imports published resources (saw ${refs})`)
+        const hospitalsRef = `${resourceIdFor('hospitals')}@v1`
+        const roadsRef = `${resourceIdFor('roads')}@v1`
+        assert.ok(fullTranscript.includes(hospitalsRef) && fullTranscript.includes(roadsRef), 'both imports published resources')
         response.end(toolResponse([
-          { id: 'lw3-add-hospitals', name: 'map_add_layer', input: { ref: refs[0], layer_id: 'hospitals', name: '医院' } },
-          { id: 'lw3-add-roads', name: 'map_add_layer', input: { ref: refs[1], layer_id: 'roads', name: '道路' } },
+          { id: 'lw3-add-hospitals', name: 'map_add_layer', input: { ref: hospitalsRef, layer_id: 'hospitals', name: '医院' } },
+          { id: 'lw3-add-roads', name: 'map_add_layer', input: { ref: roadsRef, layer_id: roadsLayerId, name: '道路' } },
           { id: 'lw3-view', name: 'map_set_view', input: { center: [116.397, 39.91], zoom: 12, wkid: 4326 } },
-          { id: 'lw3-group', name: 'layer_set_state', input: { states: [{ layer_id: 'hospitals', group: '基准' }, { layer_id: 'roads', group: '基准' }] } },
+          { id: 'lw3-group', name: 'layer_set_state', input: { states: [{ layer_id: 'hospitals', group: '基准' }, { layer_id: roadsLayerId, group: '基准' }] } },
         ]))
       } else if (step === 3) {
         response.end(textResponse('两份地图数据已就绪。'))
       } else if (step === 4) {
+        void panelExport.promise.then(() => response.end(toolResponse([
+          { id: 'lw3-export-shape', name: 'data_export', input: { layer_id: roadsLayerId, format: 'shapefile' } },
+        ])))
+      } else if (step === 5) {
+        response.end(textResponse('道路已导出。'))
+      } else if (step === 6) {
         response.end(toolResponse([
           { id: 'lw3-export', name: 'data_export', input: { map: true, format: 'geojson' } },
         ]))
-      } else if (step === 5) {
-        const artifacts = [...fullTranscript.matchAll(/art-[a-f0-9-]+@v1/g)].map(match => match[0])
+      } else if (step === 7) {
+        const currentResult = JSON.stringify(parsed.messages.at(-1))
+        const artifacts = [...currentResult.matchAll(/art-[a-f0-9-]+@v1/g)].map(match => match[0])
         assert.equal(new Set(artifacts).size, 2, `the whole-map export reports one artifact per layer (saw ${artifacts})`)
         const mapRevision = [...fullTranscript.matchAll(/map_revision\\?":(\d+)/g)].map(match => Number(match[1])).at(-1)
         assert.ok(mapRevision !== undefined && mapRevision > 0, 'the export result reports the map revision')
         response.end(toolResponse([
           { id: 'lw3-save', name: 'map_save', input: { map_revision: mapRevision } },
         ]))
-      } else if (step === 6) {
+      } else if (step === 8) {
         assert.match(fullTranscript, /\\?"saved\\?":true/, 'the save receipt reaches the model')
         response.end(textResponse('已导出并保存。'))
-      } else if (step === 7) {
+      } else if (step === 9) {
+        response.end(toolResponse([{ id: 'lw3-partial', name: 'data_export', input: { map: true, format: 'csv' } }]))
+      } else if (step === 10) {
+        assert.match(JSON.stringify(parsed.messages.at(-1)), /CSV export carries point data only/)
+        response.end(textResponse('医院已导出，CSV 不支持道路几何。'))
+      } else if (step === 11) {
+        response.end(toolResponse([{ id: 'lw3-failed', name: 'data_export', input: { layer_id: roadsLayerId, format: 'csv' } }]))
+      } else if (step === 12) {
+        response.end(textResponse('道路 CSV 导出失败。'))
+      } else if (step === 13) {
         response.end(toolResponse([{ id: 'lw3-state-after', name: 'map_get_state', input: {} }]))
       } else {
         response.end(textResponse('重启后状态一致。'))
@@ -4025,10 +4084,10 @@ test('layer workbench: dialogue exports reach the browser and survive an app res
   let page
   try {
     const providerPort = await listen(provider)
-    const appPort = await freePort()
-    const first = bootApp(providerPort, appPort)
+    const first = bootApp(providerPort, 0)
     app = first.child
     const url = await waitForAppUrl(app, first.stdout, first.stderr)
+    const appPort = Number(new URL(url).port)
 
     browser = await chromium.launch({
       headless: true,
@@ -4037,6 +4096,11 @@ test('layer workbench: dialogue exports reach the browser and survive an app res
     const context = await browser.newContext({ locale: 'zh-CN' })
     await installScopedStorageKey(context)
     page = await context.newPage()
+    const pageErrors = []
+    page.on('pageerror', error => { pageErrors.push(error.message) })
+    page.on('console', message => {
+      if (message.type() === 'error') pageErrors.push(message.text().split('\n')[0])
+    })
     await page.goto(url)
     await maybeContinueNotice(page)
     await connectWorkspace(page, workspace)
@@ -4051,14 +4115,79 @@ test('layer workbench: dialogue exports reach the browser and survive an app res
     const beforeReceipt = await waitForRenderedReceipt(page)
     const sessionId = beforeReceipt.sessionId
     const beforeRevision = beforeReceipt.revision
-    const hospitalsRow = page.locator('[data-map-panel-layer]', { hasText: '医院' })
-    await hospitalsRow.getByRole('button', { name: '医院 的更多操作' }).click()
+    const roadsRow = page.locator('[data-map-panel-layer]', { hasText: '道路' })
+    await roadsRow.getByRole('button', { name: '道路 的更多操作' }).click()
     const layerDialog = page.getByRole('dialog').last()
     const downloadButton = layerDialog.getByRole('button', { name: /^(下载引用|Download ref) / }).first()
-    const resourceRef = (await downloadButton.getAttribute('aria-label'))?.match(/(res-[^ ]+@v\d+)/)?.[1] ?? null
+    const resourceRef = (await downloadButton.getAttribute('aria-label'))?.match(/(res-[^ ]+@v\d+)/)?.[1]
+    assert.ok(resourceRef, 'the imported roads layer exposes its exact version')
+    const layerDownload = page.waitForEvent('download', { timeout: 30_000 })
+    await downloadButton.click()
+    const downloadedLayer = await layerDownload
+    assert.equal(downloadedLayer.suggestedFilename(), `${resourceRef}.geojson`)
+    const storedLayer = JSON.parse(readFileSync(await downloadedLayer.path(), 'utf8'))
+    assert.equal(storedLayer.type, 'FeatureCollection')
+    assert.ok(storedLayer.features.length > 0)
+
+    const cards = page.locator('[data-map-export-card]')
+    const tail = page.locator('[data-turn-tail]').last()
+    await layerDialog.getByRole('button', { name: 'Shapefile', exact: true }).click()
+    await page.getByText('导出请求已发送', { exact: true }).waitFor()
+    assert.equal(await cards.count(), 0)
     await layerDialog.getByRole('button', { name: /^(关闭图层面板|Close layer panel)$/ }).click()
     await layerDialog.waitFor({ state: 'detached', timeout: 10_000 })
-    assert.ok(resourceRef !== null, 'the ref-loaded layer exposes its exact-version download')
+    panelExport.resolve()
+    const shapeReply = page.getByText('道路已导出。', { exact: true })
+    await shapeReply.waitFor({ timeout: 30_000 }).catch(async error => {
+      const events = readDurableSessionEvents([mapHome, home], sessionId)
+      const phase = events.slice(-12).map(event => ({ type: event.type, name: event.data.name, error: event.data.error?.code }))
+      const screenshotDir = process.env.MAP_UI_REVIEW_EVIDENCE
+      if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'map-exports-failure.png') })
+      throw new Error(`Panel export did not render after ${scriptStep} model requests. ${JSON.stringify({ phase, pageErrors: pageErrors.slice(-8) })}`, { cause: error })
+    })
+    assert.match(transcripts[3], /\[map-panel v1\].*道路数据.*shapefile/)
+    const shapeCard = cards.filter({ hasText: 'Shapefile' })
+    await shapeCard.waitFor()
+    assert.equal(await tail.locator('[data-map-export-card]').count(), 1)
+    const shapeRef = await shapeCard.getAttribute('data-map-export-card')
+    assert.ok(shapeRef)
+    const shapeButton = shapeCard.getByRole('button', { name: '下载 道路', exact: true })
+    const shapeDownload = page.waitForEvent('download', { timeout: 30_000 })
+    await shapeButton.click()
+    const downloadedShape = await shapeDownload
+    assert.equal(downloadedShape.suggestedFilename(), `${roadsLayerId}.zip`)
+    const unpacked = join(temp, 'downloaded-shape')
+    await extractZip(await downloadedShape.path(), { dir: unpacked })
+    const extensions = new Set(readdirSync(unpacked).map(file => extname(file)))
+    for (const extension of ['.shp', '.shx', '.dbf', '.prj']) assert.ok(extensions.has(extension), extension)
+
+    const screenshotDir = process.env.MAP_UI_REVIEW_EVIDENCE
+    if (screenshotDir) {
+      mkdirSync(screenshotDir, { recursive: true })
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme })
+        await page.locator(colorScheme === 'dark' ? 'body[data-ds-dark-theme]' : 'body:not([data-ds-dark-theme])').waitFor()
+        await shapeCard.waitFor({ state: 'visible' })
+        await shapeCard.screenshot({ path: join(screenshotDir, `map-exports-${colorScheme}.png`) })
+      }
+      await page.emulateMedia({ colorScheme: null })
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    const narrowCardGeometry = await shapeCard.evaluate(element => {
+      const box = element.getBoundingClientRect()
+      return {
+        left: box.left,
+        right: box.right,
+        viewport: document.documentElement.clientWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+      }
+    })
+    assert.ok(narrowCardGeometry.right > narrowCardGeometry.left, 'export card remains rendered at narrow width')
+    assert.ok(narrowCardGeometry.left >= -1)
+    assert.ok(narrowCardGeometry.right <= narrowCardGeometry.viewport + 1)
+    assert.ok(narrowCardGeometry.scrollWidth <= narrowCardGeometry.viewport + 1, 'export card does not create horizontal overflow')
+    await page.setViewportSize({ width: 1280, height: 800 })
 
     // M2: the whole-map export publishes one artifact per layer; the refs ride
     // the conversation into the browser.
@@ -4066,10 +4195,12 @@ test('layer workbench: dialogue exports reach the browser and survive an app res
     await page.getByText('已导出并保存。', { exact: true }).waitFor({ timeout: 90_000 })
     const exportTranscript = transcripts.at(-1)
     const artifactPairs = [...exportTranscript.matchAll(/(art-[a-f0-9-]+@v1)[^{}]{0,120}?content_digest\\?":\\?"([0-9a-f]{64})/g)].map(match => [match[1], match[2]])
-    const artifactRefs = [...new Set(artifactPairs.map(pair => pair[0]))]
+    const artifactRefs = [...new Set(artifactPairs.map(pair => pair[0]))].filter(ref => ref !== shapeRef)
     assert.equal(artifactRefs.length, 2, `both per-layer artifacts are model-visible (saw ${artifactRefs})`)
-    const digestOfRef = new Map(artifactPairs)
+    const digestOfRef = new Map(artifactPairs.filter(([ref]) => ref !== shapeRef))
     assert.equal(digestOfRef.size, 2, `each artifact reports its digest (saw ${JSON.stringify(artifactPairs)})`)
+    for (const ref of artifactRefs) await tail.locator(`[data-map-export-card="${ref}"]`).waitFor()
+    assert.equal(await tail.locator('[data-map-export-card]').count(), 2)
 
     // One artifact ref from the conversation streams through the read-only
     // route from the real page: the bytes hash to the reported digest.
@@ -4081,16 +4212,25 @@ test('layer workbench: dialogue exports reach the browser and survive an app res
     }, { session: sessionForRefs, ref: artifactRefs[0] })
     assert.equal(pastedHex, digestOfRef.get(artifactRefs[0]), 'the artifact route streams the exact published artifact bytes')
 
-    // The layer menu's download answers with the registered resource version.
-    const layerDownload = page.waitForEvent('download', { timeout: 30_000 })
-    await hospitalsRow.getByRole('button', { name: '医院 的更多操作' }).click()
-    const downloadDialog = page.getByRole('dialog').last()
-    await downloadDialog.getByRole('button', { name: `下载引用 ${resourceRef}` }).click()
-    const layered = readFileSync(await (await layerDownload).path())
-    assert.equal(JSON.parse(layered.toString('utf8')).features.length, 3, 'the layer download carries the registered features')
+    await sendMessage(page, '把当前地图导出为 CSV。')
+    await page.getByText('医院已导出，CSV 不支持道路几何。', { exact: true }).waitFor({ timeout: 90_000 })
+    await tail.locator('[data-map-export-card]').filter({ hasText: 'CSV' }).waitFor()
+    assert.equal(await tail.locator('[data-map-export-card]').count(), 1)
+    assert.match(await tail.locator('[data-map-export-card]').textContent(), /医院/)
+
+    await sendMessage(page, '只把道路导出为 CSV。')
+    await page.getByText('道路 CSV 导出失败。', { exact: true }).waitFor({ timeout: 90_000 })
+    await page.locator('[data-turn-tail="5"]').waitFor()
+    assert.equal(await page.locator('[data-turn-tail="5"] [data-map-export-card]').count(), 0)
+
+    const foreign = await page.evaluate(async ref => {
+      const answer = await fetch(`/api/map/artifact?session=unrelated-session&ref=${encodeURIComponent(ref)}`)
+      return { status: answer.status, result: await answer.json() }
+    }, shapeRef)
+    assert.deepEqual(foreign, { status: 404, result: { ok: false, code: 'unknown-ref' } })
 
     // M3: kill the app process tree, reboot over the same home, and reload.
-    await stopProcessTree(app)
+    await stopProcessTree(app, mapHome)
     app = undefined
     const second = bootApp(providerPort, appPort)
     app = second.child
@@ -4106,6 +4246,9 @@ test('layer workbench: dialogue exports reach the browser and survive an app res
     }, sessionId, { timeout: 15_000 })
     await page.locator(`[data-conversation-session="${sessionId}"]:visible [data-composer-input][contenteditable="true"]`).waitFor({ timeout: 30_000 })
     await chooseMapPreset(page)
+    await shapeCard.waitFor()
+    assert.equal(await shapeCard.getAttribute('data-map-export-card'), shapeRef)
+    for (const ref of artifactRefs) await cards.and(page.locator(`[data-map-export-card="${ref}"]`)).waitFor()
 
     // The restored map is identical: layers, panel, revision, receipt.
     await openUnifiedMapPanel(page, 'ai')
@@ -4124,12 +4267,35 @@ test('layer workbench: dialogue exports reach the browser and survive an app res
     assert.equal(routed.status, 200)
     assert.ok(routed.bytes > 0, 'the artifact route serves after the restart')
 
+    const catalogRoot = join(mapHome, 'spatial-store', 'sessions', sessionId)
+    const db = new DatabaseSync(join(catalogRoot, 'store.db'), { readOnly: true })
+    let storedArtifact
+    try {
+      const row = db.prepare('SELECT relative_path FROM artifacts WHERE artifact_id = ?').get(shapeRef.replace('@v', '-v'))
+      assert.ok(row)
+      storedArtifact = join(catalogRoot, row.relative_path)
+    } finally {
+      db.close()
+    }
+    const original = readFileSync(storedArtifact)
+    try {
+      writeFileSync(storedArtifact, Buffer.concat([original, Buffer.from('changed', 'utf8')]))
+      const refused = page.waitForResponse(response => new URL(response.url()).searchParams.get('ref') === shapeRef)
+      await shapeButton.click()
+      const answer = await refused
+      assert.equal(answer.status(), 409)
+      assert.deepEqual(await answer.json(), { ok: false, code: 'digest-mismatch' })
+      await shapeCard.getByRole('alert').filter({ hasText: '文件校验失败，可重新导出' }).waitFor()
+    } finally {
+      writeFileSync(storedArtifact, original)
+    }
+
     // One post-restart model round reads the state and confirms it.
     await sendMessage(page, '重启后确认地图状态一致。')
     await page.getByText('重启后状态一致。', { exact: true }).waitFor({ timeout: 90_000 })
     const stateTranscript = transcripts.at(-1)
     assert.match(stateTranscript, /hospitals/)
-    assert.match(stateTranscript, /roads/)
+    assert.match(stateTranscript, /道路数据/)
     const flatState = stateTranscript.replaceAll('\\', '')
     assert.ok(flatState.includes(`"revision":${beforeRevision}`), 'the post-restart state names the same revision')
 
@@ -4138,10 +4304,11 @@ test('layer workbench: dialogue exports reach the browser and survive an app res
       && !/did not activate|trace-warnings/.test(line)).slice(-6)
     assert.deepEqual(failures, [])
   } finally {
-    await new Promise(resolveClose => provider.close(resolveClose))
+    panelExport.resolve()
     if (page !== undefined) await page.close().catch(() => {})
     if (browser !== undefined) await browser.close().catch(() => {})
-    if (app !== undefined) await stopProcessTree(app)
+    if (app !== undefined) await stopProcessTree(app, mapHome)
+    await new Promise(resolveClose => provider.close(resolveClose))
     rmSync(temp, { recursive: true, force: true })
   }
 })
@@ -4190,7 +4357,7 @@ test('layer workbench: POI search becomes a layer and service failures report ho
       } else if (step === 3) {
         const ref = [...fullTranscript.matchAll(/res-[a-f0-9]{24}@v1/g)].map(match => match[0]).at(-1)
         response.end(toolResponse([
-          { id: 'lw4-density', name: 'viz_aggregate', input: { resource_ref: ref, layer_id: 'poi-density', layer_name: '医院密度', cell_size: 0.01, unit: '家' } },
+          { id: 'lw4-density', name: 'spatial_tool_call', input: { name: 'viz_aggregate', arguments: { resource_ref: ref, layer_id: 'poi-density', layer_name: '医院密度', cell_size: 0.01, unit: '家' } } },
         ]))
       } else if (step === 4) {
         response.end(textResponse('检索成图完成。'))
@@ -4291,7 +4458,7 @@ test('layer workbench: POI search becomes a layer and service failures report ho
 
     const failures = stderr.value.split('\n').filter(line => /Error|error|failed|warn/.test(line)
       && !/key|token|secret|password|authorization/i.test(line)
-      && !/did not activate|trace-warnings/.test(line)).slice(-6)
+      && !/did not activate|trace-warnings|Wayback catalog fetch failed/.test(line)).slice(-6)
     assert.deepEqual(failures, [])
   } finally {
     await new Promise(resolveClose => provider.close(resolveClose))
@@ -4370,8 +4537,16 @@ test('spatial workflow: facility coverage comparison reaches the map, linked tab
           assert.equal(entry.kind, 'chunks')
           const blocks = entry.chunks.filter(chunk => chunk.type === 'block-end').map(chunk => chunk.block)
           const calls = blocks.filter(block => block.type === 'tool-call')
+          const coreSpatialSet = new Set(requiredCoreSpatialTools)
+          const isNonCoreSpatialTool = name => !coreSpatialSet.has(name)
+            && /^(?:map|geo|catalog|data|layer|viz|stats|pattern|attribution|forecast|scenario|location|terrain|stream|scale|run|decision)_/.test(name)
           if (calls.length > 0) {
-            response.end(toolResponse(calls.map(call => ({ id: call.id, name: call.name, input: JSON.parse(call.arguments) }))))
+            response.end(toolResponse(calls.map((call) => {
+              const input = JSON.parse(call.arguments)
+              return isNonCoreSpatialTool(call.name)
+                ? { id: call.id, name: 'spatial_tool_call', input: { name: call.name, arguments: input } }
+                : { id: call.id, name: call.name, input }
+            })))
           } else {
             response.end(textResponse('FACILITY_DECISION_COMPLETE\n\n' + blocks.filter(block => block.type === 'text').map(block => block.text).join('\n')))
           }
@@ -4655,12 +4830,12 @@ test('spatial workflow: locate, draw, fit and the study AOI travel the real map 
         // A stale expected_revision must conflict with the current revision
         // and fold nothing — the honest refusal, not a silent overwrite.
         response.end(toolResponse([
-          { id: 'actions-stale', name: 'map_apply_patch', input: { patch: [{ kind: 'set-aoi', aoi: { ring: [[116.3, 39.85], [116.5, 39.85], [116.5, 39.95], [116.3, 39.95]] } }], expected_revision: 0 } },
+          { id: 'actions-stale', name: 'spatial_tool_call', input: { name: 'map_apply_patch', arguments: { patch: [{ kind: 'set-aoi', aoi: { ring: [[116.3, 39.85], [116.5, 39.85], [116.5, 39.95], [116.3, 39.95]] } }], expected_revision: 0 } } },
         ]))
       } else if (mainRequests === 4) {
         sawConflict = JSON.stringify(parsed.messages).includes('"status":"conflict"') || JSON.stringify(parsed.messages).includes('status\\":\\"conflict')
         response.end(toolResponse([
-          { id: 'actions-aoi', name: 'map_apply_patch', input: { patch: [{ kind: 'set-aoi', aoi: { name: '核心区', ring: [[116.3, 39.85], [116.5, 39.85], [116.5, 39.95], [116.3, 39.95]] } }], expected_revision: 2, operation_id: 'workflow-aoi' } },
+          { id: 'actions-aoi', name: 'spatial_tool_call', input: { name: 'map_apply_patch', arguments: { patch: [{ kind: 'set-aoi', aoi: { name: '核心区', ring: [[116.3, 39.85], [116.5, 39.85], [116.5, 39.95], [116.3, 39.95]] } }], expected_revision: 2, operation_id: 'workflow-aoi' } } },
         ]))
       } else if (mainRequests === 5) {
         response.end(toolResponse([
@@ -4709,6 +4884,7 @@ test('spatial workflow: locate, draw, fit and the study AOI travel the real map 
     const context = await browser.newContext({ locale: 'zh-CN' })
     await installScopedStorageKey(context)
     page = await context.newPage()
+    await useFixtureBasemap(page)
     await page.goto(url)
     try {
       await maybeContinueNotice(page)
@@ -4775,7 +4951,7 @@ test('spatial workflow: locate, draw, fit and the study AOI travel the real map 
     // Any error or warning line in the host log fails the workflow.
     const failures = stderr.value.split('\n').filter(line => /Error|error|failed|warn/.test(line)
       && !/key|token|secret|password|authorization/i.test(line)
-      && !/did not activate|trace-warnings/.test(line)).slice(-6)
+      && !/did not activate|trace-warnings|Wayback catalog fetch failed/.test(line)).slice(-6)
     assert.deepEqual(failures, [])
     assert.equal(sawConflict, true)
   } finally {
@@ -4865,20 +5041,20 @@ test('spatial workflow: layer management threads rename, hide, reorder, restyle,
       } else if (mainRequests === 3) {
         response.end(toolResponse([
           { id: 'lv-fit', name: 'map_fit_view', input: { layer_id: 'zones' } },
-          { id: 'lv-classify', name: 'viz_classify', input: { layer_id: 'zones', field: 'score', unit: '分', classification: 'equal-interval', class_count: 3 } },
+          { id: 'lv-classify', name: 'spatial_tool_call', input: { name: 'viz_classify', arguments: { layer_id: 'zones', field: 'score', unit: '分', classification: 'equal-interval', class_count: 3 } } },
         ]))
       } else if (mainRequests === 4) {
         // The rename and reorder stay one atomic patch (two deltas, one
         // revision); visibility is the fine-grained channel's own operation.
         response.end(toolResponse([
-          { id: 'lv-patch', name: 'map_apply_patch', input: {
+          { id: 'lv-patch', name: 'spatial_tool_call', input: { name: 'map_apply_patch', arguments: {
             patch: [
               { kind: 'update-layer', layerId: 'zones', name: '研究区地块' },
               { kind: 'reorder-layers', layerIds: ['core', 'zones'] },
             ],
             expected_revision: 4,
             operation_id: 'lv-manage',
-          } },
+          } } },
         ]))
       } else if (mainRequests === 5) {
         // The hide rides the set-layer-state channel: its own revision,
@@ -4893,7 +5069,7 @@ test('spatial workflow: layer management threads rename, hide, reorder, restyle,
         ]))
       } else if (mainRequests === 7) {
         response.end(toolResponse([
-          { id: 'lv-undo', name: 'map_undo', input: {} },
+          { id: 'lv-undo', name: 'spatial_tool_call', input: { name: 'map_undo', arguments: {} } },
         ]))
       } else if (mainRequests === 8) {
         response.end(toolResponse([
@@ -5042,7 +5218,7 @@ test('spatial workflow: layer management threads rename, hide, reorder, restyle,
 
     const failures = stderr.value.split('\n').filter(line => /Error|error|failed|warn/.test(line)
       && !/key|token|secret|password|authorization/i.test(line)
-      && !/did not activate|trace-warnings/.test(line)).slice(-6)
+      && !/did not activate|trace-warnings|Wayback catalog fetch failed/.test(line)).slice(-6)
     assert.deepEqual(failures, [])
   } finally {
     for (const name of [...gates.keys()]) openGate(name)
@@ -5290,7 +5466,7 @@ function sessionLogStrings(raw) {
     if (line.trim() === '') continue
     try {
       walk(JSON.parse(line))
-    } catch {
+    } catch (_tornLine) {
       // A torn final line carries no complete event.
     }
   }
@@ -5571,11 +5747,14 @@ async function runObservationComposition(evidenceDir, replayScript) {
     } finally {
       clearTimeout(finalTimeout)
     }
-    for (const [callId, evidence] of [['obs-base', base], ['obs-labelled', labelled]]) {
-      const source = inlineObservationImage(finalRequest.messages, callId)
-      assert.equal(createHash('sha256').update(Buffer.from(source.data, 'base64')).digest('hex'),
-        evidence.record.attachment.sha256, `${callId} delivers the saved observation PNG`)
-    }
+    const labelledSource = inlineObservationImage(finalRequest.messages, 'obs-labelled')
+    assert.equal(createHash('sha256').update(Buffer.from(labelledSource.data, 'base64')).digest('hex'),
+      labelled.record.attachment.sha256, 'obs-labelled delivers the saved observation PNG')
+    const baseResult = finalRequest.messages.flatMap(message => message.content ?? [])
+      .find(block => block.type === 'tool_result' && block.tool_use_id === 'obs-base')
+    assert.ok(baseResult, 'missing native tool_result for obs-base')
+    assert.equal(baseResult.content?.some(block => block.type === 'image'), false,
+      'superseded obs-base image is offloaded by observationPruning')
     await page.getByText('observation noted', { exact: true }).waitFor({ timeout: 30_000 })
     await page.getByRole('button', { name: '停止生成', exact: true }).waitFor({ state: 'hidden', timeout: 30_000 })
     const sessionLogs = observationSessionLogs(home, mapHome, workspace)
@@ -5667,10 +5846,10 @@ test('map markup: candidates review, recover, and replay through the real Web cl
       const markup = JSON.parse(text)
       const proposal = markup.proposals[0]
       if (proposal?.geometry?.type !== 'Polygon') throw new Error('map markup fixture requires polygon geometry')
-      return [{ id: 'markup-apply', name: 'map_edit_annotation', input: {
+      return [{ id: 'markup-apply', name: 'spatial_tool_call', input: { name: 'map_edit_annotation', arguments: {
         expected_revision: markup.source_revision + 1,
         change: { op: 'visual-proposal-apply', proposalId: proposal.id },
-      } }]
+      } } }]
     },
     () => [{ text: 'map markup noted' }],
   ]
@@ -6253,10 +6432,10 @@ async function runMapUseComposition(evidenceDir, takeover = 'wheel', replayOptio
     let observations
     if (replayOptions !== undefined) {
       observations = [first.record, second.record, third.record, fourth.record, fifth.record]
-      for (const record of observations) {
-        const source = inlineObservationImage(clickRequest.messages, record.callId)
+      for (const [index, record] of observations.entries()) {
         const result = clickRequest.messages.flatMap(message => message.content ?? [])
           .find(block => block.type === 'tool_result' && block.tool_use_id === record.callId)
+        assert.ok(result, `missing native tool_result for ${record.callId}`)
         const identity = JSON.parse(result.content.find(block => block.type === 'text' && block.text.startsWith('{')).text)
         assert.equal(identity.observation_id, record.observationId)
         assert.equal(identity.revision, record.mapRevision)
@@ -6265,7 +6444,13 @@ async function runMapUseComposition(evidenceDir, takeover = 'wheel', replayOptio
         assert.equal(attachmentId, record.attachment.sha256)
         const attachment = readFileSync(join(mapHome, 'attachments', 'v1', 'objects', attachmentId.slice(0, 2), attachmentId))
         assert.equal(createHash('sha256').update(attachment).digest('hex'), record.attachment.sha256)
-        assert.equal(createHash('sha256').update(Buffer.from(source.data, 'base64')).digest('hex'), record.attachment.sha256)
+        if (index === observations.length - 1) {
+          const source = inlineObservationImage(clickRequest.messages, record.callId)
+          assert.equal(createHash('sha256').update(Buffer.from(source.data, 'base64')).digest('hex'), record.attachment.sha256)
+        } else {
+          assert.equal(result.content?.some(block => block.type === 'image'), false,
+            `superseded observation ${record.callId} image must be offloaded`)
+        }
       }
       assert.equal(new Set(observations.map(record => record.observationId)).size, 5)
       assert.deepEqual(observations.map(record => record.mapRevision), [2, 3, 4, 5, 6])
@@ -6534,7 +6719,7 @@ subjectAltName=DNS:www.arcgis.com,DNS:s3-us-west-2.amazonaws.com,DNS:wayback.map
       } else if (lastToolResult?.tool_use_id === 'wayback-browser-view') {
         response.end(textResponse('北京已定位。'))
       } else if (transcript.includes('撤销早期影像')) {
-        response.end(toolResponse([{ id: 'wayback-browser-undo', name: 'map_undo', input: {} }]))
+        response.end(toolResponse([{ id: 'wayback-browser-undo', name: 'spatial_tool_call', input: { name: 'map_undo', arguments: {} } }]))
       } else if (transcript.includes('移动到北京')) {
         response.end(toolResponse([{ id: 'wayback-browser-view', name: 'map_set_view', input: { center: [116.4, 39.9], zoom: 15, wkid: 4326 } }]))
       } else {
@@ -7423,6 +7608,364 @@ test('final map state: the settled camera and hidden layer survive a page reload
     if (page !== undefined) await page.close().catch(() => {})
     if (browser !== undefined) await browser.close().catch(() => {})
     if (app !== undefined) await stopProcessTree(app)
+    provider.closeAllConnections()
+    await new Promise(resolveClose => provider.close(resolveClose))
+    rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+test('wave2: health endpoint reports six sanitized planes and >16 KiB catalog GeoJSON externalizes dataRef and hydrates via /api/map/artifact', { timeout: 240_000 }, async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'map-wave2-composition-'))
+  const home = join(temp, 'home')
+  const mapHome = join(temp, 'map-home')
+  const workspace = join(temp, 'workspace')
+  mkdirSync(workspace, { recursive: true })
+  writeFileSync(join(workspace, 'README.md'), '# wave2 composition\n')
+
+  const largeFeatures = Array.from({ length: 240 }, (_, index) => ({
+    type: 'Feature',
+    id: `pt-${String(index)}`,
+    geometry: {
+      type: 'Point',
+      coordinates: [116.35 + (index % 20) * 0.005, 39.85 + Math.floor(index / 20) * 0.005],
+    },
+    properties: {
+      name: `Station ${String(index)}`,
+      note: 'Catalog-backed WGS84 point payload for wave2 externalized dataRef verification across SSE and artifact hydration.',
+    },
+  }))
+  const largeGeoJson = JSON.stringify({ type: 'FeatureCollection', features: largeFeatures })
+  assert.ok(Buffer.byteLength(largeGeoJson, 'utf8') > 20 * 1024, 'fixture GeoJSON exceeds 20 KiB externalization threshold')
+  writeFileSync(join(workspace, 'large-points.geojson'), largeGeoJson)
+
+  let mainRequests = 0
+  let resolvedRef
+  let sawExternalizedSummary = false
+  const secretSentinel = 'wave2-secret-sentinel-key'
+  const provider = createServer((request, response) => {
+    let body = ''
+    request.setEncoding('utf8')
+    request.on('data', chunk => { body += chunk })
+    request.on('end', () => {
+      const parsed = JSON.parse(body)
+      if (isTitleRequest(parsed)) {
+        response.writeHead(200, { 'content-type': 'text/event-stream' })
+        response.end(textResponse('wave2 lane'))
+        return
+      }
+      mainRequests += 1
+      const transcript = JSON.stringify(parsed.messages)
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      if (mainRequests === 1) {
+        response.end(toolResponse([
+          { id: 'wave2-register', name: 'catalog_register', input: { path: 'large-points.geojson', name: 'large-points' } },
+        ]))
+      } else if (mainRequests === 2) {
+        resolvedRef = [...transcript.matchAll(/res-[a-f0-9]{24}@v1/g)].at(-1)?.[0]
+        assert.ok(typeof resolvedRef === 'string', `catalog_register ref must appear in transcript: ${transcript.slice(-2000)}`)
+        response.end(toolResponse([
+          { id: 'wave2-add', name: 'map_add_layer', input: { ref: resolvedRef, layer_id: 'large-ext-layer', name: 'Large externalized points' } },
+          { id: 'wave2-view', name: 'map_set_view', input: { center: [116.4, 39.9], zoom: 9, wkid: 4326 } },
+        ]))
+      } else {
+        sawExternalizedSummary = /\\?"externalized\\?"\s*:\s*true/.test(transcript)
+        response.end(textResponse('wave2 externalized done'))
+      }
+    })
+  })
+
+  let app
+  let browser
+  let page
+  try {
+    const providerPort = await listen(provider)
+    const appPort = await freePort()
+    const stdout = { value: '' }
+    const stderr = { value: '' }
+    app = spawn(process.execPath, [
+      mapBin, '--patch', pickerPatch, '--host', '127.0.0.1', '--port', String(appPort), '--no-open',
+    ], {
+      cwd: workspace,
+      env: {
+        ...process.env,
+        MAPHARNESS_HOME: mapHome,
+        DSH_HOME: home,
+        DEEPSEEK_API_KEY: secretSentinel,
+        DEEPSEEK_BASE_URL: `http://127.0.0.1:${String(providerPort)}`,
+        DSH_TELEMETRY_MODE: 'DISABLED',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+    })
+    app.stdout.setEncoding('utf8')
+    app.stderr.setEncoding('utf8')
+    app.stdout.on('data', chunk => { stdout.value += chunk })
+    app.stderr.on('data', chunk => { stderr.value += chunk })
+    const url = await waitForAppUrl(app, stdout, stderr)
+    browser = await chromium.launch({
+      headless: true,
+      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    })
+    const context = await browser.newContext({ locale: 'zh-CN' })
+    await installScopedStorageKey(context)
+    page = await context.newPage()
+
+    const pageErrors = []
+    const artifactRequests = []
+    const artifactFailures = []
+    page.on('pageerror', error => { pageErrors.push(String(error)) })
+    page.on('request', request => {
+      const parsedUrl = new URL(request.url())
+      if (parsedUrl.pathname === '/api/map/artifact') artifactRequests.push(request.url())
+    })
+    page.on('requestfailed', request => {
+      const parsedUrl = new URL(request.url())
+      if (parsedUrl.pathname === '/api/map/artifact') artifactFailures.push({ url: request.url(), reason: request.failure()?.errorText ?? 'unknown' })
+    })
+
+    await page.goto(url)
+    await maybeContinueNotice(page)
+    await connectWorkspace(page, workspace)
+    await chooseMapPreset(page)
+    await useFixtureBasemap(page)
+
+    const health = await page.evaluate(async () => {
+      const response = await fetch('/api/map/health')
+      return {
+        status: response.status,
+        cacheControl: response.headers.get('cache-control') ?? '',
+        body: await response.json(),
+      }
+    })
+    assert.equal(health.status, 200, 'health endpoint must return HTTP 200')
+    assert.match(health.cacheControl, /no-store/)
+    assert.equal(health.body?.ok, true)
+    assert.ok(health.body?.status === 'ok' || health.body?.status === 'degraded')
+    assert.equal(health.body?.ready, true)
+    assert.equal(health.body?.methodVersion, 'spatial-observability@1')
+    assert.deepEqual(
+      Object.keys(health.body?.planes ?? {}).sort(),
+      ['catalog', 'data', 'process', 'provider', 'render', 'run'],
+      'health payload must expose all six closed planes',
+    )
+    const serializedHealth = JSON.stringify(health.body)
+    for (const sensitive of [temp, home, mapHome, workspace, secretSentinel, '/Users/']) {
+      assert.equal(serializedHealth.includes(sensitive), false, `health payload must not leak ${sensitive}`)
+    }
+
+    const artifactHydrationPromise = page.waitForResponse(response => {
+      const parsedUrl = new URL(response.url())
+      return parsedUrl.pathname === '/api/map/artifact' && response.status() === 200
+    }, { timeout: 30_000 })
+    await sendMessage(page, '加载大型目录点图层。')
+    await waitForCounter(() => mainRequests, 3)
+    assert.equal(sawExternalizedSummary, true, 'catalog-backed >16 KiB layer must externalize on wire as dataRef')
+
+    const mapBand = page.locator('[data-map-container]:not([data-map-view])')
+    await mapBand.waitFor({ state: 'visible', timeout: 30_000 })
+    await page.waitForFunction(() => {
+      const harness = window.__mapHarness
+      return harness instanceof Map && [...harness.values()].some(value => value.layerCount === 1)
+    }, undefined, { timeout: 30_000 })
+    await waitForRenderedReceipt(page)
+
+    const sessionId = await mapBand.getAttribute('data-map-session')
+    assert.ok(typeof sessionId === 'string' && sessionId.length > 0)
+    const artifactResponse = await artifactHydrationPromise
+    const artifactUrl = new URL(artifactResponse.url())
+    const artifactBytes = await artifactResponse.body()
+    assert.equal(artifactUrl.searchParams.get('session'), sessionId)
+    assert.equal(artifactUrl.searchParams.get('ref'), resolvedRef)
+    assert.match(artifactResponse.headers()['content-type'] ?? '', /application\/geo\+json/i)
+    assert.ok(artifactBytes.byteLength >= 16 * 1024, `expected >= 16 KiB hydrated payload, got ${artifactBytes.byteLength}`)
+    assert.deepEqual(artifactFailures, [], `unexpected /api/map/artifact failures: ${JSON.stringify(artifactFailures)}`)
+    assert.ok(artifactRequests.length >= 1)
+
+    await openUnifiedMapPanel(page, 'ai')
+    await page.locator('[data-map-panel-layer]', { hasText: 'Large externalized points' }).waitFor({ timeout: 10_000 })
+    assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join('\n')}`)
+  } finally {
+    if (app !== undefined) await stopProcessTree(app).catch(() => {})
+    if (page !== undefined) await page.close().catch(() => {})
+    if (browser !== undefined) await browser.close().catch(() => {})
+    provider.closeAllConnections()
+    await new Promise(resolveClose => provider.close(resolveClose))
+    rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+test('wave3: vector tile endpoint /api/map/tiles (200/304/204/404) and read-only /api/map/mcp-apps enforce strict CSP and session isolation', { timeout: 240_000 }, async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'map-wave3-composition-'))
+  const home = join(temp, 'home')
+  const mapHome = join(temp, 'map-home')
+  const workspace = join(temp, 'workspace')
+  mkdirSync(workspace, { recursive: true })
+  writeFileSync(join(workspace, 'README.md'), '# wave3 composition\n')
+
+  const wave3Points = {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        id: 'w3-1',
+        geometry: { type: 'Point', coordinates: [116.40, 39.90] },
+        properties: { name: 'Wave3 Point A' },
+      },
+      {
+        type: 'Feature',
+        id: 'w3-2',
+        geometry: { type: 'Point', coordinates: [116.41, 39.91] },
+        properties: { name: 'Wave3 Point B' },
+      },
+    ],
+  }
+  writeFileSync(join(workspace, 'wave3-points.geojson'), JSON.stringify(wave3Points))
+
+  let mainRequests = 0
+  const provider = createServer((request, response) => {
+    let body = ''
+    request.setEncoding('utf8')
+    request.on('data', chunk => { body += chunk })
+    request.on('end', () => {
+      const parsed = JSON.parse(body)
+      if (isTitleRequest(parsed)) {
+        response.writeHead(200, { 'content-type': 'text/event-stream' })
+        response.end(textResponse('wave3 lane'))
+        return
+      }
+      mainRequests += 1
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      if (mainRequests === 1) {
+        response.end(toolResponse([
+          { id: 'wave3-add', name: 'map_add_layer', input: { path: 'wave3-points.geojson', layer_id: 'wave3-layer', name: 'Wave3 points' } },
+          { id: 'wave3-view', name: 'map_set_view', input: { center: [116.405, 39.905], zoom: 9, wkid: 4326 } },
+        ]))
+      } else {
+        response.end(textResponse('wave3 layer added'))
+      }
+    })
+  })
+
+  let app
+  let browser
+  let page
+  try {
+    const providerPort = await listen(provider)
+    const appPort = await freePort()
+    const stdout = { value: '' }
+    const stderr = { value: '' }
+    app = spawn(process.execPath, [
+      mapBin, '--patch', pickerPatch, '--host', '127.0.0.1', '--port', String(appPort), '--no-open',
+    ], {
+      cwd: workspace,
+      env: {
+        ...process.env,
+        MAPHARNESS_HOME: mapHome,
+        DSH_HOME: home,
+        DEEPSEEK_API_KEY: 'wave3-fixture-key',
+        DEEPSEEK_BASE_URL: `http://127.0.0.1:${String(providerPort)}`,
+        DSH_TELEMETRY_MODE: 'DISABLED',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+    })
+    app.stdout.setEncoding('utf8')
+    app.stderr.setEncoding('utf8')
+    app.stdout.on('data', chunk => { stdout.value += chunk })
+    app.stderr.on('data', chunk => { stderr.value += chunk })
+    const url = await waitForAppUrl(app, stdout, stderr)
+    browser = await chromium.launch({
+      headless: true,
+      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    })
+    const context = await browser.newContext({ locale: 'zh-CN' })
+    await installScopedStorageKey(context)
+    page = await context.newPage()
+
+    const pageErrors = []
+    page.on('pageerror', error => { pageErrors.push(String(error)) })
+
+    await page.goto(url)
+    await maybeContinueNotice(page)
+    await connectWorkspace(page, workspace)
+    await chooseMapPreset(page)
+    await useFixtureBasemap(page)
+
+    const mcpApps = await page.evaluate(async () => {
+      const manifestRes = await fetch('/api/map/mcp-apps')
+      const manifest = await manifestRes.json()
+      const viewerRes = await fetch('/api/map/mcp-apps?uri=' + encodeURIComponent('ui://map-harness/map-state-viewer'))
+      const viewerHtml = await viewerRes.text()
+      const missingRes = await fetch('/api/map/mcp-apps?uri=' + encodeURIComponent('ui://map-harness/does-not-exist'))
+      return {
+        manifestStatus: manifestRes.status,
+        manifest,
+        viewerStatus: viewerRes.status,
+        viewerContentType: viewerRes.headers.get('content-type') ?? '',
+        viewerCsp: viewerRes.headers.get('content-security-policy') ?? '',
+        viewerHtml,
+        missingStatus: missingRes.status,
+      }
+    })
+    assert.equal(mcpApps.manifestStatus, 200)
+    assert.equal(mcpApps.manifest?.apps?.[0]?.uri, 'ui://map-harness/map-state-viewer')
+    assert.equal(mcpApps.viewerStatus, 200)
+    assert.match(mcpApps.viewerContentType, /text\/html;\s*profile=mcp-app/i)
+    assert.match(mcpApps.viewerCsp, /^default-src 'none'/)
+    assert.match(mcpApps.viewerHtml, /data-read-only="true"/)
+    assert.equal(mcpApps.missingStatus, 404)
+
+    await sendMessage(page, '加载 wave3 测试点图层。')
+    await waitForCounter(() => mainRequests, 2)
+
+    const mapBand = page.locator('[data-map-container]:not([data-map-view])')
+    await mapBand.waitFor({ state: 'visible', timeout: 30_000 })
+    await page.waitForFunction(() => {
+      const harness = window.__mapHarness
+      return harness instanceof Map && [...harness.values()].some(value => value.layerCount === 1)
+    }, undefined, { timeout: 30_000 })
+    await waitForRenderedReceipt(page)
+
+    const sessionId = await mapBand.getAttribute('data-map-session')
+    assert.ok(typeof sessionId === 'string' && sessionId.length > 0)
+
+    const z = 9
+    const scale = 2 ** z
+    const tx = Math.floor(((116.40 + 180) / 360) * scale)
+    const sinLat = Math.sin((39.90 * Math.PI) / 180)
+    const ty = Math.floor((0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale)
+
+    const tileChecks = await page.evaluate(async ({ sid, tileZ, tileX, tileY }) => {
+      const hitUrl = `/api/map/tiles?session=${encodeURIComponent(sid)}&layer=wave3-layer&z=${tileZ}&x=${tileX}&y=${tileY}`
+      const hitRes = await fetch(hitUrl)
+      const hitBytes = await hitRes.arrayBuffer()
+      const etag = hitRes.headers.get('etag') ?? ''
+      const notModRes = await fetch(hitUrl, { headers: { 'If-None-Match': etag } })
+      const emptyRes = await fetch(`/api/map/tiles?session=${encodeURIComponent(sid)}&layer=wave3-layer&z=${tileZ}&x=0&y=0`)
+      const badSessRes = await fetch(`/api/map/tiles?session=missing-session&layer=wave3-layer&z=${tileZ}&x=${tileX}&y=${tileY}`)
+      return {
+        hitStatus: hitRes.status,
+        hitContentType: hitRes.headers.get('content-type') ?? '',
+        hitByteLength: hitBytes.byteLength,
+        etag,
+        notModStatus: notModRes.status,
+        emptyStatus: emptyRes.status,
+        badSessStatus: badSessRes.status,
+      }
+    }, { sid: sessionId, tileZ: z, tileX: tx, tileY: ty })
+
+    assert.equal(tileChecks.hitStatus, 200)
+    assert.match(tileChecks.hitContentType, /application\/vnd\.mapbox-vector-tile/)
+    assert.ok(tileChecks.hitByteLength > 10, `expected non-empty MVT payload, got ${tileChecks.hitByteLength} bytes`)
+    assert.ok(tileChecks.etag.length > 0, 'tile 200 response must emit ETag header')
+    assert.equal(tileChecks.notModStatus, 304)
+    assert.equal(tileChecks.emptyStatus, 204)
+    assert.equal(tileChecks.badSessStatus, 404)
+    assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join('\n')}`)
+  } finally {
+    if (app !== undefined) await stopProcessTree(app).catch(() => {})
+    if (page !== undefined) await page.close().catch(() => {})
+    if (browser !== undefined) await browser.close().catch(() => {})
     provider.closeAllConnections()
     await new Promise(resolveClose => provider.close(resolveClose))
     rmSync(temp, { recursive: true, force: true })

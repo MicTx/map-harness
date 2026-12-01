@@ -15,6 +15,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
   type GeoJsonFeatureCollection,
   type MapContainerService,
+  type MapLayerDataRef,
   type MapPendingCall,
   type MapProjectedLayer,
   buildMapChangeMeta,
@@ -39,6 +40,7 @@ import {
 } from '@map-harness/spatial-viz'
 import { MAX_REGISTER_BYTES, admitCollection, parseCatalogRef } from '@map-harness/spatial-catalog'
 import { catalogServiceOf, requirePendingPublish, sessionOf } from './catalog-tools.ts'
+import { resolveLayerFeatureCollection } from './layer-data.ts'
 import { kmlDocumentOf } from './export-format/kml.ts'
 import { buildVizStyleMeta } from './viz-meta.ts'
 import { SpatialError } from './spatial-errors.ts'
@@ -292,17 +294,23 @@ function styleSummary(style: BuiltStyle, counts: ReturnType<typeof countClasses>
   }
 }
 
-/** Read the accepted projection's layer, refusing unknown ids by name (and imagery layers, which carry no data). */
-function requireLayer(service: MapContainerService, session: NonNullable<ToolRunContext['agent']>['session'], layerId: string): MapProjectedLayer & { data: GeoJsonFeatureCollection } {
+/** Read the accepted projection's layer, resolving externalized `dataRef` payloads and refusing imagery layers. */
+async function requireLayer(
+  service: MapContainerService,
+  exec: ToolRunContext,
+  session: NonNullable<ToolRunContext['agent']>['session'],
+  layerId: string,
+): Promise<MapProjectedLayer & { data: GeoJsonFeatureCollection }> {
   const layer = service.stateOf(session).layers.find(candidate => candidate.id === layerId)
   if (layer === undefined) {
     throw new SpatialError('INVALID_ARGUMENT', `unknown layer ${layerId}; map_get_state lists the loaded layers`)
   }
+  const data = layer.data ?? (layer.dataRef === undefined ? undefined : await resolveLayerFeatureCollection(layer, catalogServiceOf(exec)))
   // Imagery layers have no features to classify, aggregate, or measure.
-  if (layer.data === undefined) {
+  if (data === undefined) {
     throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} is an imagery layer with no feature data; classify a data layer`)
   }
-  return layer as MapProjectedLayer & { data: GeoJsonFeatureCollection }
+  return { ...layer, data }
 }
 
 /**
@@ -509,7 +517,7 @@ export const vizClassify = defineTool({
     if (session === undefined || typeof session.id !== 'string') {
       throw new SpatialError('INVALID_ARGUMENT', 'viz_classify requires an agent session caller')
     }
-    const layer = requireLayer(mapServiceOf(exec), session, layerId)
+    const layer = await requireLayer(mapServiceOf(exec), exec, session, layerId)
     if (inputs.timeBinding !== undefined) requireSomeTime(layer.data, inputs.timeBinding)
     const values = measuredValuesOf(layer.data, inputs)
     const style = styleFromValues(inputs, values)
@@ -569,8 +577,8 @@ export const vizCompare = defineTool({
       throw new SpatialError('INVALID_ARGUMENT', 'viz_compare requires an agent session caller')
     }
     const service = mapServiceOf(exec)
-    const layerLeft = requireLayer(service, session, layerA)
-    const layerRight = requireLayer(service, session, layerB)
+    const layerLeft = await requireLayer(service, exec, session, layerA)
+    const layerRight = await requireLayer(service, exec, session, layerB)
     if (inputs.timeBinding !== undefined) {
       requireSomeTime(layerLeft.data, inputs.timeBinding)
       requireSomeTime(layerRight.data, inputs.timeBinding)
@@ -803,14 +811,19 @@ export const vizDensity = defineTool({
     if (!Number.isFinite(radiusKm) || radiusKm < 0.01 || radiusKm > 500) {
       throw new SpatialError('INVALID_ARGUMENT', 'radius_km must be a number in [0.01, 500]')
     }
-    const map = serviceOf<{ stateOf(session: unknown): { layers: readonly { id: string; data: GeoJsonFeatureCollection; resourceRef?: string }[] } }>(exec, 'map')
+    const map = serviceOf<{ stateOf(session: unknown): { layers: readonly { id: string; sourceCrs?: string; data?: GeoJsonFeatureCollection; dataRef?: MapLayerDataRef; resourceRef?: string }[] } }>(exec, 'map')
     if (map === undefined) throw new Error('map container service unavailable in this process')
     const session = sessionOf(exec)
     const layer = map.stateOf(session).layers.find(candidate => candidate.id === layerId)
     if (layer === undefined) {
       throw new SpatialError('INVALID_ARGUMENT', `unknown layer ${layerId}; map_get_state lists the loaded layers`)
     }
-    const points = (layer.data as { features: Array<{ geometry: { type: string; coordinates: [number, number] } | null; properties?: Record<string, unknown> }> }).features
+    const catalog = catalogServiceOf(exec)
+    const resolvedData = await resolveLayerFeatureCollection(layer, catalog)
+    if (resolvedData === undefined) {
+      throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} carries no feature data to densify`)
+    }
+    const points = (resolvedData as { features: Array<{ geometry: { type: string; coordinates: [number, number] } | null; properties?: Record<string, unknown> }> }).features
       .filter(feature => feature.geometry?.type === 'Point')
     if (points.length === 0) {
       throw new SpatialError('GEOMETRY_UNSUPPORTED', `layer ${layerId} carries no Point features to densify`)
@@ -835,7 +848,6 @@ export const vizDensity = defineTool({
       throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} was loaded from a workspace path; density artifacts derive only from version-ref-loaded layers (re-add via map_add_layer ref)`)
     }
     const session2 = session as Parameters<typeof requirePendingPublish>[2]
-    const catalog = catalogServiceOf(exec)
     const pending = requirePendingPublish(exec, catalog, session2, 'viz_density')
     const source = await catalog.resolve({ ref: layer.resourceRef, authorization: catalog.deploymentDomain() })
     const published = await catalog.publishArtifact({
@@ -907,7 +919,7 @@ export const vizExportKml = defineTool({
   async execute(args, exec) {
     exec.signal.throwIfAborted()
     const { layer_id: layerId, name } = args as { layer_id: string; name?: string }
-    const map = serviceOf<{ stateOf(session: unknown): { revision: number; layers: readonly { id: string; name: string; data: GeoJsonFeatureCollection; resourceRef?: string }[] } }>(exec, 'map')
+    const map = serviceOf<{ stateOf(session: unknown): { revision: number; layers: readonly { id: string; name: string; sourceCrs?: string; data?: GeoJsonFeatureCollection; dataRef?: MapLayerDataRef; resourceRef?: string }[] } }>(exec, 'map')
     if (map === undefined) throw new Error('map container service unavailable in this process')
     const session = sessionOf(exec)
     const state = map.stateOf(session)
@@ -915,10 +927,15 @@ export const vizExportKml = defineTool({
     if (layer === undefined) {
       throw new SpatialError('INVALID_ARGUMENT', `unknown layer ${layerId}; map_get_state lists the loaded layers`)
     }
+    const catalog = catalogServiceOf(exec)
+    const resolvedData = await resolveLayerFeatureCollection(layer, catalog)
+    if (resolvedData === undefined) {
+      throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} carries no feature data to export`)
+    }
     // Legacy contract preserved through the shared serializer's
     // first-geometry mode: Point/LineString/Polygon single geometries travel,
     // Multi* features contribute nothing.
-    const { document, placemarks } = kmlDocumentOf(layer.data, {
+    const { document, placemarks } = kmlDocumentOf(resolvedData, {
       name: name ?? `${layerId}.kml`,
       mode: 'first-geometry',
       fallbackName: layer.name,
@@ -929,7 +946,6 @@ export const vizExportKml = defineTool({
     if (layer.resourceRef === undefined) {
       throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} was loaded from a workspace path; KML artifacts derive only from version-ref-loaded layers (re-add via map_add_layer ref)`)
     }
-    const catalog = catalogServiceOf(exec)
     const pending2 = requirePendingPublish(exec, catalog, session as Parameters<typeof requirePendingPublish>[2], 'viz_export_kml')
     const source = await catalog.resolve({ ref: layer.resourceRef, authorization: catalog.deploymentDomain() })
     const published = await catalog.publishArtifact({

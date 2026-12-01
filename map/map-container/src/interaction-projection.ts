@@ -16,6 +16,38 @@ function serializeArguments(raw: unknown): string {
 }
 
 /**
+ * Unwrap a proxied `spatial_tool_call` invocation into the target spatial tool
+ * name and arguments so all projections fold proxied calls identically to
+ * direct calls.
+ * @param name - dispatched tool name.
+ * @param rawArguments - serialized JSON string or parsed arguments object.
+ * @returns resolved tool name and inner arguments (or the original pair outside the proxy).
+ */
+export function unwrapSpatialToolCall(
+  name: string,
+  rawArguments: unknown,
+): { readonly name: string; readonly arguments: unknown } {
+  if (name !== 'spatial_tool_call') return { name, arguments: rawArguments }
+  let parsed: unknown = rawArguments
+  if (typeof rawArguments === 'string') {
+    try {
+      parsed = JSON.parse(rawArguments)
+    } catch (malformedProxyArguments) {
+      void malformedProxyArguments
+      return { name, arguments: rawArguments }
+    }
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return { name, arguments: rawArguments }
+  }
+  const record = parsed as { readonly name?: unknown; readonly arguments?: unknown }
+  if (typeof record.name !== 'string' || record.name.length === 0) {
+    return { name, arguments: rawArguments }
+  }
+  return { name: record.name, arguments: record.arguments ?? {} }
+}
+
+/**
  * Account attempts only within an explicitly opened trusted turn.
  * @param state - current turn accounting.
  * @param event - committed Session event.
@@ -37,11 +69,12 @@ export function applyMapInteractionEvent(state: MapInteractionState, event: Sess
   if (!state.open || state.turnStartSeq === null || event.seq <= state.lastCallSeq) return state
   if (event.type === 'tool/call' && event.data.turn !== state.turn) return state
   const callId = event.type === 'tool/call' ? event.data.callId : event.data.subCallId
-  const name = event.data.name
+  const unwrapped = unwrapSpatialToolCall(event.data.name, event.data.arguments)
+  const name = unwrapped.name
   if (name !== 'map_use' && name !== 'map_observe') return state
   const current = { ...state, lastCallSeq: event.seq, observedAt: Math.max(state.observedAt, event.time) }
   if (name === 'map_observe') return { ...current, observations: state.observations + 1 }
-  const rawArguments = serializeArguments(event.data.arguments)
+  const rawArguments = serializeArguments(unwrapped.arguments)
   const action = rawArguments.length > 4096 ? null : parseMapUseArguments(rawArguments)
   const charged = { ...current, actions: state.actions + (action?.action === 'finish' ? 0 : 1) }
   if (action === null) return charged

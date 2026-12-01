@@ -63,8 +63,8 @@ const display = overrides => ({
 
 test('fresh map state defaults to labels and recent imagery with early imagery hidden', () => {
   const state = initialMapProjectionState()
-  assert.equal(MAP_PROJECTION_STATE_VERSION, 21)
-  assert.equal(MAP_META_SCHEMA_VERSION, 8)
+  assert.equal(MAP_PROJECTION_STATE_VERSION, 22)
+  assert.equal(MAP_META_SCHEMA_VERSION, 9)
   assert.deepEqual(state.imageryDisplay, display())
   assert.equal(mapProjectionStateSchema.safeParse(state).success, true)
 })
@@ -106,12 +106,13 @@ test('imagery display rejects invalid opacity and visible early imagery without 
 
 test('meta v8 owns set-imagery-display while v7 and older records remain decodable', () => {
   const current = buildMapChangeMeta(0, 0, { op: 'set-imagery-display', display: display() })
-  assert.equal(current.schemaVersion, 8)
+  assert.equal(current.schemaVersion, MAP_META_SCHEMA_VERSION)
   assert.equal(decodeMapChangeMeta(current).status, 'ok')
+  assert.equal(decodeMapChangeMeta({ ...current, schemaVersion: 8 }).status, 'ok')
   assert.equal(decodeMapChangeMeta({ ...current, schemaVersion: 7 }).status, 'refused')
 
   const old = buildMapChangeMeta(0, 0, { op: 'set-mode', mode: 'scene' })
-  for (const schemaVersion of [1, 2, 3, 4, 5, 6, 7]) {
+  for (const schemaVersion of [1, 2, 3, 4, 5, 6, 7, 8]) {
     assert.equal(decodeMapChangeMeta({ ...old, schemaVersion }).status, 'ok')
   }
 })

@@ -6,7 +6,7 @@
 
 | 面 | 入口 | 挂载方 | 注册 |
 |---|---|---|---|
-| Host | `@map-harness/spatial-context` | map-web patch insert 行 `spatial-context` | `decisionFrame` 投影与 `spatialContext` 服务（解析后的任务预算 + 帧读取） |
+| Host | `@map-harness/spatial-context` | map-web patch insert 行 `spatial-context` | `decisionFrame` 投影与 `spatialContext` 服务（任务预算、帧读取、快照准入与可见快照索引） |
 | Agent 监听器 | `@map-harness/spatial-context/agent` | map-web host fallback `spatial-context-agent-fallback`；可选 preset 行 `spatial-context-agent` | `agent/pre-step` 监听器 |
 
 host 投影是帧折叠的前提。map-web fallback 为未挂载监听器的 preset（含已安装的用户 preset）提供上下文，从不改写它们的文件。preset 同时挂载监听器时，其内层 waterfall 决定负责准入与自己的预算：外层监听器既不重复快照，也不绕过上下文字节拒绝。请求内的准入标记经 decision spread 保留，但不写入 Session 事件。
@@ -27,16 +27,15 @@ host 投影是帧折叠的前提。map-web fallback 为未挂载监听器的 pre
 
 ## 注入算法
 
-pre-step 监听器按序执行：
+Agent 监听器先调用 `next()`。拒绝或空的首步不发起模型请求。继续时将认领消息和当前作用域的预算交给 Host。Host 按以下规则决定准入，Agent 检查取消并将获准的快照或通知插在认领批次之后。
 
-1. 先调用 `next()`。`reject` 决定或空的首步原样返回——空间快照从不自行发起请求。
-2. 读取被接受的帧状态（host 投影），并把被认领 batch 的 real user messages 折叠为**暂定目标候选**——被认领消息尚未进入日志，因此持久契约不被触碰；`provisionalFrameOf` 只用于组合。
-3. 当模型表面上看不到当前目标的基线时，组合一份**基线**（完整有界帧：goal、plan、地图快照、资源候选、证据、选中的方法卡、工具可用性指导、停止建议、预算）——首次进入、恢复、fork，或压缩/表面替换隐藏了基线之后。否则组合**增量**，列出最新可见快照之后结算的事实，以及每条当前文本与最新可见副本不同的被跟踪行：图层列表、视觉与视觉变化候选、AOI、用户视窗与停止建议。没有变化时什么都不组合。预算行中的耗时计数从不触发增量，预算建议只点名耗尽的计数器而不带实时数值，因此耗尽的预算只投递一次。
-4. 按内容 digest 去重：相同的可见快照抑制重复注入。digest 从表面计数，进程缓存与压缩摘要永远不能代替可见性。
-5. 仅当上下文字节预算仍能容纳快照与固定形式的预算通知（`composeBudgetNotice`，至多 `STOP_NOTICE_RESERVE_BYTES`）时才准入快照。放不下时改为注入一次通知：它说明后续事实不再到达且投递为 `partial`。截断会切掉权威、单位或限制，所以快照永不缩短。通知正文不依赖目标，因此一份可见通知覆盖后续目标；通知已可见或同样放不下时什么都不注入。
-6. 在每个 await 前后重新检查取消信号，并把消息接在被认领 batch 之后。
+1. 读取权威帧和地图事实，将认领批次中的真实用户消息用作暂定目标。每步按 Session 复查不同目录引用的可用性，并保留[治理审计](spatial-governance.md)。
+2. 当前目标没有可见基线时，组合包含目标、计划、地图、资源、证据、方法卡、停止建议和预算的有界基线。否则组合增量，列出该目标最新可见快照之后结算的事实，以及相对最新可见文本发生变化的图层、视觉候选、视觉变化候选、AOI、用户视窗与停止建议。耗时计数本身不触发增量。
+3. 按可见正文 digest 去重。字节预算必须同时容纳快照和固定形式的预算通知。快照放不下时注入仍装得下且尚不可见的通知，提示后续事实不再到达并按 `partial` 交付。通知正文跨目标去重，快照不截断。
 
 注入状态只在投影从已接受日志折叠快照 `user/message` 时更新——仅组合永远不确认注入，准入前取消使 goal、plan 与注入状态保持不变。
+
+Host 按 Session 实例维护可丢弃的内存索引，保存各目标的基线存在性和最新快照 seq、可见 digest、每种跟踪行的最新文本。尾部追加只扫描新增节点。首次读取或 `surface.contentGeneration` 变化时重建，替换节点和历史快照以事件 seq 判定新旧。索引不保留普通消息，也不写入日志或检查点。
 
 工具可用性来自当前请求的工具 schema，而不是快照中的第二份名单。方法指导不声称工具已挂载；缺失工具保持显式缺口。owner-local `tests/expected/context-entry.json` 快照对照被准入的 Session 消息与作用域预算检查模型请求指导。
 
@@ -60,4 +59,4 @@ pre-step 监听器按序执行：
 
 ## 测试
 
-`pnpm --filter @map-harness/spatial-context run test` 运行七个 spec 文件：领域单元（`frame.spec.mjs`）、预算单元（`budget.spec.mjs`）、底图上下文身份（`basemap-context.spec.mjs`）、真实 Session 投影折叠（`projection.spec.mjs`，含消费者侧记录 reader 与 map-tools 生产者 codec 的 parity）、快照组合单元（`snapshot.spec.mjs`）、方法卡发现与选择（`method-discovery.spec.mjs`），以及断言真实模型请求的 keyless 循环 fixture（`loop.spec.mjs`）——基线准入、去重、轮内增量、压缩重建、reject/empty/cancel 遏制、fork 重放与工具拒绝矩阵。
+`pnpm --filter @map-harness/spatial-context run test` 验证真实 Session 的模型请求与提交记录、目录撤权审计、重载与恢复，以及已构建入口的增量扫描量。`node map/spatial-context/tests/admission.perf.mjs [built-directory]` 在子进程中运行合成场景，输出毫秒样本、p50/p95、扫描与解析次数、GC 后堆内存、RSS 和进程峰值 RSS。计时从调用准入监听器到决定返回，涵盖旧版与当前版的同一生产入口。

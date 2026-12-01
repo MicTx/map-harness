@@ -17,7 +17,7 @@
 - **布局提交时序**：首次打开和重复收敛在微任务中执行，等待 Sidebar inventory 通知后的 TabDomain 提交结束，不在通知回调内重入布局写入，也不使用固定延迟或限次重试。卸载后的 SDK import 完成不会创建实例；部分挂载失败会释放已创建的实例。
 - **map-web 保留文件预览**：profile 禁用上游 terminal/browser 右栏类型，保留 workspace 文件树、文档预览和可见 tab strip；用户手动收起或关闭地图后不自动强开。
 - **工具读 host 服务走 `ctx.get('map')`**。`map` 由 boot 树 provide，agent-plane 未 inject 该服务；直接读 `ctx.map` 会抛 `cannot get property "map" without inject`。地图工具由内部 ArcGIS MCP server 调用既有 ToolDefinition handler；MCP adapter 从 trusted `ToolExecution` 绑定 session，模型参数不接受 `sessionId`。
-- **状态真源是会话日志**：成功 mutation 的 `tool/result.meta` 携带版本化 `map-change` 记录（当前 v8；v1–v7 及专门的 legacy 记录仍可读）。只有配对调用、首次结算、当前 revision 和容量均通过时才折叠；失败或未知记录保持地图不变。`set-basemap` 自 v6 可读，精确相机 scale/rotation 需要 v7。`map_use` 使用独立 `map-use` v1 接受记录，先在同一投影内核对控制权，再应用相机候选或选择。`mapContainer` 持久状态为 v21，旧缓存从原始日志重建；浏览器通过 `useProjection('mapContainer')` 同时读取地图与 interaction 控制状态。
+- **状态真源是会话日志**：成功 mutation 的 `tool/result.meta` 携带版本化 `map-change` 记录（当前 v9；v1–v8 及专门的 legacy 记录仍可读；v9 对来自 `spatialCatalog` 的 `>= 16 KiB` WGS84 GeoJSON 图层外置为 `dataRef` 并附带 `bbox`/`featureCount` 与增量 `STATE_SNAPSHOT`/`STATE_DELTA` 同步）。只有配对调用、首次结算、当前 revision 和容量均通过时才折叠；失败或未知记录保持地图不变。`set-basemap` 自 v6 可读，精确相机 scale/rotation 需要 v7。`map_use` 使用独立 `map-use` v1 接受记录，先在同一投影内核对控制权，再应用相机候选或选择。`mapContainer` 持久状态为 v22（协议实现拆分为 `src/protocol/{constants,types,validation,schemas,reducer}.ts`），旧缓存从原始日志重建；浏览器通过 `useProjection('mapContainer')` 读取状态，并对 `dataRef` 图层按需经 `GET /api/map/artifact` 有界水合到 `occurrence/` 渲染器；同时挂载脱敏运行时健康路由 `GET /api/map/health`。
 - Node 侧 `ctx.map` 服务是投影派生只读面（`stateOf`/`pendingCallOf`，见
   `map/map-container/src/service.ts`）：mutation handler 读取已接受投影、校验候选变更
   （容量/引用/revision，`validateMapChangeCandidate`）后返回候选 meta，不写任何状态；
@@ -66,7 +66,7 @@
 
 ## 面板写入通道（浏览器 → 用户变更路由）
 
-地图标签页内的图层管理面板（`map/map-container/src/client/LayerPanel.tsx`）按 Mapbox 图层列表的习惯直接改图。用户操作即时生效，仍全部落入会话日志，模型下一轮可见：
+地图标签页内的图层管理面板（`map/map-container/src/client/LayerPanel.tsx` 聚合 `src/client/panel/` 分区与几何 hook；渲染侧拆分为 `src/client/occurrence/` 子模块）按 Mapbox 图层列表的习惯直接改图。用户操作即时生效，仍全部落入会话日志，模型下一轮可见：
 
 - **三级操作**：视图本地操作（面板开合、搜索、组开合、`focusLayer`/`focusFeature` 定位、属性表翻页）立即生效且不出浏览器；用户写入（显隐、组显隐、透明度、拖拽排序、上移/下移、归组、预设样式、标记绘制/编辑/删除/撤销、删除）经 `POST /api/map/change` 即时生效；标记导出仍以 `[map-panel v1]` 文本经 `session.prompt`（引用源 `mapPanel`、模式 `queue`）排队，由模型执行 `data_export`，因为它要产生目录制品。
 - **用户变更词汇**（`src/user-change.ts`）：`set-layer-state`（1..32 条，visible/opacity/group）、`reorder-layers`（普通图层按非标记层完整序提交）、`remove-layer`、`set-symbol-preset`（预设 id 经 `map-layers` 预设表展开为 `set-symbol-style`）、`set-imagery-display`（三层显隐、近期透明度与固定早期 release）、`set-view`（静止相机的最终 WGS84 视图记录），以及 `annotation-create`/`annotation-update`/`annotation-delete`/`annotation-undo`。`annotation-update` 携带编辑开始时的 `expectedUpdatedAt`，宿主比对目标 feature 的 `dshUpdatedAt`，后到的旧写者得到 `stale-revision` 而不是覆盖新写者。普通记录为 `{ operationId, targetRevision, change }`；标记记录另由宿主补齐稳定 feature id、时间戳、来源字段与逆快照。全部记录严格 schema、整条 ≤16 KiB。
@@ -77,7 +77,10 @@
 - **模型认知**：`map/presets/map-analyst/agent.cordis.yml` 与 `map/profiles/map-web/presets/map-analyst.patch.yml` 的 persona 说明 `[map-user-change ...]` 通知（不限版本）所述改动已生效，不要用工具重复；`[map-panel v1]` 导出请求逐条执行 `data_export`。
 - **绘制顺序**：occurrence 在每次刷新时按状态图层顺序重排数据载体，只在它们已占的槽位内置换，底图与 AOI 轮廓不动。
 - **反馈循环防线**：写入只源于 DOM 事件；wire 变化只触发重渲染；模型驱动变更不产生任何写入（composition `panel user writes` 用例断言）。
-- **制品下载**：`GET /api/map/artifact?session=<id>&ref=<精确版本>`（`src/artifact-route.ts`，Connection 门控、`spatialCatalog` 服务门控，Connection 或目录服务重挂载时重注册）。参数白名单仅 `session`/`ref`，ref 必须通过 `parseCatalogRef`（`res-…@vN` / `art-…@vN`，拒收松散引用）；读取走 `SpatialCatalogService.forSession(session)` 的 `readResourceBytes`/`readArtifactBytes`（会话隔离、授权与 digest 校验内建），以 `application/octet-stream` + `Content-Disposition` 流出。拒绝码固定为 `unknown-session`（会话缺失/形态不合法）、`unknown-ref`（未知或非精确引用、含参数白名单之外的参数）、`unauthorized`（治理拒绝/吊销）、`digest-mismatch`（字节与记录摘要不符），不含存储细节。面板两个入口：携 `resourceRef`/`artifactRef` 的层一键下载，以及「按引用下载」输入框。Workbench 的 manifest JSON 下载是客户端显示副本清单，与本路由的精确字节语义不同，二者并存。
+- **制品下载**通过 `GET /api/map/artifact?session=<id>&ref=<精确版本>` 读取目录。路由依赖 Connection 和 `spatialCatalog`，并随服务重挂载。`session` 和 `ref` 各出现一次，ref 必须为 `res-…@vN` 或 `art-…@vN`。`SpatialCatalogService.forSession(session)` 校验会话隔离、授权与摘要，并返回原始字节。固定拒绝码为 `unknown-session`、`unknown-ref`、`unauthorized`、`digest-mismatch`。
+- 下载响应按目录记录设置 MIME 和 `Content-Disposition`。Shapefile、GeoJSON、CSV、KML 的后缀分别为 `.zip`、`.geojson`、`.csv`、`.kml`。导入时归一化为 GeoJSON 的资源使用 `.geojson`。已识别格式的制品优先使用安全处理后的图层 ID，缺失时使用版本引用。无法识别格式时以版本引用和 `application/octet-stream` 返回。
+- 对话轮尾卡片、图层下载和按引用下载共用响应中的文件名。对话从持久 `data-export` 元数据恢复卡片。Workbench 的 manifest 下载提供显示副本清单。
+- **矢量瓦片端点**：Node 半另随 Connection 挂载会话隔离的 `GET /api/map/tiles`（`tile-route.ts`），支持 `?session=<id>&layer=<id>&z=<z>&x=<x>&y=<y>` 与 `.mvt` 路径两种形式、外置 `dataRef` 自动水合与 `@map-harness/spatial-storage/mvt` MVT v2.1 编码；内置有界字节/条数 LRU 缓存，携带稳定 SHA-256 `ETag`，命中 `If-None-Match` 返回 `304`、空瓦片返回 `204`、非法坐标返回 `400`、未知会话或图层返回 `404`。
 - **幂等键**：浏览器只为“同 revision + 同完整载荷”的歧义提交复用 operation id；revision 前进或新意图分配新 id，避免响应丢失后把后续不同标记永久卡在 requestDigest 冲突。
 - **证据面**：`map/map-container/tests/user-change.spec.mjs` 与 `annotation-state.spec.mjs`（词汇、接纳、幂等、逆快照、feature 级 stale CAS、undo wire 候选、checkpoint tail/full 重放、通知往返、插入即折叠且认领不重复、路由拒绝与注入）、`annotation-drawing.spec.mjs`（四类几何、投影转换、取消/卸载/迟到回调零残留、提交失败可见）、`annotation-ui.spec.mjs`（面板状态机与稳定 id 选择）、`annotation-pending.spec.mjs`（歧义幂等键只在同载荷复用）、`panel.spec.mjs`（导出词汇、派生面、locale 键集）、`artifact-route.spec.mjs`、`occurrence.spec.mjs`（定位与绘制顺序）；composition lane `panel user writes` 与 `user annotations` 用例在真实 Web 断言点击即生效、零工具调用、390px/触屏/暗色标记编辑/撤销/导出/重启逐项恢复、模型读到通知且不重复执行。
 
@@ -124,6 +127,7 @@
 - **Wayback 固定 release**：浏览器[独立拉取官方发布目录](../map-container/README.zh.md#浏览器半)；点选时宿主核验单个 release，渲染仍以 `WMTSLayer` 经受控资源路由按视口请求该版本。恢复缺失版本时保留选择并报错，不改成最新版本。局部早期/近期只按当前关注点的不同瓦片选取；中心和四角元数据采样只描述五个点，日期或覆盖不一致为 `partial`，缺少可判定数据为 `unknown`，均不代表全范围同期。
   Esri MLA 要求展示数据署名；occurrence view 以 `ui: { components: [] }` 构造，移除了 SDK 默认 UI（含 attribution 组件），「Powered by Esri」不渲染在地图容器内。本仓库部署于内网，署名省略为已确认决策（2026-09-22）；图层数据源以 `copyright` 字符串保留在 layer 对象上。
 - 包体：`@arcgis/core` 惰性 chunk 约 64MB（按需加载），主入口 client.js gzip ≈300KB。
+- **渲染引擎适配抽象**（`src/client/engine/`）：`MapEngineAdapter` 与 `createMapEngineRegistry` 将 `MapOccurrence` 构建与具体渲染 SDK 解耦，默认仍选用 `arcgis-core`（惰性加载 `lib/client.occurrence.js` chunk 保持 `lib/client.js < 1.5 MB`），同时提供零 DOM/零 ArcGIS 的 `vector-tile-headless` 适配（`createVectorTileHeadlessAdapter`）供无头测试与矢量瓦片描述符检查。
 
 ## 双面插件构建注意（已验证的约束）
 

@@ -8,7 +8,7 @@
 
 **不做什么**：
 
-- 真实供应商接入不在本包：唯一流源仍是用户注册的场景资源；真实 SSE/completions 供应商与多源融合由 [stream-providers](stream-providers.md) 承接（经 `advanceLive` 接缝）。
+- 真实供应商接入不在本包：唯一流源仍是用户注册的场景资源；调用方供给的实时批次由 `advanceLive` 接缝准入。
 - 不做后台线程/push 通道：运行时是 pull 驱动，只在 `stream_advance` 被调用时推进——真实 push 供应商是独立发布条件。
 - 不做无限内存队列：intake 缓冲、去重窗口、开放窗口数、每窗口修订账本、关闭窗口保留、checkpoint 字节全部有界；超界具名拒绝或显式驱逐计数，不静默丢弃。
 - 不逐事件唤醒模型：运行时没有按事件回调的通道，一次 advance 只产生一份有界汇总。
@@ -44,7 +44,7 @@ wall-clock 永不进入状态机：三个时间全部由调用方供给，任何
 
 ## 真实源接缝（advanceLive）
 
-`advance(processMs)` 驱动场景批次；`advanceLive(processMs, batch)` 准入**调用方供给的一批真实事件**（stream-providers 的融合释放即此形态）：同一场景事件词表校验（非法即 `scenario-append-invalid` 具名拒绝）、离线批次支持、背压尾部留在调用方 pending（不撑大运行时）、暂停时返回空白轮。checkpoint 的缓冲/去重两个面自然携带真实事件——续跑后至少一次重投递由去重吸收，无需 checkpoint 面变更。
+`advance(processMs)` 驱动场景批次；`advanceLive(processMs, batch)` 准入**调用方供给的一批真实事件**：同一场景事件词表校验（非法即 `scenario-append-invalid` 具名拒绝）、离线批次支持、背压尾部留在调用方 pending（不撑大运行时）、暂停时返回空白轮。checkpoint 的缓冲/去重两个面自然携带真实事件——续跑后至少一次重投递由去重吸收，无需 checkpoint 面变更。
 
 ## Checkpoint / resume
 

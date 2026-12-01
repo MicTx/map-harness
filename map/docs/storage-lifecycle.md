@@ -1,6 +1,6 @@
 # 存储对象清单、迁移与生命周期
 
-本文是 map 层自有持久状态的权威清单：每个存储对象的 owner、schema 版本、引用者、备份/恢复顺序和删除前提。实现归 `@map-harness/spatial-storage`（`map/spatial-storage/`）。上游 Session 日志与 projection cache 的格式归上游所有，本文只约束 map 层对它们的备份、恢复和引用保护行为。
+本文是 map 层自有持久状态的权威清单：每个存储对象的 owner、schema 版本、引用者、备份/恢复顺序和删除前提。实现归 `@map-harness/spatial-storage`（`map/spatial-storage/`，每会话含 SQLite 主库及可选懒加载离线分析库 `spatial.duckdb`）。上游 Session 日志与 projection cache 的格式归上游所有，本文只约束 map 层对它们的备份、恢复和引用保护行为。
 
 ## 每会话独立库
 
@@ -21,7 +21,7 @@
 | intent（发布操作意图） | `<root>/sessions/<sessionId>/store.db` 表 `intents`（`operation_ref` 主键、`request_digest`、`state`） | 同上 | 目录行 | 所属 session；由 `session_id`+`source_call_seq` 定位 |
 | stream（作业/流状态） | `<root>/sessions/<sessionId>/store.db` 表 `streams` | 同上 | 目录行 | 所属 session；`job_refs` |
 | session（会话日志） | 上游 SessionStore 的 JSONL 文件（备份内为 `<bundle>/data/sessions/<sessionId>` 的字节副本） | 上游 session format 世代；map 层不拥有格式 | 上游日志；map 层只按字节复制/校验，不移动、不覆盖、不删除已提交世代 | `session_refs`（fork 父子，记于子库）；被引用的 resource/artifact 反向保护它 |
-| projection cache（投影缓存） | 上游 `session-projection-cache` 存储；`mapContainer` 单元携带 `stateVersion = MAP_PROJECTION_STATE_VERSION`（`map/map-container/src/protocol.ts`） | `@map-harness/map-container`（投影单元状态版本） | 可丢弃派生数据，永远可从原始日志重建 | 无——不是任何引用的目标 |
+| projection cache（投影缓存） | 上游 `session-projection-cache` 存储；`mapContainer` 单元携带 `stateVersion = MAP_PROJECTION_STATE_VERSION`（`map/map-container/src/protocol/`） | `@map-harness/map-container`（投影单元状态版本） | 可丢弃派生数据，永远可从原始日志重建 | 无——不是任何引用的目标 |
 | map document（地图文档） | 由 Session 日志经 `mapContainer` 投影派生；无第二个权威存储 | 投影单元状态版本同上 | 派生 | 无 |
 
 根目录布局（map 自有部分）：`sessions/<sessionId>/`（每会话独立库，内部为 `store.db`（SQLite，回滚日志模式）、`files/`（不可变字节）、`staging/`（写入前登记的暂存字节）、`backups/`（备份 bundle）、`trash/`（清理的原子中转））；根级 `trash/` 仅服务 `dropSessionStore` 的整库删除中转。目录与数据库文件按 owner-only 权限创建（`0o700`/`0o600`），与上游 `dsh-storage-sqlite` 的约定一致；home 段与跨包落点见 [目录与路径规范](directory-layout.md)。写入协议：先登记 staging 行，再写字节；发布是把字节 rename 进 `files/` 后才写目录行——崩溃窗口只留下可回收的孤儿字节，绝不留下指向缺失文件的目录行。
@@ -104,3 +104,5 @@
 **定期核验**：`verifyStore(sessionStoreRoot(root, sessionId))` 逐库分层报告 missing-file/digest-mismatch/permission-denied/not-regular-file；报告只读，恢复决策由运维依据报告做出（已发布条目只经 `releaseVersion` 与清理回收，不自动删除）。一个库的损伤只标记该库的报告，不影响邻居库。
 
 **会话库运维**：`listSessionStores(root)` 从 `sessions/` 目录只读派生清单（含每库是否已有数据库文件；模式外/外来条目跳过且不删除）。保留策略为默认全保留；确认废弃的会话库经 `dropSessionStore(root, sessionId)` 显式删除（唯一整库删除路径，无模型可见工具暴露）。升级部署遗留的根级旧共享库 `<root>/store.db`：插件 load 时 warn 一次，不读、不删、不迁移。
+
+**矢量瓦片导出（`./mvt`）**：`@map-harness/spatial-storage/mvt`（并由 `@map-harness/spatial-catalog` 转发导出）提供零外部 npm 依赖的 MVT v2.1 编码/解码（`encodeGeoJsonToMvt` / `decodeVectorTile`）以及基于会话懒加载 DuckDB 的 `generateVectorTileFromDuckDb`（`hasSpatialExtension ? ST_AsMVT : bbox + JS`）；产物为纯派生响应字节（由 `map-container` `GET /api/map/tiles` 配合有界 LRU 缓存与 `ETag` 提供），不引入新持久表，也不改变 `SPATIAL_STORE_SCHEMA_VERSION`。

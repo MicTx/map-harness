@@ -183,8 +183,10 @@ export function panelFacesOf(wire: MapContainerWire): readonly PanelLayerFace[] 
       badge: panelBadgeOf(layer),
       visible: layer.visible,
       opacity: layer.opacity,
-      featureCount: typeof layer.featureCount === 'number' ? layer.featureCount : (layer.data as { features?: unknown[] } | null)?.features?.length ?? 0,
-      ref: layer.resourceRef ?? layer.artifactRef ?? null,
+      featureCount: typeof layer.featureCount === 'number'
+        ? layer.featureCount
+        : layer.dataRef?.featureCount ?? (layer.data as { features?: unknown[] } | null)?.features?.length ?? 0,
+      ref: layer.resourceRef ?? layer.artifactRef ?? layer.dataRef?.ref ?? null,
       chip: panelChipOf(layer),
       symbol: layer.symbol,
       style: layer.style,

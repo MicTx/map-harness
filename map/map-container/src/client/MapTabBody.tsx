@@ -1,16 +1,16 @@
 /** The Session's retained ArcGIS canvas, left panel rail, and workbench, driven by its durable mapContainer projection. */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { BrowserStorage } from '@deepseek-ai/dsh-client-store'
 import type { WaybackCatalogOwner } from './wayback-catalog.ts'
-import type { MapContainerState, MapViewRecord } from '../registry.ts'
-import type { MapContainerWire } from './state.ts'
+import type { GeoJsonFeatureCollection, MapContainerState, MapLayerDataRef, MapViewRecord } from '../registry.ts'
+import { wireToState, type MapContainerWire } from './state.ts'
+import { sharedLayerDataCache } from './layer-data-cache.ts'
 import type { MapOccurrence, MapImageUrl } from './face.ts'
 import type { PanelSubmit } from './gesture-submit.ts'
 import { submitViewport, type ViewportSubmit } from './viewport-submit.ts'
 import type { PanelChangeSubmit } from './change-submit.ts'
 import { annotationOperationOf, type PendingAnnotationOperation } from './annotation-pending.ts'
-import { wireToState } from './state.ts'
 import { UnifiedMapPanel } from './LayerPanel.tsx'
 import { installMapTheme } from './map-theme.ts'
 import { mountMapOccurrence } from './occurrence-lifecycle.ts'
@@ -48,14 +48,82 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
   const holder = useRef<HTMLDivElement | null>(null)
   const wire = useProjection('mapContainer')
   const interaction = wire?.interaction
+  const [hydratedData, setHydratedData] = useState<ReadonlyMap<string, GeoJsonFeatureCollection>>(() => new Map())
+  const [hydrationError, setHydrationError] = useState(false)
+  const effectiveWire = useMemo<MapContainerWire | undefined>(() => {
+    if (wire === undefined) return undefined
+    let changed = false
+    const layers = wire.layers.map(layer => {
+      if (layer.data !== undefined || layer.dataRef === undefined) return layer
+      const key = `${layer.dataRef.ref}:${layer.dataRef.digest}`
+      const cached = sharedLayerDataCache.getCached(layer.dataRef) ?? hydratedData.get(key)
+      if (cached === undefined) return layer
+      changed = true
+      return { ...layer, data: cached }
+    })
+    return changed ? { ...wire, layers } : wire
+  }, [wire, hydratedData])
   const [controlError, setControlError] = useState(false)
   const [sourceFailure, setSourceFailure] = useState<'error' | 'retrying' | null>(null)
   const [compactPanels, setCompactPanels] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
   const panelTouched = useRef(false)
   // SDK loading may outlast several projection updates.
-  const wireRef = useRef<MapContainerWire | undefined>(wire)
-  wireRef.current = wire
+  const wireRef = useRef<MapContainerWire | undefined>(effectiveWire)
+  wireRef.current = effectiveWire
+
+  const pendingExternalized = useMemo<readonly MapLayerDataRef[]>(() => {
+    if (wire === undefined) return []
+    return wire.layers
+      .filter(layer => layer.data === undefined && layer.dataRef !== undefined)
+      .map(layer => layer.dataRef!)
+  }, [wire])
+  const pendingExternalizedKey = pendingExternalized
+    .map(ref => `${ref.ref}:${ref.digest}:${String(ref.byteLength)}`)
+    .join('|')
+  const pendingExternalizedRef = useRef<readonly MapLayerDataRef[]>(pendingExternalized)
+  pendingExternalizedRef.current = pendingExternalized
+
+  useEffect(() => {
+    if (pendingExternalizedKey === '') {
+      setHydrationError(false)
+      return
+    }
+    const pending = pendingExternalizedRef.current
+    const controller = new AbortController()
+    let active = true
+    for (const dataRef of pending) {
+      const key = `${dataRef.ref}:${dataRef.digest}`
+      const memCached = sharedLayerDataCache.getCached(dataRef)
+      if (memCached !== undefined) {
+        setHydrationError(false)
+        setHydratedData(prev => {
+          if (prev.get(key) === memCached) return prev
+          const next = new Map(prev)
+          next.set(key, memCached)
+          return next
+        })
+        continue
+      }
+      void sharedLayerDataCache.load(sessionId, dataRef, controller.signal).then(collection => {
+        if (!active || controller.signal.aborted) return
+        setHydrationError(false)
+        setHydratedData(prev => {
+          if (prev.get(key) === collection) return prev
+          const next = new Map(prev)
+          next.set(key, collection)
+          return next
+        })
+      }, () => {
+        if (!active || controller.signal.aborted) return
+        setHydrationError(true)
+      })
+    }
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [sessionId, pendingExternalizedKey])
 
   const occurrenceRef = useRef<MapOccurrence | null>(null)
   const changeSubmitRef = useRef(changeSubmit)
@@ -200,7 +268,7 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
     const occurrence = occurrenceRef.current
     if (occurrence === null) return
     occurrence.refresh(stateOf())
-  }, [wire])
+  }, [effectiveWire])
 
   const occurrenceOf = (): MapOccurrence | null => occurrenceRef.current
 
@@ -224,7 +292,7 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
   const panel = (
     <UnifiedMapPanel
       key={sessionId}
-      wire={wire!} sessionId={sessionId} occurrenceKey={tab.id} occurrence={occurrenceOf} t={t} useResource={useResource}
+      wire={effectiveWire!} sessionId={sessionId} occurrenceKey={tab.id} occurrence={occurrenceOf} t={t} useResource={useResource}
       panelSubmit={panelSubmit} changeSubmit={changeSubmit} imageUrl={imageUrl} liveViewport={liveViewport}
       {...(waybackCatalog === undefined ? {} : { waybackCatalog })}
       open={panelOpen}
@@ -241,7 +309,7 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
           <button type="button" onClick={() => setLoadAttempt(value => value + 1)}>{t('view.retry')}</button>
         </p>
       )}
-      {wire !== undefined && (
+      {effectiveWire !== undefined && (
         <>
           {interaction !== undefined && (
             <MapUseStatus
@@ -251,10 +319,10 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
             />
           )}
           {controlError && <p data-map-state="error" role="alert">{t('use.stopFailed')}</p>}
-          {sourceFailure !== null && (
+          {(sourceFailure !== null || hydrationError) && (
             <div data-map-source-error="" role="alert">
-              <span>{t(sourceFailure === 'error' ? 'view.sourceError' : 'view.sourceRetrying')}</span>
-              <button type="button" onClick={() => occurrenceOf()?.retrySource()}>{t('view.retry')}</button>
+              <span>{t(sourceFailure === 'retrying' ? 'view.sourceRetrying' : 'view.sourceError')}</span>
+              <button type="button" onClick={() => { setHydrationError(false); occurrenceOf()?.retrySource() }}>{t('view.retry')}</button>
             </div>
           )}
           <div data-map-rail={compactPanels ? undefined : 'wide'} data-map-overlay-content="">

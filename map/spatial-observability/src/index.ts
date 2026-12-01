@@ -15,3 +15,15 @@ export * from './health.ts'
 export * from './faults.ts'
 export * from './export.ts'
 export * from './runtime.ts'
+export {
+  SPATIAL_OBSERVABILITY_SERVICE,
+  apply,
+  createSpatialObservabilityService,
+  inject,
+  name,
+  type ObservabilityHostContext,
+  type SpatialObservabilityHealthReport,
+  type SpatialObservabilityPluginConfig,
+  type SpatialObservabilityService,
+  type TelemetryOperationInput,
+} from './plugin.ts'

@@ -36,6 +36,13 @@ import {
 import { verifyCog, type CogCredentials } from './cog.ts'
 import { verifyObjectStore, type ObjectStoreCredentials } from './objectstore.ts'
 import { verifyPostgres, type PostgresCredentials } from './postgres.ts'
+import {
+  importReadOnlyWithDuckDb,
+  type ConnectCatalogRouter,
+  type DuckDbImportOptions,
+  type DuckDbImportRequest,
+  type ImportConnectionSecretProvider,
+} from './duckdb-import.ts'
 import { SPATIAL_CONNECT_SERVICE, type ConnectionSummary, type SpatialConnectService } from './service.ts'
 
 /** Ids may not collide across kinds; the plugin owns the global namespace. */
@@ -259,9 +266,46 @@ export const inject: string[] = []
  * Build the service face over one resolved registry; exported so tests and
  * future hosts construct it without a Cordis context.
  * @param registry - the resolved connections keyed by id.
+ * @param getCatalog - optional catalog router lookup for read-only DuckDB imports.
  * @returns the `spatialConnect` service.
  */
-export function buildSpatialConnectService(registry: Map<string, ResolvedConnection>): SpatialConnectService {
+export function buildSpatialConnectService(
+  registry: Map<string, ResolvedConnection>,
+  getCatalog?: () => ConnectCatalogRouter | undefined,
+): SpatialConnectService {
+  const secretProvider: ImportConnectionSecretProvider = {
+    resolve(connectionId) {
+      const resolved = registry.get(connectionId)
+      if (resolved === undefined) return undefined
+      if (resolved.kind === 'postgis') {
+        const spec = resolved.spec as PostgresConnectionSpec
+        const creds = resolved.credentials as PostgresCredentials
+        return {
+          kind: resolved.kind,
+          spec: { host: spec.host, port: spec.port, database: spec.database, user: spec.user },
+          secrets: [creds.password],
+          envValues: { password: creds.password },
+        }
+      }
+      if (resolved.kind === 'object-storage') {
+        const spec = resolved.spec as ObjectStoreConnectionSpec
+        const creds = resolved.credentials as ObjectStoreCredentials
+        return {
+          kind: resolved.kind,
+          spec: { bucket: spec.bucket },
+          secrets: [creds.secretAccessKey, ...(creds.sessionToken === undefined ? [] : [creds.sessionToken])],
+          envValues: { accessKeyId: creds.accessKeyId, secretAccessKey: creds.secretAccessKey },
+        }
+      }
+      const creds = resolved.credentials as CogCredentials
+      return {
+        kind: resolved.kind,
+        spec: {},
+        secrets: creds.token === undefined ? [] : [creds.token],
+        envValues: { bearerToken: creds.token },
+      }
+    },
+  }
   return {
     specs: [...registry.values()].map(connection => connection.spec),
     listConnections(): readonly ConnectionSummary[] {
@@ -286,6 +330,9 @@ export function buildSpatialConnectService(registry: Map<string, ResolvedConnect
         return await verifyObjectStore(connection.spec as ObjectStoreConnectionSpec, connection.credentials as ObjectStoreCredentials, options)
       }
       return await verifyCog(connection.spec as CogConnectionSpec, connection.credentials as CogCredentials, options)
+    },
+    async importReadOnly(request: DuckDbImportRequest, options: DuckDbImportOptions = {}) {
+      return await importReadOnlyWithDuckDb(request, secretProvider, getCatalog?.(), options)
     },
   }
 }
@@ -358,7 +405,10 @@ export async function apply(ctx: Context, config: SpatialConnectPluginConfig): P
   const keyring: LbsKeyringConsumerFace | undefined = ctx.get(LBS_KEYRING_SERVICE, false)
   const env = await resolveCredentialEnv(config, process.env, credentials, keyring)
   const registry = resolveConnections(config, env)
-  const service = buildSpatialConnectService(registry)
+  const service = buildSpatialConnectService(
+    registry,
+    () => ctx.get('spatialCatalog', false) as ConnectCatalogRouter | undefined,
+  )
   const search = createSpatialSearch(async () => await resolveSearchSpecWithKeyring(config, process.env, credentials, keyring))
 
   /**

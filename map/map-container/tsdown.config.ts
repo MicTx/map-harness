@@ -1,8 +1,13 @@
+import { stat, utimes } from 'node:fs/promises'
+import { resolve as resolvePath } from 'node:path'
 import { defineConfig } from 'tsdown'
 import { mapBrowserDefines } from '../bin/browser-defines.ts'
 
 /** Plugin id stamped into the browser loader handoff — must equal the package name. */
 const ID = '@map-harness/map-container'
+
+/** Lazy chunk name for the ArcGIS MapView/SceneView occurrence runtime. */
+const OCCURRENCE_CHUNK = 'client.occurrence.js'
 
 /** Injected loader module-table rows stay external. */
 const REQUESTED = new Set([
@@ -19,6 +24,43 @@ const REQUESTED = new Set([
   'react-dom/client',
   'clsx',
 ])
+
+/** Whether a module specifier names the lazy occurrence chunk. */
+function isOccurrenceSpecifier(specifier: string): boolean {
+  return specifier === './occurrence.js'
+    || specifier.endsWith('/client/occurrence.js')
+    || specifier.endsWith('\\client\\occurrence.js')
+}
+
+/** Rewrite dynamic `./occurrence.js` imports to `require.async("./client.occurrence.js")` per upstream client-modules contract. */
+function occurrenceChunkRequirePlugin() {
+  return {
+    name: 'dsh-client-occurrence-chunk-require',
+    renderChunk(code: string, _chunk: unknown, outputOptions: { readonly format?: string }) {
+      if (outputOptions.format !== 'cjs') return null
+      // Match externalized `import("./occurrence.js")` as well as CJS Promise-wrapped require.
+      const pattern = /\bimport\((['"])\.\/occurrence\.js\1\)|Promise\.resolve\(\)\.then\(\(\)\s*=>\s*(?:__toESM\()?require\((['"])\.\/occurrence\.js\2\)\)?\)|Promise\.resolve\(\)\.then\(function\(\)\s*\{\s*return\s*(?:__toESM\()?require\((['"])\.\/occurrence\.js\3\)\)?\s*;?\s*\}\)/gu
+      const next = code.replace(pattern, `require.async(${JSON.stringify(`./${OCCURRENCE_CHUNK}`)})`)
+      if (next === code) {
+        if (code.includes('occurrence.js')) {
+          const idx = code.indexOf('occurrence.js')
+          const snippet = code.slice(Math.max(0, idx - 80), idx + 80)
+          throw new Error(`map-container client build: unmatched dynamic import for occurrence.js: ${snippet}`)
+        }
+        throw new Error('map-container client build: occurrence.js dynamic import missing from client entry')
+      }
+      return { code: next }
+    },
+    async writeBundle(outputOptions: { readonly dir?: string }, bundle: Record<string, { readonly type: string; readonly isEntry?: boolean; readonly fileName: string }>) {
+      const entry = Object.values(bundle).find(output => output.type === 'chunk' && output.isEntry)
+      if (entry === undefined || outputOptions.dir === undefined) return
+      const entryPath = resolvePath(outputOptions.dir, entry.fileName)
+      const current = await stat(entryPath)
+      const completedAt = new Date(Math.max(Date.now(), current.mtimeMs + 1))
+      await utimes(entryPath, current.atime, completedAt)
+    },
+  }
+}
 
 /**
  * Platform module rows (the UI tree's single React copy) match by resolved
@@ -63,8 +105,36 @@ export default defineConfig([
     clean: false,
     deps: { neverBundle: () => true },
   },
-  // Browser half: closure-factory artifact; ArcGIS inlines lazily, React and
-  // the three injected services stay loader-table externals.
+  // Browser lazy chunk: self-contained ArcGIS MapView/SceneView occurrence runtime.
+  {
+    name: `${ID}/client-occurrence`,
+    entry: { 'client.occurrence': 'lib/types/client/occurrence.js' },
+    outDir: 'lib',
+    format: 'cjs',
+    platform: 'browser',
+    target: 'es2024',
+    dts: false,
+    sourcemap: true,
+    minify: true,
+    clean: false,
+    deps: {
+      neverBundle: (specifier: string) => REQUESTED.has(specifier),
+      alwaysBundle: (specifier: string) => !REQUESTED.has(specifier),
+    },
+    inputOptions: {
+      experimental: { attachDebugInfo: 'none' },
+      resolve: { conditionNames: ['production', 'browser', 'import', 'module', 'default'] },
+    },
+    outputOptions: {
+      codeSplitting: false,
+      entryFileNames: OCCURRENCE_CHUNK,
+      banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(ID)}, chunk: ${JSON.stringify(OCCURRENCE_CHUNK)}, factory: (require) => {`,
+      footer: 'return module.exports; } });',
+      intro: 'var module = { exports: {} }; var exports = module.exports;',
+    },
+    define: mapBrowserDefines(process.env),
+  },
+  // Browser entry: closure-factory artifact without ArcGIS; loads client.occurrence.js on demand.
   {
     name: `${ID}/client`,
     entry: { client: 'lib/types/client/index.js' },
@@ -74,18 +144,20 @@ export default defineConfig([
     target: 'es2024',
     dts: false,
     sourcemap: true,
+    minify: true,
     clean: false,
+    plugins: [occurrenceChunkRequirePlugin()],
     deps: {
-      neverBundle: (specifier: string) => REQUESTED.has(specifier),
-      alwaysBundle: (specifier: string) => !REQUESTED.has(specifier),
+      neverBundle: (specifier: string) => REQUESTED.has(specifier) || isOccurrenceSpecifier(specifier),
+      alwaysBundle: (specifier: string) => !REQUESTED.has(specifier) && !isOccurrenceSpecifier(specifier),
     },
     inputOptions: {
+      experimental: { attachDebugInfo: 'none' },
       resolve: { conditionNames: ['production', 'browser', 'import', 'module', 'default'] },
     },
     outputOptions: {
-      inlineDynamicImports: true,
+      codeSplitting: false,
       entryFileNames: 'client.js',
-      chunkFileNames: 'client.[name].js',
       banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(ID)}, factory: (require) => {`,
       footer: 'return module.exports; } });',
       intro: 'var module = { exports: {} }; var exports = module.exports;',

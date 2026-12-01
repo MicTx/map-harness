@@ -46,6 +46,8 @@ import {
   type CatalogCopyFilter,
   type CatalogRecallResult,
   type CatalogRegisterCopyInput,
+  type CatalogSessionDuckDb,
+  type OpenCatalogDuckDbOptions,
   type SessionSpatialCatalog,
   type SpatialCatalogService,
 } from './service.ts'
@@ -227,6 +229,45 @@ export async function apply(ctx: Context, config: CatalogPluginConfig): Promise<
   const tenant = config.tenant ?? TENANT_DEFAULT
   const options = config.maxStoreBytes === undefined ? { tenant } : { maxStoreBytes: config.maxStoreBytes, tenant }
   const bindings = new Map<string, SessionBinding>()
+  const duckdbHandles = new Set<CatalogSessionDuckDb>()
+  const obs = (): {
+    reportPlane?: (plane: 'catalog', status: 'ready' | 'degraded', options?: { readonly detail?: string }) => void
+    recordOperation?: (entry: {
+      readonly plane: 'catalog'
+      readonly outcome: 'succeeded' | 'failed'
+      readonly segment: 'commit' | 'scan'
+      readonly latencyMs: number
+      readonly detail?: string
+    }) => void
+  } | undefined => ctx.get('spatialObservability', false) as {
+    reportPlane?: (plane: 'catalog', status: 'ready' | 'degraded', options?: { readonly detail?: string }) => void
+    recordOperation?: (entry: {
+      readonly plane: 'catalog'
+      readonly outcome: 'succeeded' | 'failed'
+      readonly segment: 'commit' | 'scan'
+      readonly latencyMs: number
+      readonly detail?: string
+    }) => void
+  } | undefined
+
+  const reportCatalogReady = (): void => {
+    try {
+      obs()?.reportPlane?.('catalog', 'ready', { detail: 'spatial-catalog initialized' })
+    } catch {
+      // Telemetry failures never affect catalog activation.
+    }
+  }
+  const reportCatalogTelemetry = (outcome: 'succeeded' | 'failed', segment: 'commit' | 'scan', latencyMs: number): void => {
+    try {
+      obs()?.recordOperation?.({ plane: 'catalog', outcome, segment, latencyMs })
+    } catch {
+      // Telemetry failures never block catalog reads or commits.
+    }
+  }
+  reportCatalogReady()
+  const offObs = ctx.on('internal/service', (serviceName: string, value: unknown) => {
+    if (serviceName === 'spatialObservability' && value !== undefined) reportCatalogReady()
+  })
 
   /**
    * Open (creating and migrating when absent) one session's library, or
@@ -323,24 +364,28 @@ export async function apply(ctx: Context, config: CatalogPluginConfig): Promise<
     const view: SessionSpatialCatalog = {
       async register(input) {
         assertOwnedSession(input.sessionId)
-        const result = await registerResourceRepo(store.db, store.root, input, options)
-        // Publish admits the new version under its own domain (the grant row
-        // is written inside the publish transaction); the audit trail records
-        // the admission fact for traceability.
-        appendAudit(store.db, {
-          subjectId: HOST_SUBJECT.subjectId,
-          sessionId: input.sessionId,
-          objectKind: 'resource',
-          ref: result.resource.ref,
-          resourceVersion: result.resource.version,
-          operation: 'publish',
-          decision: 'allowed',
-          reasonCode: 'GOVERNANCE_ALLOWED',
-          domain: result.resource.authorization,
-          grantVersion: readGrant(store.db, 'resource', result.resource.ref, result.resource.authorization, store.tenant)?.grantVersion ?? null,
-          tenant: store.tenant,
-        })
-        return result
+        const startedAt = process.hrtime.bigint()
+        try {
+          const result = await registerResourceRepo(store.db, store.root, input, options)
+          appendAudit(store.db, {
+            subjectId: HOST_SUBJECT.subjectId,
+            sessionId: input.sessionId,
+            objectKind: 'resource',
+            ref: result.resource.ref,
+            resourceVersion: result.resource.version,
+            operation: 'publish',
+            decision: 'allowed',
+            reasonCode: 'GOVERNANCE_ALLOWED',
+            domain: result.resource.authorization,
+            grantVersion: readGrant(store.db, 'resource', result.resource.ref, result.resource.authorization, store.tenant)?.grantVersion ?? null,
+            tenant: store.tenant,
+          })
+          reportCatalogTelemetry('succeeded', 'commit', Number(process.hrtime.bigint() - startedAt) / 1e6)
+          return result
+        } catch (error: unknown) {
+          reportCatalogTelemetry('failed', 'commit', Number(process.hrtime.bigint() - startedAt) / 1e6)
+          throw error
+        }
       },
       async registerSemanticDefinition(input) {
         assertOwnedSession(input.sessionId)
@@ -389,7 +434,15 @@ export async function apply(ctx: Context, config: CatalogPluginConfig): Promise<
       },
       async readResourceBytes(ref, authorization, maxBytes) {
         enforce('read', 'resource', ref, authorization)
-        return readResourceBytesRepo(store.db, store.root, ref, authorization, maxBytes, store.tenant)
+        const startedAt = process.hrtime.bigint()
+        try {
+          const bytes = await readResourceBytesRepo(store.db, store.root, ref, authorization, maxBytes, store.tenant)
+          reportCatalogTelemetry('succeeded', 'scan', Number(process.hrtime.bigint() - startedAt) / 1e6)
+          return bytes
+        } catch (error: unknown) {
+          reportCatalogTelemetry('failed', 'scan', Number(process.hrtime.bigint() - startedAt) / 1e6)
+          throw error
+        }
       },
       async readResourceChunks(ref, authorization, limits, onChunk) {
         enforce('read', 'resource', ref, authorization)
@@ -397,21 +450,28 @@ export async function apply(ctx: Context, config: CatalogPluginConfig): Promise<
       },
       async publishArtifact(input) {
         assertOwnedSession(input.sessionId)
-        const result = await publishArtifactRepo(store.db, store.root, input, options)
-        appendAudit(store.db, {
-          subjectId: HOST_SUBJECT.subjectId,
-          sessionId: input.sessionId,
-          objectKind: 'artifact',
-          ref: result.artifact.ref,
-          resourceVersion: null,
-          operation: 'publish',
-          decision: 'allowed',
-          reasonCode: 'GOVERNANCE_ALLOWED',
-          domain: result.artifact.authorization,
-          grantVersion: readGrant(store.db, 'artifact', result.artifact.ref, result.artifact.authorization, store.tenant)?.grantVersion ?? null,
-          tenant: store.tenant,
-        })
-        return result
+        const startedAt = process.hrtime.bigint()
+        try {
+          const result = await publishArtifactRepo(store.db, store.root, input, options)
+          appendAudit(store.db, {
+            subjectId: HOST_SUBJECT.subjectId,
+            sessionId: input.sessionId,
+            objectKind: 'artifact',
+            ref: result.artifact.ref,
+            resourceVersion: null,
+            operation: 'publish',
+            decision: 'allowed',
+            reasonCode: 'GOVERNANCE_ALLOWED',
+            domain: result.artifact.authorization,
+            grantVersion: readGrant(store.db, 'artifact', result.artifact.ref, result.artifact.authorization, store.tenant)?.grantVersion ?? null,
+            tenant: store.tenant,
+          })
+          reportCatalogTelemetry('succeeded', 'commit', Number(process.hrtime.bigint() - startedAt) / 1e6)
+          return result
+        } catch (error: unknown) {
+          reportCatalogTelemetry('failed', 'commit', Number(process.hrtime.bigint() - startedAt) / 1e6)
+          throw error
+        }
       },
       async readArtifactBytes(ref, authorization) {
         enforce('read', 'artifact', ref, authorization)
@@ -580,6 +640,24 @@ export async function apply(ctx: Context, config: CatalogPluginConfig): Promise<
         })
         return state === 'revoked' ? 'revoked' : 'tombstoned'
       },
+      async openDuckDb(duckOptions: OpenCatalogDuckDbOptions = {}): Promise<CatalogSessionDuckDb> {
+        const { openSessionDuckDb } = await import('@map-harness/spatial-storage/duckdb')
+        const rawHandle = await openSessionDuckDb(root, sessionId, duckOptions)
+        const wrapped: CatalogSessionDuckDb = {
+          sessionId: rawHandle.sessionId,
+          dbPath: rawHandle.dbPath,
+          readOnly: rawHandle.readOnly,
+          hasSpatialExtension: rawHandle.hasSpatialExtension,
+          all: (sql, params) => rawHandle.all(sql, params),
+          run: (sql, params) => rawHandle.run(sql, params),
+          async close() {
+            duckdbHandles.delete(wrapped)
+            await rawHandle.close()
+          },
+        }
+        duckdbHandles.add(wrapped)
+        return wrapped
+      },
     }
     return view
   }
@@ -695,8 +773,11 @@ export async function apply(ctx: Context, config: CatalogPluginConfig): Promise<
   }
   ctx.effect(() => {
     const unprovide = ctx.reflect.provide(SPATIAL_CATALOG_SERVICE, service)
-    return () => {
+    return async () => {
+      offObs()
       void unprovide()
+      await Promise.allSettled([...duckdbHandles].map(handle => handle.close()))
+      duckdbHandles.clear()
       for (const binding of bindings.values()) binding.store.close()
       bindings.clear()
     }

@@ -15,7 +15,6 @@ const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const packages = [
   '@map-harness/spatial-storage',
   '@map-harness/spatial-realtime',
-  '@map-harness/stream-providers',
   '@map-harness/spatial-scale',
   '@map-harness/spatial-viz',
   '@map-harness/map-layers',
@@ -35,7 +34,7 @@ const packages = [
   '@map-harness/spatial-perf',
   '@map-harness/spatial-observability',
   '@map-harness/spatial-connect',
-  '@map-harness/mcp-transport',
+  '@map-harness/spatial-python',
 ]
 function run(args) {
   const result = spawnSync('pnpm', args, { stdio: 'inherit', cwd: root, shell: process.platform === 'win32' })

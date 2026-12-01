@@ -201,3 +201,22 @@ export async function installNativePrebuild(spec, registry, environment) {
     throw new NativeSetupError('WRITE_FAILED', 'Could not prepare native payloads; check permissions on the runtime directory and retry install.', error)
   }
 }
+
+/**
+ * Resolve an optional offline DuckDB extension directory for `(platform, arch)`
+ * when pre-bundled alongside the native runtime without touching the network.
+ * @param {string} root - runtime or repository root directory.
+ * @param {string} [platform] - Node platform name.
+ * @param {string} [arch] - Node CPU architecture name.
+ * @returns {string | undefined} validated real extension directory path, or `undefined` when absent.
+ */
+export function resolveDuckDbExtensionDirectory(root, platform = process.platform, arch = process.arch) {
+  const key = `${platform}-${arch}`
+  if (!/^(?:darwin|linux|win32)-(?:arm64|x64)$/u.test(key)) return undefined
+  const base = realpathSync(root)
+  for (const relative of [`map/release/duckdb-extensions/${key}`, `cache/runtime/duckdb-extensions/${key}`]) {
+    const candidate = directory(base, relative, false)
+    if (candidate !== undefined) return candidate
+  }
+  return undefined
+}

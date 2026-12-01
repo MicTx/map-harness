@@ -5,30 +5,42 @@
  */
 import type { StyleSpec } from '@map-harness/spatial-viz/browser'
 import type { BasemapSelection, FeatureOverrides, ImagerySpec, SymbolStyle } from '@map-harness/map-layers'
-import type { GeoJsonFeatureCollection, MapContainerState, MapLayerStream, MapLayerTerrain, MapOperationSummary } from '../registry.ts'
+import type { GeoJsonFeatureCollection, MapContainerState, MapLayerDataRef, MapLayerStream, MapLayerTerrain, MapOperationSummary } from '../registry.ts'
+
+/** Wire synchronization metadata attached to snapshot or delta payloads. */
+export interface MapWireSyncMeta {
+  readonly mode: 'snapshot' | 'delta'
+  readonly baseRevision?: number
+}
+
+/** Wire layer entry carried inside {@link MapContainerWire}. */
+export type MapContainerWireLayer = {
+  readonly id: string
+  readonly name: string
+  readonly role?: 'user-annotation' | 'visual-proposal' | 'visual-change'
+  readonly data?: unknown
+  readonly dataRef?: MapLayerDataRef
+  readonly featureCount?: number
+  readonly bbox?: readonly [number, number, number, number]
+  readonly sourceCrs: string
+  readonly opacity: number
+  readonly visible: boolean
+  readonly legend?: import('../registry.ts').MapLayerLegend
+  readonly style?: StyleSpec
+  readonly symbol?: SymbolStyle
+  readonly overrides?: FeatureOverrides
+  readonly group?: string
+  readonly imagery?: ImagerySpec
+  readonly resourceRef?: string
+  readonly artifactRef?: string
+  readonly displayDigest?: string
+  readonly terrain?: MapLayerTerrain
+  readonly stream?: MapLayerStream
+}
 
 /** Wire value published by the `mapContainer` projection. */
 export interface MapContainerWire {
-  readonly layers: ReadonlyArray<{
-    readonly id: string
-    readonly name: string
-    readonly role?: 'user-annotation' | 'visual-proposal' | 'visual-change'
-    readonly data: unknown
-    readonly sourceCrs: string
-    readonly opacity: number
-    readonly visible: boolean
-    readonly legend?: import('../registry.ts').MapLayerLegend
-    readonly style?: StyleSpec
-    readonly symbol?: SymbolStyle
-    readonly overrides?: FeatureOverrides
-    readonly group?: string
-    readonly imagery?: ImagerySpec
-    readonly resourceRef?: string
-    readonly artifactRef?: string
-    readonly displayDigest?: string
-    readonly terrain?: MapLayerTerrain
-    readonly stream?: MapLayerStream
-  }>
+  readonly layers: ReadonlyArray<MapContainerWireLayer>
   readonly view: { center: [number, number]; zoom: number; wkid: number; scale?: number; rotation?: number }
   readonly interaction: import('../interaction-protocol.ts').MapInteractionState
   readonly mode: 'map' | 'scene'
@@ -67,6 +79,111 @@ export interface MapContainerWire {
   readonly comparisons?: readonly import('../comparison-protocol.ts').MapComparisonRecord[]
   /** Bounded visual-change candidates, including reviewed evidence. */
   readonly visualChanges?: readonly import('../comparison-protocol.ts').VisualChangeRecord[]
+  /** Optional transport sync provenance (`snapshot` or `delta`). */
+  readonly sync?: MapWireSyncMeta
+}
+
+/** Incremental wire update payload (`STATE_DELTA`) or full replacement (`STATE_SNAPSHOT`). */
+export type MapContainerWireDelta =
+  | { readonly kind: 'snapshot'; readonly state: MapContainerWire }
+  | {
+      readonly kind: 'delta'
+      readonly baseRevision: number
+      readonly revision: number
+      readonly layerOrder: readonly string[]
+      readonly upsertLayers: readonly MapContainerWireLayer[]
+      readonly patch: Partial<Omit<MapContainerWire, 'layers' | 'revision' | 'sync'>>
+      readonly fallbackSnapshot?: MapContainerWire
+    }
+
+function layerSignatureOf(layer: MapContainerWireLayer): string {
+  return JSON.stringify(layer)
+}
+
+/**
+ * Compute an incremental `STATE_DELTA` between two `MapContainerWire` frames,
+ * or a `STATE_SNAPSHOT` when `prev` is absent or revision moved backwards.
+ * @param prev - previous wire snapshot, if any.
+ * @param next - next wire snapshot.
+ * @returns a delta or full snapshot payload ready to apply via {@link applyMapWireDelta}.
+ */
+export function computeMapWireDelta(prev: MapContainerWire | undefined, next: MapContainerWire): MapContainerWireDelta {
+  if (prev === undefined || next.revision <= prev.revision) {
+    return { kind: 'snapshot', state: { ...next, sync: { mode: 'snapshot' } } }
+  }
+  const prevById = new Map(prev.layers.map(layer => [layer.id, layerSignatureOf(layer)]))
+  const upsertLayers: MapContainerWireLayer[] = []
+  for (const layer of next.layers) {
+    if (prevById.get(layer.id) !== layerSignatureOf(layer)) {
+      upsertLayers.push(layer)
+    }
+  }
+  const patch: Record<string, unknown> = {}
+  const keys = [
+    'view',
+    'interaction',
+    'mode',
+    'basemap',
+    'imageryDisplay',
+    'waybackComparison',
+    'aoi',
+    'operations',
+    'undoableAnnotation',
+    'observationRequest',
+    'latestObservation',
+    'visualProposals',
+    'observationHistory',
+    'comparisons',
+    'visualChanges',
+  ] as const
+  for (const key of keys) {
+    if (JSON.stringify(prev[key]) !== JSON.stringify(next[key])) {
+      patch[key] = next[key]
+    }
+  }
+  return {
+    kind: 'delta',
+    baseRevision: prev.revision,
+    revision: next.revision,
+    layerOrder: next.layers.map(layer => layer.id),
+    upsertLayers,
+    patch: patch as Partial<Omit<MapContainerWire, 'layers' | 'revision' | 'sync'>>,
+  }
+}
+
+/**
+ * Apply a `STATE_SNAPSHOT` or `STATE_DELTA` onto the previous wire snapshot.
+ * Falls back safely to `delta.fallbackSnapshot` (or `undefined`) when `baseRevision` mismatches.
+ * @param prev - current client wire state.
+ * @param delta - incoming snapshot or delta packet.
+ * @returns converged wire state with `sync` metadata, or `undefined` if resync is needed.
+ */
+export function applyMapWireDelta(prev: MapContainerWire | undefined, delta: MapContainerWireDelta): MapContainerWire | undefined {
+  if (delta.kind === 'snapshot') {
+    return { ...delta.state, sync: { mode: 'snapshot' } }
+  }
+  if (prev === undefined || prev.revision !== delta.baseRevision) {
+    return delta.fallbackSnapshot === undefined
+      ? undefined
+      : { ...delta.fallbackSnapshot, sync: { mode: 'snapshot' } }
+  }
+  const nextById = new Map(prev.layers.map(layer => [layer.id, layer]))
+  for (const layer of delta.upsertLayers) {
+    nextById.set(layer.id, layer)
+  }
+  const orderedLayers: MapContainerWireLayer[] = []
+  for (const id of delta.layerOrder) {
+    const layer = nextById.get(id)
+    if (layer !== undefined) orderedLayers.push(layer)
+  }
+  const { sync: _ignored, ...prevWithoutSync } = prev
+  return {
+    ...prevWithoutSync,
+    ...delta.patch,
+    layers: orderedLayers,
+    revision: delta.revision,
+    sync: { mode: 'delta', baseRevision: delta.baseRevision },
+  }
 }
 
 /**
@@ -97,6 +214,9 @@ export function wireToState(wire: MapContainerWire | undefined): MapContainerSta
       name: layer.name,
       ...(layer.role === undefined ? {} : { role: layer.role }),
       ...(layer.data === undefined ? {} : { data: layer.data as GeoJsonFeatureCollection }),
+      ...(layer.dataRef === undefined ? {} : { dataRef: layer.dataRef }),
+      ...(layer.featureCount === undefined ? {} : { featureCount: layer.featureCount }),
+      ...(layer.bbox === undefined ? {} : { bbox: layer.bbox }),
       sourceCrs: layer.sourceCrs,
       opacity: layer.opacity,
       visible: layer.visible,

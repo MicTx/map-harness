@@ -176,7 +176,7 @@ test('map_run_code runs concurrent Promise.all spatial reads, catalog_register, 
   await ctx.plugin(mapContainerPlugin)
   await ctx.plugin(spatialCatalogPlugin, { root: join(dir, 'catalog') })
   await ctx.plugin(spatialContextPlugin)
-  await ctx.plugin(mapToolsPlugin)
+  await ctx.plugin(mapToolsPlugin, { toolSurface: 'full' })
 
   for (const name of CONCURRENCY_SAFE_SPATIAL_TOOLS) {
     assert.equal(ctx.tools.get(name)?.isConcurrencySafe?.({}), true, `${name} must declare isConcurrencySafe`)
@@ -294,7 +294,7 @@ test('Agent Team spawns concurrent teammates with read-only Lead map access, par
   await ctx.plugin(mapContainerPlugin)
   await ctx.plugin(spatialCatalogPlugin, { root: join(dir, 'catalog') })
   await ctx.plugin(spatialContextPlugin)
-  await ctx.plugin(mapToolsPlugin)
+  await ctx.plugin(mapToolsPlugin, { toolSurface: 'full' })
 
   const teammateSteps = new Map()
   let leadStep = 0

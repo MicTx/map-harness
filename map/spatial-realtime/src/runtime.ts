@@ -439,8 +439,7 @@ export class StreamRuntime {
   }
 
   /**
-   * Advance one step over one live batch — the real-source seam
-   * `stream-providers` fusion feeds. The batch bypasses the scenario
+   * Advance one step over one caller-supplied live batch. The batch bypasses the scenario
    * entirely: its events take the same admission path (dedup, intake-buffer
    * backpressure), the same process quota, and the same close/gap phases as
    * a scenario batch, while the scenario cursor and replay state stay

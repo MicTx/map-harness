@@ -51,12 +51,14 @@ export interface InventoryGate<T extends InventoryFinding> {
 /**
  * Whether a repository path belongs to an inventory gate's corpus.
  * @param file - repository-relative path with forward slashes.
- * @returns `true` for first-party source outside vendored code and frozen archived notes.
+ * @returns `true` for first-party source outside vendored code, frozen archived notes, and private
+ * `.spec/` task-package state.
  */
 export function isInventorySource(file: string): boolean {
   return SOURCE_EXTENSIONS.test(file)
     && !file.startsWith('vendor/')
     && !file.startsWith('.agents/notes/archived/')
+    && !file.startsWith('.spec/')
 }
 
 /**

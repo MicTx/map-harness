@@ -174,7 +174,7 @@ Read [docs/defensive-patterns/README.md](docs/defensive-patterns/README.md) befo
 
 ## Type safety and documentation
 
-Everything compiles under `strict: true` with `noImplicitAny`; every remaining `any` explains why narrowing is infeasible. Every module and export has concise JSDoc for its non-obvious contract; function-like exports include `@param`/`@returns`, as enforced by `verify-export-jsdoc`. Heritage-declared members, plugin-protocol slots, and constructors keep their docs at the declaring Service Definition, protocol, or class.
+Compile with `strict: true` and `noImplicitAny`; justify each `any`. Document module and export contracts in JSDoc. `verify-export-jsdoc` requires `@param`/`@returns` for function-like exports. Document inherited members, plugin slots, and constructors at their declaration.
 
 Comments and docs state complete contracts and context, not reasoning transcripts. Use direct terms; avoid metaphors. Prefer exact terms: `response fields`, `JSON validation`, `ESM exports` over `response shape`, `validation boundary`, `module shape`. Keep `contract` for preconditions, postconditions, invariants, compatibility promises, and other caller/callee obligations. Keep a literal process, wire, security, transaction, or lifecycle boundary. Do not narrate control flow or tests, preserve review history, or restate code. Keep behavior, failure, timing, ownership, and safe-use facts; link the rationale. Use dsh-prose-standard for decisions. Wire mechanically checkable invariants into an executed top-level gate and prove each changed acceptance path rejects an invalid case. Use narrow, justified exceptions instead of disabling a rule globally.
 
@@ -184,13 +184,15 @@ Docs accompany every code change: update affected README and JSDoc contracts tog
 
 - **Imagery authorization:** Owner-approved imagery, labels, and model recipients. Respect model capabilities and separate AOI confirmation; don't re-ask.
 - MCP SDK 2.0.0: import `WebStandardStreamableHTTPServerTransport` from `@modelcontextprotocol/server`; loopback fixtures close transports and await bounded child exit.
-- Environment-only branding excludes organization identities and reversible encodings ([V6/V7](map/docs/engineering.md#已知陷阱)). Public `MicTx/map-harness` staging excludes private history, Session recordings, replays, and Dependabot configuration (rules).
-- Root `package.json` versions DSH; `map/release/version.json` supplies `DSH_CLIENT_VERSION` and publishing `--version`. `win-x64` requires [native Windows x64](map/docs/engineering.md#windows-发布构建), not Docker, Wine, or emulation.
-- `map-container`: Keep `dsh-attachment`/`dsh-llm` type-only (`node:buffer` blanks the tab; runtime `dsh-llm` fails in SEA). Use `brandString<MessageId>()`. Proposals fold without recapture; camera receipts await per-view writes. Observation capture retries `updating`-only changes after two stable frames within its original deadline; other identity changes refuse.
-- Map Web buffers Cordis warnings; read Wayback sync diagnostics from `stderr`.
-- Release Web: `build-web.mjs` precedes `build-application.mjs --skip-build`; later `map-container` rebuilds replace the protected manifest. `pack-runtime.mjs` needs Unicode-enabled Info-ZIP on `PATH`, not macOS `/usr/bin/zip`.
-- V7 `/files` transport failures: check stale map `lib/` or two-field `ImageAttachmentRef`; retain evidence and test `DeepSeekAdapter` + `LocalAttachmentStore`.
-- Register model-visible operations in `SPATIAL_TOOL_CATALOG`; never invent names or bypass its [checklist](map/docs/capability-index.md).
+- Environment-only branding excludes organization identities and reversible encodings. Public staging excludes private history, Session recordings, replays, and Dependabot configuration. Release rules
+- Root `package.json` versions DSH. `map/release/version.json` supplies `DSH_CLIENT_VERSION` and publishing `--version`. Build `win-x64` on native Windows x64. [Build requirements](map/docs/engineering.md#windows-发布构建)
+- In `map-container`, keep `dsh-attachment`/`dsh-llm` type-only (`node:buffer` blanks Web and runtime `dsh-llm` fails in SEA). Use `brandString<MessageId>()`. Proposals fold without recapture. Camera receipts await per-view writes. Observation capture retries only `updating` changes after two stable frames within its original deadline.
+- Map Web buffers Cordis warnings. Read Wayback sync diagnostics from `stderr`.
+- Run `build-web.mjs` before `build-application.mjs --skip-build`. Rebuilding `map-container` replaces the protected manifest. `pack-runtime.mjs` requires Unicode-enabled Info-ZIP on `PATH`.
+- Derive download filenames from catalog metadata because every artifact storage path ends in `.geojson`.
+- For V7 `/files` failures, check stale map `lib/` or two-field `ImageAttachmentRef`. Retain evidence and test `DeepSeekAdapter` with `LocalAttachmentStore`.
+- Register model-visible operations in `SPATIAL_TOOL_CATALOG` using its [checklist](map/docs/capability-index.md).
+- Spatial snapshot replacements can reorder event sequences. Choose latest tracked lines by seq. [Index rules](map/docs/spatial-context.md#注入算法)
 
 ## Editing these instructions
 

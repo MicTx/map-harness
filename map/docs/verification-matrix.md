@@ -26,7 +26,7 @@
 
 ### `map-container/`（node 半：projection/protocol/`ctx.map` 服务）
 
-- unit: `map/map-container/tests/artifact-route.spec.mjs` 制品下载路由（精确 `res-…@vN`/`art-…@vN` 白名单、`forSession` 授权面、octet-stream 流与 digest 一致字节、未知会话/未知或松散 ref/未授权/摘要不符五路 fail closed、无 Connection 不挂载）；`map/map-container/tests/projection.spec.mjs` 提交协议 decode/validate/settle、plain-JSON 状态、负向准入；`map/map-container/tests/observation.spec.mjs` 观察认领/提交生命周期（claim 令牌配对、早认领泊车、超时/取消/废弃、错误令牌/会话/修订拒绝、real PNG 解码准入界）与 latestObservation 折叠；来源集合严格校验默认可见 AMap 注记、显式 labels:null、零透明度隐藏源、配置漂移和 typed 失败不透传 stale；`map/map-container/tests/layer-state.spec.mjs` 三个呈现变更词（set-layer-state/set-symbol-style/set-feature-overrides）的 decode→validate→settle 正负路径、v5 版本门（v4 记录携新词/新字段只读拒绝）、撤销往返（先前可见性/符号/覆盖）、patch 组合、operationId 幂等、`feature-unknown` 零残留、imagery 层 add/remove/重放与 v8 缓存行弃置
+- unit: `map/map-container/tests/artifact-route.spec.mjs` 制品下载路由（精确 `res-…@vN`/`art-…@vN` 白名单、`forSession` 授权面、格式 MIME/文件名、digest 一致字节、未知会话/未知或松散 ref/未授权/摘要不符五路 fail closed、无 Connection 不挂载）；`map/map-container/tests/tile-route.spec.mjs` 矢量瓦片路由（`GET /api/map/tiles` query/path 解析、会话隔离、外置 `dataRef` 水合、Bounded LRU 缓存、`ETag`/`304`/`204`/`400`/`404`）；`map/map-container/tests/turn-exports.spec.mjs` 对话导出元数据的调用-结果配对、批量部分成功、失败隔离、重试去重与回放稳定；`map/map-container/tests/projection.spec.mjs` 提交协议 decode/validate/settle、plain-JSON 状态、负向准入；`map/map-container/tests/observation.spec.mjs` 观察认领/提交生命周期（claim 令牌配对、早认领泊车、超时/取消/废弃、错误令牌/会话/修订拒绝、real PNG 解码准入界）与 latestObservation 折叠；来源集合严格校验默认可见 AMap 注记、显式 labels:null、零透明度隐藏源、配置漂移和 typed 失败不透传 stale；`map/map-container/tests/layer-state.spec.mjs` 三个呈现变更词（set-layer-state/set-symbol-style/set-feature-overrides）的 decode→validate→settle 正负路径、v5 版本门（v4 记录携新词/新字段只读拒绝）、撤销往返（先前可见性/符号/覆盖）、patch 组合、operationId 幂等、`feature-unknown` 零残留、imagery 层 add/remove/重放与 v8 缓存行弃置
 - unit: `map/map-container/tests/basemap-state.spec.mjs` 覆盖 `set-basemap` CAS/并发/撤销、meta v8 门与 v6 兼容读取、v1–v5 对新词的只读拒绝、显式 `basemap` 默认值与旧缓存行拒绝及来源身份漂移拒绝；`map/map-container/tests/imagery-display-state.spec.mjs` 覆盖 `set-imagery-display` 默认值、CAS/幂等/撤销、meta v8 门与 v1–v7 旧变更词读取；`map/map-container/tests/source-overlay-render.spec.mjs` 覆盖早期影像在下、近期影像在上的叠放顺序与 source digest 身份；`map/map-container/tests/annotation-state.spec.mjs` 覆盖用户标记 create/update/delete/undo 折叠、宿主派生 id、v3 通知、幂等重试、补偿逆快照、feature 级 stale CAS、撤销候选超出 12 条摘要窗、checkpoint tail/full 重放、CAS 后置摘要、旧版本只读边界与模型词表保护；`map/map-container/tests/visual-proposal-protocol.spec.mjs` 覆盖候选记录有界解析、非概率自评、版本化 meta 拒绝未知版本；`map/map-container/tests/visual-proposal-math.spec.mjs` 用独立控制点证明点/线/面/bbox 四角同一 affine 变换并拒绝署名区/自交/跨经线；`map/map-container/tests/visual-change-protocol.spec.mjs` 覆盖两观察 identity、有界 history/comparison、共同视角与固定 release 日期、旧 checkpoint refold 和未知 meta 版本拒绝
 - unit: `map/map-container/tests/interaction-protocol.spec.mjs` 覆盖 interaction schema、动作/观察计费、`finish` 不计动作与预算快照；`map/map-container/tests/interaction-projection.spec.mjs` 覆盖显式 turn 起点、重复/倒退 start 拒绝、20/21 尝试边界、119999/120000ms 边界、时钟回拨与请求/地图同快照；`map/map-container/tests/interaction.spec.mjs` 覆盖 claim token、early claim、服务端截止裁决、超时/取消、错误 token、有界流读取与卸载后零迟到停止通知；`map/map-container/tests/map-use-math.spec.mjs` 覆盖平移方向、锚点缩放、点击像素/署名区、WGS84 反投影、参数排他性与命中字段白名单
 - unit: `map/map-container/tests/wayback-service.spec.mjs` 覆盖官方目录排序、发布日期与拍摄日期分离、局部证据、缓存及取消，并证明同日期但 provider/resolution/accuracy 不一致判 `partial`、刷新失败保留上次已验证 release、metadata 读取携带已验证目录身份且拒绝身份漂移（身份绑定各自不可变目录快照，并发新旧代交错时 in-flight 旧快照不串用新代身份，coverage 串行样本同代）；`map/map-container/tests/wayback-worker.spec.mjs` 覆盖受控 worker、瓦片失败、A-B-A 重复影像折叠、相同像素不同编码及透明像素去重、A-B-C-B 最新候选、畸形 tilemap 拒绝、目录快照漂移映射 `SOURCE_CHANGED`、256 个发布版本的请求预算、上游错误不写入宿主日志、取消与卸载，以及 transport 拒绝官方库会静默过滤的目录条目、畸形 metadata 体（含数组 `attributes`）、身份不匹配的 metadata 读取和非图片对照瓦片；`map/map-container/tests/wayback-state.spec.mjs` 覆盖固定版本恢复、比较候选持久化、权限和视窗竞态；`map/map-container/tests/wayback-source.spec.mjs` 覆盖固定 release capabilities、同源资源、五点日期与覆盖采样、缺失/unknown、取消、直调 `waybackLocal` 按 Wayback 声明预算共享总 deadline 及跨会话身份隔离。
@@ -41,7 +41,7 @@
 
 - owner: map-container 包（状态与协议基础）
 - command: `pnpm --filter @map-harness/map-container run test`
-- suites: `map/map-container/tests/projection.spec.mjs`, `map/map-container/tests/ptc-projection.spec.mjs`, `map/map-container/tests/observation.spec.mjs`, `map/map-container/tests/interaction-protocol.spec.mjs`, `map/map-container/tests/interaction-projection.spec.mjs`, `map/map-container/tests/interaction.spec.mjs`, `map/map-container/tests/map-use-math.spec.mjs`, `map/map-container/tests/layer-state.spec.mjs`, `map/map-container/tests/basemap-state.spec.mjs`, `map/map-container/tests/imagery-display-state.spec.mjs`, `map/map-container/tests/source-overlay-render.spec.mjs`, `map/map-container/tests/annotation-state.spec.mjs`, `map/map-container/tests/annotation-pending.spec.mjs`, `map/map-container/tests/sources.spec.mjs`, `map/map-container/tests/source-cache-policy.spec.mjs`, `map/map-container/tests/source-cache.spec.mjs`, `map/map-container/tests/source-image.spec.mjs`, `map/map-container/tests/source-mapserver.spec.mjs`, `map/map-container/tests/source-network.spec.mjs`, `map/map-container/tests/source-network-proxy.spec.mjs`, `map/map-container/tests/source-render-protocol.spec.mjs`, `map/map-container/tests/source-resource.spec.mjs`, `map/map-container/tests/source-route.spec.mjs`, `map/map-container/tests/source-scope.spec.mjs`, `map/map-container/tests/source-service.spec.mjs`, `map/map-container/tests/source-wmts.spec.mjs`, `map/map-container/tests/plugin.spec.mjs`, `map/map-container/tests/artifact-route.spec.mjs`, `map/map-container/tests/occurrence.spec.mjs`, `map/map-container/tests/final-state-restore.spec.mjs`, `map/map-container/tests/view-policy.spec.mjs`, `map/map-container/tests/state.spec.mjs`, `map/map-container/tests/default-open.spec.mjs`, `map/map-container/tests/wayback-service.spec.mjs`, `map/map-container/tests/wayback-worker.spec.mjs`, `map/map-container/tests/wayback-state.spec.mjs`, `map/map-container/tests/wayback-source.spec.mjs`, `map/map-container/tests/visual-proposal-protocol.spec.mjs`, `map/map-container/tests/visual-proposal-math.spec.mjs`, `map/map-container/tests/visual-change-protocol.spec.mjs`, `map/map-container/tests/visual-change-ui.spec.mjs`, `map/map-container/tests/feature-card-anchor.spec.mjs`, `map/map-container/tests/feature-card-integration.spec.mjs`, `map/map-container/tests/feature-card-placement.spec.mjs`
+- suites: `map/map-container/tests/projection.spec.mjs`, `map/map-container/tests/ptc-projection.spec.mjs`, `map/map-container/tests/observation.spec.mjs`, `map/map-container/tests/interaction-protocol.spec.mjs`, `map/map-container/tests/interaction-projection.spec.mjs`, `map/map-container/tests/interaction.spec.mjs`, `map/map-container/tests/map-use-math.spec.mjs`, `map/map-container/tests/layer-state.spec.mjs`, `map/map-container/tests/basemap-state.spec.mjs`, `map/map-container/tests/imagery-display-state.spec.mjs`, `map/map-container/tests/source-overlay-render.spec.mjs`, `map/map-container/tests/annotation-state.spec.mjs`, `map/map-container/tests/annotation-pending.spec.mjs`, `map/map-container/tests/sources.spec.mjs`, `map/map-container/tests/source-cache-policy.spec.mjs`, `map/map-container/tests/source-cache.spec.mjs`, `map/map-container/tests/source-image.spec.mjs`, `map/map-container/tests/source-mapserver.spec.mjs`, `map/map-container/tests/source-network.spec.mjs`, `map/map-container/tests/source-network-proxy.spec.mjs`, `map/map-container/tests/source-render-protocol.spec.mjs`, `map/map-container/tests/source-resource.spec.mjs`, `map/map-container/tests/source-route.spec.mjs`, `map/map-container/tests/source-scope.spec.mjs`, `map/map-container/tests/source-service.spec.mjs`, `map/map-container/tests/source-wmts.spec.mjs`, `map/map-container/tests/plugin.spec.mjs`, `map/map-container/tests/artifact-route.spec.mjs`, `map/map-container/tests/tile-route.spec.mjs`, `map/map-container/tests/health-route.spec.mjs`, `map/map-container/tests/turn-exports.spec.mjs`, `map/map-container/tests/occurrence.spec.mjs`, `map/map-container/tests/final-state-restore.spec.mjs`, `map/map-container/tests/view-policy.spec.mjs`, `map/map-container/tests/state.spec.mjs`, `map/map-container/tests/default-open.spec.mjs`, `map/map-container/tests/wayback-service.spec.mjs`, `map/map-container/tests/wayback-worker.spec.mjs`, `map/map-container/tests/wayback-state.spec.mjs`, `map/map-container/tests/wayback-source.spec.mjs`, `map/map-container/tests/visual-proposal-protocol.spec.mjs`, `map/map-container/tests/visual-proposal-math.spec.mjs`, `map/map-container/tests/visual-change-protocol.spec.mjs`, `map/map-container/tests/visual-change-ui.spec.mjs`, `map/map-container/tests/feature-card-anchor.spec.mjs`, `map/map-container/tests/feature-card-integration.spec.mjs`, `map/map-container/tests/feature-card-placement.spec.mjs`, `map/map-container/tests/externalized-layer.spec.mjs`
 - out-of-scope: 持久化 renderedRevision 回执已于 2026-10-07 交付（occurrence 级 applied/rendered/failed，见 `map-container/` browser 半 owner 行与 [map-container-binding.md](map-container-binding.md)「渲染回执」）；浏览器真实渲染画面由 composition lane 的像素用例覆盖
 
 ### `map-container/`（browser 半：occurrence/渲染身份/view tabs/手势写通道）
@@ -58,17 +58,17 @@
 - unit: `map/map-container/tests/capture.spec.mjs` `captureView` 公开截图面——成功返回 PNG dataUrl 与 viewport 快照、相机不可读时仍出图且 viewport 为 null、无视图/已销毁视图 `no-view`、SDK 不返回 `capture-timeout`（测试缩短截止时间跑真实挂起路径）、SDK 抛错 `capture-failed` 带 detail；`map/map-container/tests/observation-capture.spec.mjs` 观察捕获事务——affine 系数由真实 toMap 控制点推导、四点独立校验、DPR/旋转/非对称 padding 修正、world-wrap/场景/无效相机无地理参考、不可读相机 kind:none、标签+署名合成、逐异步边界身份校验拒绝陈旧捕获、可见/零透明影像源政策。实际 ArcGIS SDK 校准由 `map/map-container/tests/observation-control-cases.mjs`、`map/map-container/tests/observation-controls.browser.ts`、`map/map-container/tests/observation-controls.browser-qualification.mjs` 与 `map/map-container/tests/observation-control-pixels.mjs` 驱动并保留原始截图/控制点/marker 像素
 - unit: `map/map-container/tests/interaction-client.spec.mjs` 覆盖 observation fence（view/generation/revision/gesture/camera/layout）、用户接管与程序化移动的区分、claim/result/cancel 路由体；`map/map-container/tests/interaction-ui.spec.mjs` 覆盖首次动作后状态条、当前动作、停止按钮回调与窄屏可达
 - unit: `map/map-container/tests/user-change.spec.mjs` 验证用户变更接纳、`set-view` v8 编解码、即时折叠及按 operationId 幂等；`map/map-container/tests/camera-persistence.spec.mjs` 验证静止相机的持久化提交；`map/map-container/tests/panel.spec.mjs` 验证面板操作、pending 结算和派生；`map/map-container/tests/gesture.spec.mjs` 验证手势归因、限频和程序化静音；`map/map-container/tests/occurrence.spec.mjs` 验证每个具体视图的相机结算、替换隔离和渲染回执顺序。
-- integration: `map/arcgis-mcp/tests/composition.e2e.mjs` 用固定瓦片和模型替身跑真实 Loader、Session 与 ArcGIS，覆盖视图复用、离线提示下本机重连、最终相机和图层状态恢复、拖拽与滚轮后的视窗上报、面板用户直写、标记绘制及导出、连续观察与地图操作、自主导入、分类色块与画布像素、下载和 POI 失败。共享 consumer 的代际与卸载由 `packages/api/session-controller/tests/client-apply.client.spec.ts` 验证。
+- integration: `map/arcgis-mcp/tests/composition.e2e.mjs` 用固定瓦片和模型替身跑真实 Loader、Session 与 ArcGIS，覆盖视图复用、离线提示下本机重连、最终相机和图层状态恢复、拖拽与滚轮后的视窗上报、面板用户直写、标记绘制及导出、连续观察与地图操作、自主导入、分类色块与画布像素、下载、POI 失败、`GET /api/map/health` 六平面脱敏健康检查、`> 16 KiB` 目录 GeoJSON 图层外置 `dataRef` 经 `/api/map/artifact` 浏览器水合渲染，以及 `wave3:` 用例验证会话隔离 `GET /api/map/tiles` MVT 编码/缓存（`200`/`304`/`204`/`404`）与严格 CSP 只读 `GET /api/map/mcp-apps`。共享 consumer 的代际与卸载由 `packages/api/session-controller/tests/client-apply.client.spec.ts` 验证。
 - Loader: `map/tests/built-smoke.spec.mjs` `lib/client.js` closure-factory banner（Web module loader 真实消费形态）
 - snapshot: `map/arcgis-mcp/tests/expected/session-map.json` 由 `spatial workflow: facility coverage comparison reaches the map, linked table and export` 真实 Web 用例消费：重放 `snapshots/session/map-facility-decision` 的已录制模型决策，执行真实工具并比对对话入口、唯一地图页签/画布/引擎与 sessionId 绑定；fixture 显式使用 controlled-lattice 和固定瓦片，不继承部署的路网供应商。像素分类仍归 `rendered pixels` 用例
 - numeric: none — 浏览器半不承载解析数值；投影换算由 ArcGIS 引擎承担，归属数值语义 owner；手势观察仅携带相机摘要（display WKID 自描述），不做坐标换算声明
 - perf: none — 帧预算未建立；见 out-of-scope 表
 - ops: `map/map-container/tests/occurrence-lifecycle.spec.mjs` 取消加载、部分挂载失败清理和重试；`default-open.spec.mjs` 默认打开、提交后协调、重复页签收敛、会话隔离及 dispose；手势拒绝语义见 gesture.spec
-- unit: `map/map-container/tests/mapbox-control-css.spec.mjs` 以官方 `mapbox-gl@3` CSS 离线副本逐字节钉住 `mapboxgl-ctrl-group` 几何（32px 按钮、4px 圆角、2px rgba 外圈、#ddd 分隔、#eee hover、#0096ff focus）与五个 `mapbox-ctrl` SVG data URI；`map/map-container/tests/mapbox-control-api.spec.mjs` 覆盖 `MapOccurrence.zoomBy`/`resetBearing`/`mapControlState` 的 no-view 拒绝、步长 clamp 与 scale 回退；`map/map-container/tests/mapbox-controls.spec.mjs` 覆盖四组控件 DOM、图标槽、相机接线、罗盘旋转与紧凑归属展开；`map/map-container/tests/mapbox-controls-mount.spec.mjs` 锁定挂载点与指针穿透；`map/map-container/tests/mapbox-controls-browser.spec.mjs` 在真实 Chromium 1280/390 下读取计算样式并真实点击缩放、罗盘与归属，另产出 `mapbox-ctrl` 截图; `map/map-container/tests/layer-panel-layout.spec.mjs` 钉住 `data-mapbox-panel-row` 的 Studio 行解剖与共享几何
+- unit: `map/map-container/tests/mapbox-control-css.spec.mjs` 以官方 `mapbox-gl@3` CSS 离线副本逐字节钉住 `mapboxgl-ctrl-group` 几何（32px 按钮、4px 圆角、2px rgba 外圈、#ddd 分隔、#eee hover、#0096ff focus）与五个 `mapbox-ctrl` SVG data URI；`map/map-container/tests/mapbox-control-api.spec.mjs` 覆盖 `MapOccurrence.zoomBy`/`resetBearing`/`mapControlState` 的 no-view 拒绝、步长 clamp 与 scale 回退；`map/map-container/tests/mapbox-controls.spec.mjs` 覆盖四组控件 DOM、图标槽、相机接线、罗盘旋转与紧凑归属展开；`map/map-container/tests/mapbox-controls-mount.spec.mjs` 锁定挂载点与指针穿透；`map/map-container/tests/mapbox-controls-browser.spec.mjs` 在真实 Chromium 1280/390 下读取计算样式并真实点击缩放、罗盘与归属，另产出 `mapbox-ctrl` 截图; `map/map-container/tests/layer-panel-layout.spec.mjs` 钉住 `data-mapbox-panel-row` 的 Studio 行解剖与共享几何；`map/map-container/tests/engine-adapter.spec.mjs` 覆盖 `MapEngineRegistry`、`createArcgisEngineAdapter`、`createVectorTileHeadlessAdapter` 与 `mountMapOccurrence` 的延迟加载及无 ArcGIS 头端降级
 
 - owner: map-container 包（browser 半）
 - command: `pnpm --filter @map-harness/arcgis-mcp run test:composition`
-- suites: `map/map-container/tests/panel-interactions.spec.mjs`, `map/map-container/tests/panel.spec.mjs`, `map/map-container/tests/occurrence.spec.mjs`, `map/map-container/tests/basemap-client.spec.mjs`, `map/map-container/tests/labeling.spec.mjs`, `map/map-container/tests/popup.spec.mjs`, `map/map-container/tests/occurrence-lifecycle.spec.mjs`, `map/map-container/tests/gesture.spec.mjs`, `map/map-container/tests/state.spec.mjs`, `map/map-container/tests/default-open.spec.mjs`, `map/map-container/tests/arcgis-doubles.mjs`, `map/map-container/tests/map-theme.spec.mjs`, `map/map-container/tests/tool-cards.spec.mjs`, `map/map-container/tests/user-change.spec.mjs`, `map/map-container/tests/annotation-drawing.spec.mjs`, `map/map-container/tests/annotation-ui.spec.mjs`, `map/map-container/tests/annotation-pending.spec.mjs`, `map/map-container/tests/visual-proposal-ui.spec.mjs`, `map/map-container/tests/visual-change-ui.spec.mjs`, `map/map-container/tests/label-overlay.spec.mjs`, `map/map-container/tests/viewport.spec.mjs`, `map/map-container/tests/capture.spec.mjs`, `map/map-container/tests/observation-capture.spec.mjs`, `map/map-container/tests/interaction-client.spec.mjs`, `map/map-container/tests/interaction-ui.spec.mjs`, `map/map-container/tests/wayback-panel.spec.mjs`, `map/map-container/tests/wayback-browser.spec.mjs`, `map/map-container/tests/imagery-period-ui.spec.mjs`, `map/map-container/tests/card-audit.spec.mjs`, `map/map-container/tests/annotation-layout.spec.mjs`, `map/map-container/tests/imagery-layout.spec.mjs`
+- suites: `map/map-container/tests/panel-interactions.spec.mjs`, `map/map-container/tests/panel.spec.mjs`, `map/map-container/tests/occurrence.spec.mjs`, `map/map-container/tests/engine-adapter.spec.mjs`, `map/map-container/tests/basemap-client.spec.mjs`, `map/map-container/tests/labeling.spec.mjs`, `map/map-container/tests/popup.spec.mjs`, `map/map-container/tests/occurrence-lifecycle.spec.mjs`, `map/map-container/tests/gesture.spec.mjs`, `map/map-container/tests/state.spec.mjs`, `map/map-container/tests/default-open.spec.mjs`, `map/map-container/tests/arcgis-doubles.mjs`, `map/map-container/tests/map-theme.spec.mjs`, `map/map-container/tests/tool-cards.spec.mjs`, `map/map-container/tests/user-change.spec.mjs`, `map/map-container/tests/annotation-drawing.spec.mjs`, `map/map-container/tests/annotation-ui.spec.mjs`, `map/map-container/tests/annotation-pending.spec.mjs`, `map/map-container/tests/visual-proposal-ui.spec.mjs`, `map/map-container/tests/visual-change-ui.spec.mjs`, `map/map-container/tests/label-overlay.spec.mjs`, `map/map-container/tests/viewport.spec.mjs`, `map/map-container/tests/capture.spec.mjs`, `map/map-container/tests/observation-capture.spec.mjs`, `map/map-container/tests/interaction-client.spec.mjs`, `map/map-container/tests/interaction-ui.spec.mjs`, `map/map-container/tests/wayback-panel.spec.mjs`, `map/map-container/tests/wayback-browser.spec.mjs`, `map/map-container/tests/imagery-period-ui.spec.mjs`, `map/map-container/tests/card-audit.spec.mjs`, `map/map-container/tests/annotation-layout.spec.mjs`, `map/map-container/tests/imagery-layout.spec.mjs`
 - suites (camera and restore): `map/map-container/tests/camera-persistence.spec.mjs`, `map/map-container/tests/final-state-restore.spec.mjs`
 - suites (feature card): `map/map-container/tests/feature-card-anchor.spec.mjs`, `map/map-container/tests/feature-card-integration.spec.mjs`, `map/map-container/tests/feature-card-layout.spec.mjs`, `map/map-container/tests/feature-card-placement.spec.mjs`
 - suites (layer panel): `map/map-container/tests/layer-panel-layout.spec.mjs`, `map/map-container/tests/panel-drag.spec.mjs`, `map/map-container/tests/unified-panel-sections.spec.mjs`
@@ -94,7 +94,7 @@
 - unit: `map/tools/tests/map-tools.spec.mjs` 工具定义/工作区绑定/错误面；`map/tools/tests/layer-tools.spec.mjs` `layer_set_state`/`layer_set_style` 真实 Session+投影链路（批量单修订、expected_revision 过期、取消零变更、预设/auto 展开与透明度档位、覆盖未知 id 拒绝、heatmap 非点/已分类拒绝、collab upsert/update 保留呈现字段、tile_url 准入与凭据/query/userinfo 拒绝、imagery 层入投影与 wire）；`map/tools/tests/catalog-chain.spec.mjs` catalog 链路（真实 catalog 服务）
 - unit: `map/tools/tests/basemap-admission.spec.mjs` + `basemap-tools.spec.mjs` 覆盖模型自动化许可、目录/兼容性/并发修订检查与两个底图工具双入口语义；`basemap-tools.spec.mjs` 另覆盖 `map_set_imagery` 的省略保持、三层显隐/透明度折叠、固定 release 选择与清除、许可/参数拒绝；`map/tools/tests/mcp-tools.spec.mjs` 与 `presentation.spec.mjs` 覆盖 `map_set_imagery` 的 MCP 目录身份与展示字典；`map/tools/tests/annotation-protection.spec.mjs` 覆盖 map_draw/patch/remove/undo 与协同入口命名 `user-annotations` 的准入拒绝、annotation-only GeoJSON 导出冻结 revision/source 元数据/白名单属性与跨会话制品解析拒绝
 - unit: `map/tools/tests/map-use.spec.mjs` 覆盖 `map_use` 单动作解析、observation 消费、候选接受/接管先后顺序、SDK 返回值的宿主派生、stale/非 affine/来源拒绝、中途撤权、默认截图拒绝、动作/观察预算、伪造通知、旧/未来缓存重折叠、checkpoint/full replay 与 `finish` 边界；`map/tools/tests/visual-observation.spec.mjs` 覆盖 `map_observe` 每 turn 观察预算，并锁定默认可见 AMap 注记的完整来源列表、截图授权与部署 capturePolicy 分离、隐藏/零透明来源不参与、显式 labels-off 不继承默认授权、来源配置 typed 失败和附件保存后配置 drift；`map/tools/tests/map-markup.spec.mjs` 覆盖 `map_markup` 的会话/观察配对、持久附件摘要复核、独立 WGS84 投影、跨会话/过期/非 affine/恶意输入拒绝、一次折叠与重复结果零残留；`map/tools/tests/visual-change-tools.spec.mjs` 用 sharp 真 PNG 覆盖双图顺序、固定 release/来源/sha256 复核、共同 affine、comparison/candidate meta、单一候选上限、取消/伪造字节/未知 comparison/重复批次不落盘
-- unit: `map/tools/tests/refine-tools.spec.mjs` 覆盖 `map_refine_aoi`：真实足迹替换矩形候选并按排序选取与署名，空结果与来源失败保留原候选，目录身份行与 map change 许可一致
+- unit: `map/tools/tests/refine-tools.spec.mjs` 覆盖 `map_refine_aoi`：真实足迹替换矩形候选并按排序选取与署名，空结果与来源失败保留原候选，目录身份行与 map change 许可一致；`map/tools/tests/tool-discovery.spec.mjs` 覆盖单源参数 schema 导出、`compact`/`full` 工具面切换、`compact` 顶级 schema 字节上限（<=35,000 B）、`spatial_tool_search`/`spatial_tool_call` 检索与代理分派、teammate 写护栏解包以及四组空间投影对代理调用的等价折叠
 - integration: `map/arcgis-mcp/tests/arcgis-mcp.spec.mjs` catalog↔handler、execution token 绑定；`map/tools/tests/run-tools.spec.mjs` run_submit/get/cancel 链路（真实 catalog+accessibility 服务；`properties.id` 绑定、跨资源位置回退、显式 id 冲突拒绝、`run_get` 具名计算诊断）；`map/tools/tests/layer-workbench.spec.mjs` 跨工具联动链（导入确认两段→resolve→成层→样式/状态→导出 digest→保存→关闭重开恢复；畸形导入零残留、过期修订拒绝、revoked 源导出拒绝）；`map/tools/tests/ptc-team-concurrency.spec.mjs` 真实 `NodePtcRuntime`/`AgentLoop`/`TeamService`/`SubagentRuntime`/投影上的并发 `map_run_code` 与 Agent Team teammate 只读 Lead 地图访问/Lead 独占写入隔离
 - Loader: `map/tests/loader-smoke.spec.mjs` native 工具面组合；`map/tests/built-smoke.spec.mjs` `tools/lib/mcp.js` 入口
 - snapshot: `snapshots/session/map-analyst-turn`（keyed 已建立）：map_* 工具 schema 全量进入录制 pin 头，map_add_layer 真实调用链录制并 keyless 回放（见「门禁归属」）
@@ -105,7 +105,7 @@
 
 - owner: map-tools 包
 - command: `pnpm --filter @map-harness/map-tools run test`
-- suites: `map/tools/tests/map-tools.spec.mjs`, `map/tools/tests/basemap-admission.spec.mjs`, `map/tools/tests/basemap-tools.spec.mjs`, `map/tools/tests/annotation-protection.spec.mjs`, `map/tools/tests/presentation.spec.mjs`, `map/tools/tests/layer-tools.spec.mjs`, `map/tools/tests/layer-workbench.spec.mjs`, `map/tools/tests/mcp-tools.spec.mjs`, `map/tools/tests/catalog-chain.spec.mjs`, `map/tools/tests/import-csv.spec.mjs`, `map/tools/tests/import-kml.spec.mjs`, `map/tools/tests/import-shapefile.spec.mjs`, `map/tools/tests/import-admission.spec.mjs`, `map/tools/tests/data-import.spec.mjs`, `map/tools/tests/data-serialization.spec.mjs`, `map/tools/tests/data-export.spec.mjs`, `map/tools/tests/data-discovery.spec.mjs`, `map/tools/tests/online-discovery.spec.mjs`, `map/tools/tests/online-discovery-live.spec.mjs`, `map/tools/tests/catalog-merge.spec.mjs`, `map/tools/tests/map-workflow.spec.mjs`, `map/tools/tests/source-method-parity.spec.mjs`, `map/tools/tests/visual-observation.spec.mjs`, `map/tools/tests/map-use.spec.mjs`, `map/tools/tests/map-markup.spec.mjs`, `map/tools/tests/visual-change-tools.spec.mjs`, `map/tools/tests/spatial-workflow.spec.mjs`, `map/tools/tests/geo.spec.mjs`, `map/tools/tests/numeric-answers.spec.mjs`, `map/tools/tests/run-tools.spec.mjs`, `map/tools/tests/stat-tools.spec.mjs`, `map/tools/tests/viz-tools.spec.mjs`, `map/tools/tests/capability-index.spec.mjs`, `map/tools/tests/ptc-team-concurrency.spec.mjs`
+- suites: `map/tools/tests/map-tools.spec.mjs`, `map/tools/tests/basemap-admission.spec.mjs`, `map/tools/tests/basemap-tools.spec.mjs`, `map/tools/tests/annotation-protection.spec.mjs`, `map/tools/tests/presentation.spec.mjs`, `map/tools/tests/layer-tools.spec.mjs`, `map/tools/tests/layer-workbench.spec.mjs`, `map/tools/tests/mcp-tools.spec.mjs`, `map/tools/tests/catalog-chain.spec.mjs`, `map/tools/tests/import-csv.spec.mjs`, `map/tools/tests/import-kml.spec.mjs`, `map/tools/tests/import-shapefile.spec.mjs`, `map/tools/tests/import-admission.spec.mjs`, `map/tools/tests/data-import.spec.mjs`, `map/tools/tests/data-serialization.spec.mjs`, `map/tools/tests/data-export.spec.mjs`, `map/tools/tests/data-discovery.spec.mjs`, `map/tools/tests/online-discovery.spec.mjs`, `map/tools/tests/online-discovery-live.spec.mjs`, `map/tools/tests/catalog-merge.spec.mjs`, `map/tools/tests/map-workflow.spec.mjs`, `map/tools/tests/source-method-parity.spec.mjs`, `map/tools/tests/visual-observation.spec.mjs`, `map/tools/tests/map-use.spec.mjs`, `map/tools/tests/map-markup.spec.mjs`, `map/tools/tests/visual-change-tools.spec.mjs`, `map/tools/tests/spatial-workflow.spec.mjs`, `map/tools/tests/geo.spec.mjs`, `map/tools/tests/numeric-answers.spec.mjs`, `map/tools/tests/run-tools.spec.mjs`, `map/tools/tests/stat-tools.spec.mjs`, `map/tools/tests/viz-tools.spec.mjs`, `map/tools/tests/capability-index.spec.mjs`, `map/tools/tests/ptc-team-concurrency.spec.mjs`, `map/tools/tests/tool-discovery.spec.mjs`, `map/tools/tests/externalized-layer-tools.spec.mjs`
 - out-of-scope: 向量检索、外部知识图谱和独立语义服务（当前只覆盖关系表、关键词/别名检索与现有 `catalog_resolve` 接线）
 
 ### `tools/`（geo_* 空间分析与数值）
@@ -127,7 +127,7 @@
 
 - unit: `map/arcgis-mcp/tests/arcgis-mcp.spec.mjs` catalog 注册/未知重复缺失拒绝/transport；`map/arcgis-mcp/tests/visual-change-mcp-fixture.mjs` 以两份真实 PNG 与两条已接受 Wayback observation 支撑 `map_compare_views` 的 runtime.service 真调用，断言 MCP content 恰有两个按 before/after 排列的 `resource_link`；`map/arcgis-mcp/tests/visual-change-live.spec.mjs` 锁住显式开关、spec decision、model/budget/authority 双闸门及未授权时 relay/browser/模型图片零副作用，不把默认 skip 冒充真模型理解
 - unit: `map/arcgis-mcp/tests/map-use-live.spec.mjs` 对真实模型验收的记录代理验证SSE终止前/后断流的相反判定，并验证点击oracle使用fixture多边形而非固定半径圆
-- unit: `map/arcgis-mcp/tests/map-use-replay.spec.mjs` 校验完整会话派生、观察身份配对、过期与伪造结果拒绝
+- unit: `map/arcgis-mcp/tests/map-use-replay.spec.mjs` 校验完整会话派生、观察身份配对、过期与伪造结果拒绝；`map/arcgis-mcp/tests/mcp-apps.spec.mjs` 覆盖 SEP-1865 `ui://map-harness/map-state-viewer` MCP 资源注册/读取、`GET /api/map/mcp-apps` 清单/HTML 与严格 CSP 头，以及只读工具桥拒绝所有地图写/变更工具
 - integration: `composition.e2e.mjs` 的 `map use: render-wait` 用瓦片加载barrier保持已接受修订未rendered，证明省略expected_revision的观察不会提前提交截图，释放后才发布新修订图像；工具单测补齐来源/候选/接管后版本区别、旧结果文本重放及turn截止对较长捕获窗口的约束
 - integration: `map/arcgis-mcp/tests/composition.e2e.mjs` 的 `map use replay:` 从隔离的受控模型原生 Session 派生脚本，在第二个真实客户端核对图像摘要、修订、控制点、点击与重启恢复；该测试不证明真实模型视觉决策，也不是仓库持久 recorded-session snapshot
 - integration: 同上 execution token 绑定真实 `ToolExecution` 会话；`lifecycle.spec.mjs` 真实插件挂载；`map/arcgis-mcp/tests/composition.e2e.mjs` 的 `map observation` 用例通过测试 Loader、真实 ArcGIS SDK、生成瓦片与 fixture-owned 本地模型验证 revision 0/2 截图及原生 inline image tool_result，`map basemap` 用例验证受控来源、面板注记、模型状态读取与第二 Loader replay
@@ -142,8 +142,8 @@
 
 - owner: arcgis-mcp 包
 - command: `pnpm --filter @map-harness/arcgis-mcp run test`
-- suites: `map/arcgis-mcp/tests/arcgis-mcp.spec.mjs`, `map/arcgis-mcp/tests/lifecycle.spec.mjs`, `map/arcgis-mcp/tests/map-use-live.spec.mjs`, `map/arcgis-mcp/tests/map-use-replay.spec.mjs`
-- out-of-scope: 已部署远程端点运维（跨进程/远程 transport 接入能力由 mcp-transport 承载）
+- suites: `map/arcgis-mcp/tests/arcgis-mcp.spec.mjs`, `map/arcgis-mcp/tests/lifecycle.spec.mjs`, `map/arcgis-mcp/tests/mcp-apps.spec.mjs`, `map/arcgis-mcp/tests/map-use-live.spec.mjs`, `map/arcgis-mcp/tests/map-use-replay.spec.mjs`
+- out-of-scope: 已部署远程端点运维
 
 ### `client-ui-brand/`（侧栏品牌行）
 
@@ -252,9 +252,9 @@
 
 ### `spatial-storage/`（存储迁移/备份/引用保护/清理）
 
-- unit: `map/spatial-storage/tests/gc.spec.mjs` 已发布版本 GC——reader pin（幂等/拒绝/保护边呈现）、release 终结（幂等/未知目标/非字节 kind 拒绝）、回收（字节+行+标记原子清退、读取显式 missing）、执行期 pin 复核跳过、未释放零引用不回收、会话引用边保护、并发 lease-held、备份恢复搬迁后标记与相对路径可解析；`map/spatial-storage/tests/migrate.spec.mjs` 迁移阶梯（forward/幂等/失败回滚/dry-run 只读/未来版本拒绝/checksum）；`map/spatial-storage/tests/recovery.spec.mjs` 缺文件/digest 不符/权限变化/未来版本/无父 fork 的分层报告；`map/spatial-storage/tests/sessions.spec.mjs` 会话库布局（路径方案/`invalid-session-id` 拒绝/逐库迁移与 backup-before-write/清单从 sessions/ 派生并跳过外来项/显式 drop 单库删除且不跟随符号链接/根级旧共享库不读不删）
+- unit: `map/spatial-storage/tests/gc.spec.mjs` 已发布版本 GC——reader pin（幂等/拒绝/保护边呈现）、release 终结（幂等/未知目标/非字节 kind 拒绝）、回收（字节+行+标记原子清退、读取显式 missing）、执行期 pin 复核跳过、未释放零引用不回收、会话引用边保护、并发 lease-held、备份恢复搬迁后标记与相对路径可解析；`map/spatial-storage/tests/migrate.spec.mjs` 迁移阶梯（forward/幂等/失败回滚/dry-run 只读/未来版本拒绝/checksum）；`map/spatial-storage/tests/recovery.spec.mjs` 缺文件/digest 不符/权限变化/未来版本/无父 fork 的分层报告；`map/spatial-storage/tests/sessions.spec.mjs` 会话库布局（路径方案/`invalid-session-id` 拒绝/逐库迁移与 backup-before-write/清单从 sessions/ 派生并跳过外来项/显式 drop 单库删除且不跟随符号链接/根级旧共享库不读不删）；`map/spatial-storage/tests/duckdb.spec.mjs` 每会话隔离 `spatial.duckdb`（0700/0600 权限、离线零网络 SQL+Parquet、符号链接拒绝与 close 静止排水）
 - integration: `map/spatial-storage/tests/backup.spec.mjs` bundle staging→verify→publish 与分层恢复（不覆盖、冲突保留、恢复到新位置后引用可解析、旧 Session 字节不变）；`map/spatial-storage/tests/lifecycle.spec.mjs` 引用图保护/清理 TOCTOU/活动写入保护；`map/spatial-storage/tests/session-lifecycle.spec.mjs` 每会话生命周期（首用建库/逐库 SIGKILL 崩溃回滚且邻居不动/恢复扫描按库/staging 与孤儿清理仅在本库/默认全保留 + 显式 drop）
-- Loader: none — 纯库无 plugin 行；catalog/artifact provider 尚未落地，其 patch 行落地后评估 Loader 验收
+- Loader: `map/tests/topology.spec.mjs` 依赖方向；`map/tests/build-exports.spec.mjs` 运行时包出口清单；纯库无独立 plugin 行，由 `spatial-catalog` 挂载其 per-session SQLite/DuckDB 能力并在 `map/tests/loader-smoke.spec.mjs` 验证 profile 链接集
 - snapshot: none — 无模型可见/协议可见输出；报告均为程序化 API 返回值
 - numeric: none — sha256/字节计数为确定性 fixture，不承载几何数值语义
 - perf: none — 本地单写者无既定预算；见 out-of-scope 表
@@ -262,7 +262,7 @@
 
 - owner: @map-harness/spatial-storage 包
 - command: `pnpm --filter @map-harness/spatial-storage run test`
-- suites: `map/spatial-storage/tests/gc.spec.mjs`, `map/spatial-storage/tests/migrate.spec.mjs`, `map/spatial-storage/tests/backup.spec.mjs`, `map/spatial-storage/tests/lifecycle.spec.mjs`, `map/spatial-storage/tests/recovery.spec.mjs`, `map/spatial-storage/tests/sessions.spec.mjs`, `map/spatial-storage/tests/session-lifecycle.spec.mjs`
+- suites: `map/spatial-storage/tests/gc.spec.mjs`, `map/spatial-storage/tests/migrate.spec.mjs`, `map/spatial-storage/tests/backup.spec.mjs`, `map/spatial-storage/tests/lifecycle.spec.mjs`, `map/spatial-storage/tests/recovery.spec.mjs`, `map/spatial-storage/tests/sessions.spec.mjs`, `map/spatial-storage/tests/session-lifecycle.spec.mjs`, `map/spatial-storage/tests/duckdb.spec.mjs`, `map/spatial-storage/tests/mvt.spec.mjs`
 - out-of-scope: 跨网络/对象存储备份与密钥轮换（部署包扩展）。
 
 ### `spatial-catalog/`（版本化目录/不可变导入/产物发布/store 服务）
@@ -283,17 +283,18 @@
 ### `spatial-context/`（owner：DecisionFrame/上下文注入/方法卡/预算）
 
 - unit: `map/spatial-context/tests/frame.spec.mjs` 来源权限（仅真实 user/message 可改目标）、plan 冲突检查、有界记录；`map/spatial-context/tests/budget.spec.mjs` 预算 preflight/不可重置/补救上限；`map/spatial-context/tests/method-discovery.spec.mjs` 十一张方法卡的按需发现（含单图 visual-candidates 与双图 visual-change-candidates）、数据前提、单位、限制与停止条件，负例拒绝缓冲冒充路网、未知 CRS、无分母率与相关冒充因果；双图卡用排他顺序证据锁住单图请求不会误选两期链路，且不把发布日当拍摄日
-- unit: `map/spatial-context/tests/basemap-context.spec.mjs` 验证基础/注记标题进入快照、两个底图工具与两个双图比较工具计入框架工具表、未确认变化候选行不冒充已确认变化
+- unit: `map/spatial-context/tests/basemap-context.spec.mjs` 验证基础/注记标题进入快照、两个底图工具与两个双图比较工具计入框架工具表、未确认变化候选行不冒充已确认变化；`map/spatial-context/tests/observation-pruning.spec.mjs` 验证 `agent/pre-step` 对 superseded `map_observe` 内联图像的确定性 `image/offload` 剪枝、增量游标零全表重扫、活跃 `map_compare_views` 图对与 `user/message` 图像豁免以及幂等重放
 - integration: `map/spatial-context/tests/projection.spec.mjs` 真实 Session 折叠（goal/plan/证据/资源/注入/预算）+ 与 map-tools producer codec 的 parity；`map/spatial-context/tests/snapshot.spec.mjs` 基线/增量组成、digest 去重、方法卡选择、停止建议
 - Loader: `map/tests/loader-smoke.spec.mjs` `spatial-context` insert 行 + `spatial-context/agent` preset 行；`map/tests/built-smoke.spec.mjs` built `index.js`/`agent.js` 入口契约；`map/tests/topology.spec.mjs` 依赖方向（tools→spatial-context→map-container）
 - snapshot: `map/spatial-context/tests/loop.spec.mjs` keyless 真实 loop 模型请求快照（mock adapter 断言实际请求内嵌的基线/增量文本）；`snapshots/session/map-analyst-turn`（keyed 已建立）：预注入器（`spatial-context/agent`）在录制组合内，基线+增量注入文本随录制会话 keyless 逐字节回放——墙钟 elapsed 预算行、随体 digest 与被其字宽牵动的 context 计数由快照 identity 层归一化为 `{{elapsed}}`/`{{digest:n}}`/`{{contextBytes}}` 占位，其余预算计数保持回归可见（见「门禁归属」）
 - numeric: none — 上下文注入不承载几何数值
 - perf: none — 成本记录而非硬门禁；预算为硬计数/字节/时间限制
-- ops: `map/spatial-context/tests/loop.spec.mjs` 取消/空首步/reject 不自启不预提交、compaction 后同 goal 重建基线、fork 重放预算
+- ops: `map/spatial-context/tests/loop.spec.mjs` 取消/空首步/reject 不自启不预提交、compaction 后同 goal 重建基线、fork 重放预算、Host 重载与磁盘恢复、目录撤权审计
+- performance: `map/spatial-context/tests/visible-snapshots.spec.mjs` 检查已构建入口的追加扫描、解析次数与旧快照解析兼容性
 
 - owner: `@map-harness/spatial-context` 包
 - command: `pnpm --filter @map-harness/spatial-context run test`
-- suites: `map/spatial-context/tests/frame.spec.mjs`, `map/spatial-context/tests/budget.spec.mjs`, `map/spatial-context/tests/method-discovery.spec.mjs`, `map/spatial-context/tests/basemap-context.spec.mjs`, `map/spatial-context/tests/projection.spec.mjs`, `map/spatial-context/tests/snapshot.spec.mjs`, `map/spatial-context/tests/loop.spec.mjs`
+- suites: `map/spatial-context/tests/frame.spec.mjs`, `map/spatial-context/tests/budget.spec.mjs`, `map/spatial-context/tests/method-discovery.spec.mjs`, `map/spatial-context/tests/basemap-context.spec.mjs`, `map/spatial-context/tests/projection.spec.mjs`, `map/spatial-context/tests/snapshot.spec.mjs`, `map/spatial-context/tests/loop.spec.mjs`, `map/spatial-context/tests/visible-snapshots.spec.mjs`, `map/spatial-context/tests/observation-pruning.spec.mjs`
 - out-of-scope: 自然语言授权判定器（明确不建）；真实供应商费用计费（预算只作估算记录）
 
 
@@ -314,7 +315,7 @@
 
 ### `spatial-statistics/`（owner：统计契约/置换检验/时空模式/证据谱系）
 
-- unit: `map/spatial-statistics/tests/contract.spec.mjs` spec 校验（一次返回全部 issue、时间前推/嵌套/词表拒绝）与摘要确定性；`map/spatial-statistics/tests/stats.spec.mjs` Moran/LISA/Gi\* 对照独立稠密实现、9! 全枚举核对置换机制、Cliff–Ord 大样本收敛、种子逐位复现、not_applicable 拒绝（常数场/单元不足/零邻居/孤岛）
+- unit: `map/spatial-statistics/tests/contract.spec.mjs` spec 校验（一次返回全部 issue、时间前推/嵌套/词表拒绝）与摘要确定性；`map/spatial-statistics/tests/stats.spec.mjs` Moran/LISA/Gi\* 对照独立稠密实现、9! 全枚举核对置换机制、Cliff–Ord 大样本收敛、种子逐位复现、not_applicable 拒绝（常数场/单元不足/零邻居/孤岛）；`map/spatial-statistics/tests/weights-scale.spec.mjs` 球面空间网格邻居索引对照朴素 $O(N^2)$ 逐位相等（聚簇/跨日界线/高纬/极区）及万点亚秒与 DuckDB 表加载
 - integration: `map/spatial-statistics/tests/patterns.spec.mjs` change/cluster/flow 解析答案（缺窗 unknown、迟到排除、稀疏拒绝、DBSCAN 精确分配、断链不插补、留出漂移/Jaccard 手算）；`map/spatial-statistics/tests/evidence.spec.mjs` 谱系分组不重复计证据、多尺度阶梯逐档重算与符号分歧公开、图例域从冻结结果一次性导出
 - Loader: `map/tests/loader-smoke.spec.mjs` wrapper 链接集含 `spatial-statistics`；`map/tests/built-smoke.spec.mjs` built `index.js` 入口契约与生成声明 JSDoc
 - snapshot: `snapshots/session/map-analyst-turn` pin 头收录 stats_*/pattern_* schema（模型可见面）；统计 content 行为未录制，由 focused spec 继续（见「门禁归属」通道边界）
@@ -324,7 +325,7 @@
 
 - owner: `@map-harness/spatial-statistics` 包
 - command: `pnpm --filter @map-harness/spatial-statistics run test`
-- suites: `map/spatial-statistics/tests/contract.spec.mjs`, `map/spatial-statistics/tests/stats.spec.mjs`, `map/spatial-statistics/tests/patterns.spec.mjs`, `map/spatial-statistics/tests/evidence.spec.mjs`, `map/tools/tests/stat-tools.spec.mjs`
+- suites: `map/spatial-statistics/tests/contract.spec.mjs`, `map/spatial-statistics/tests/stats.spec.mjs`, `map/spatial-statistics/tests/patterns.spec.mjs`, `map/spatial-statistics/tests/evidence.spec.mjs`, `map/spatial-statistics/tests/weights-scale.spec.mjs`, `map/tools/tests/stat-tools.spec.mjs`
 - out-of-scope: 外部成熟统计 provider 接入（后续阶段；工作区内无该依赖，根 lockfile 变更超出 map 层边界）；栅格 zonal 与服务器大数据分块（负载证据具备后引入）；本包 content 行为流录制（keyed 通道已建立，schema 面在 `snapshots/session/map-analyst-turn`，见「门禁归属」）
 
 ### `spatial-decision/`（owner：归因/预测/方案优化契约与计算）
@@ -400,26 +401,11 @@
 - owner: `@map-harness/spatial-realtime` 包（实时流与时序更新）
 - command: `pnpm --filter @map-harness/spatial-realtime run test`
 - suites: `map/spatial-realtime/tests/contract.spec.mjs`, `map/spatial-realtime/tests/runtime.spec.mjs`, `map/spatial-realtime/tests/checkpoint.spec.mjs`, `map/tools/tests/stream-tools.spec.mjs`, `map/map-container/tests/stream-display.spec.mjs`
-- out-of-scope: push 通道/后台线程（pull 驱动，不逐事件唤醒模型）；无限保留（checkpoint 与保留窗口全部有界）；本包 content 行为流录制（keyed 通道已建立，schema 面在 `snapshots/session/map-analyst-turn`，见「门禁归属」）。真实流供应商接入与多源融合由 `stream-providers/` 拥有，经 `advanceLive` 向本运行时交付批次。
-
-### `stream-providers/`（真实流供应商 owner：SSE/completions 双族接入/停靠读取有界轮/cc-switch 具名凭据/多源融合水位/执行轮解析）
-
-- unit: `map/stream-providers/tests/contract.spec.mjs` 版本词表与界桩（id/凭据引用/sse/completions 逐字段越界具名拒绝、九结局闭合枚举、fusion 2..8 源界与悬空源名拒绝）；`map/stream-providers/tests/sse.spec.mjs` 真实 loopback SSE 九结局全覆盖（burst 读取/配额停读续读/干净关闭/开超时/401/unreachable/坏 content-type/坏 UTF-8 与坏 JSON 流违规/未认证 feed）；`map/stream-providers/tests/completions.spec.mjs` token 增量组装跨轮持久、`[DONE]` 干净终态、协议块与叙述行分离计数、坏 JSON 块流违规、error 块、开超时与 401；`map/stream-providers/tests/fusion.spec.mjs` 脚本化语义（滞后源压水位、eventTime/声明序/到达序稳定释放、命名空间同 id 不冲突、满队不读线、暂停冻结队列、offline 源退出水位、全失败 offline 轮、越预算溢出携带零丢失、终结源不约束）
-- integration: `map/stream-providers/tests/fusion.spec.mjs` 双真实 loopback 源真喂 `StreamRuntime.advanceLive`（滞后水位压尾、暂停解绑、9/9 admitted/processed、重投递去重吸收）；`map/stream-providers/tests/service.spec.mjs` 真实 loopback + sqlite fixture store 端到端（listSources 脱敏只具名、四类具名凭据拒绝映射 auth-rejected 无值泄漏、真实 feed 凭据解析落 streaming/source-closed、fusion 调度面开/推进/暂停/恢复/关与未知 id 具名拒绝）
-- Loader: `map/tests/loader-smoke.spec.mjs` profile 链接集含 `stream-providers`；`map/tests/topology.spec.mjs` 依赖方向（stream-providers→spatial-realtime、其余零 map 依赖）；`map/tests/build-exports.spec.mjs` 运行时包出口清单
-- snapshot: none — 无模型可见工具面（服务面供 host 消费，不改 agent 工具集）；结构化断言由本包 spec 与 spatial-realtime/runtime 面承担
-- numeric: `map/stream-providers/tests/fusion.spec.mjs` 水平算术手算（min 覆盖界、释放预算封顶、批界 256 分块）与真喂 runtime 计数钉定（admitted 9/processed 9）
-- perf: none — 单轮单源一读时限、有界配额与有界队列，无既定预算面；真实供应商吞吐不在门禁（live lane 仅连通性）
-- ops: `map/stream-providers/tests/service.spec.mjs` 凭据值零回显（summary/detail/报告全量扫描）、closeAll 静止关闭；`map/stream-providers/tests/live.spec.mjs` 变量激活真连 api.deepseek.com（默认 `deepseek-flash`，`STREAM_PROVIDERS_LIVE_MODEL` 覆盖），无变量自跳过，凭据值不回显；fixtures 子进程 teardown 零残留
-
-- owner: `@map-harness/stream-providers` 包（真实流供应商接入与多源融合）
-- command: `pnpm --filter @map-harness/stream-providers run test`
-- suites: `map/stream-providers/tests/contract.spec.mjs`, `map/stream-providers/tests/sse.spec.mjs`, `map/stream-providers/tests/completions.spec.mjs`, `map/stream-providers/tests/fusion.spec.mjs`, `map/stream-providers/tests/service.spec.mjs`, `map/stream-providers/tests/live.spec.mjs`
-- out-of-scope: 重连退避策略与 poll 族（执行轮停靠读取替代，spec 裁决）；Last-Event-ID 续传（供应商侧不支持，去重吸收重投递）；传输插件化与模型可见工具面（服务面供 host 消费）；凭据值入 checkpoint/日志/报告（值只在 reader 内存）
+- out-of-scope: push 通道/后台线程（pull 驱动，不逐事件唤醒模型）；无限保留（checkpoint 与保留窗口全部有界）；本包 content 行为流录制（keyed 通道已建立，schema 面在 `snapshots/session/map-analyst-turn`，见「门禁归属」）。
 
 ### `spatial-scale/`（大规模分布式数据通道 owner：不可变分块版本/range-tile-query 有界读取/worker 进程/背压/取消静止/发布与溯源/固定 workload 基准）
 
-- unit: `map/spatial-scale/tests/contract.spec.mjs` 预算/读取/workload 词表 fixture（逐字段越界具名拒绝、固定 workload fixture 通过校验、scl- ref 解析、manifest 摘要钉定与逐块/元数据变更识别）；`map/spatial-scale/tests/store.spec.mjs` 不可变分块版本（幂等再摄取、新 head 不使旧版本失效、schema/CRS/时间范围/授权元数据、chunk digest 校验、range 游标断点续读、tile bbox 整块剪枝、query 折叠与截断、超限具名拒绝、摄取失败零版本零暂存残留）；`map/spatial-scale/tests/worker.spec.mjs` 子进程扫描（逐块 digest 验证、崩溃即 failed 不认领结果、游标+续跑等于不间断折叠、取消静止后结算、取消/完成竞争由子进程裁决、挂起超时 kill 即 failed、槽位背压与满队拒绝、dispose 静止与暂存清理）；`map/spatial-scale/tests/scan-record.spec.mjs` 溯源重建（同部件重建摘要一致、任一部件漂移具名拒绝、模型摘要无行载荷且有界、固定 workload 基准双次可重复且逐门通过）
+- unit: `map/spatial-scale/tests/contract.spec.mjs` 预算/读取/workload 词表 fixture（逐字段越界具名拒绝、固定 workload fixture 通过校验、scl- ref 解析、manifest 摘要钉定与逐块/元数据变更识别）；`map/spatial-scale/tests/store.spec.mjs` 不可变分块版本（幂等再摄取、新 head 不使旧版本失效、schema/CRS/时间范围/授权元数据、chunk digest 校验、range 游标断点续读、tile bbox 整块剪枝、query 折叠与截断、超限具名拒绝、摄取失败零版本零暂存残留）；`map/spatial-scale/tests/geoparquet.spec.mjs` DuckDB ZSTD GeoParquet 分块摄取/range/tile/query 下推、篡改摘要拒绝、遗留 `.ndjson` 只读兼容与 50k 要素亚秒切片查询；`map/spatial-scale/tests/worker.spec.mjs` 子进程扫描（逐块 digest 验证、崩溃即 failed 不认领结果、游标+续跑等于不间断折叠、取消静止后结算、取消/完成竞争由子进程裁决、挂起超时 kill 即 failed、槽位背压与满队拒绝、dispose 静止与暂存清理）；`map/spatial-scale/tests/scan-record.spec.mjs` 溯源重建（同部件重建摘要一致、任一部件漂移具名拒绝、模型摘要无行载荷且有界、固定 workload 基准双次可重复且逐门通过）
 - integration: `map/tools/tests/scale-tools.spec.mjs` 真实 catalog+投影端到端（scale_ingest 复制注册资源为不可变分块版本且幂等、scale_read query/range 游标续读与样本封顶、scale_scan 经 worker 进程扫描并按 accepted-call 配对发布摘要钉定产物、retry_of 返回已发布产物不重算、未知 retry 具名 OPERATION_NOT_PUBLISHED、预中止零折叠零发布）
 - Loader: `map/tests/loader-smoke.spec.mjs` profile 链接集含 `spatial-scale`；`map/tests/topology.spec.mjs` 依赖方向（map-tools→spatial-scale、spatial-scale 零 map 依赖）；`map/tests/build-exports.spec.mjs` 运行时包出口清单
 - snapshot: `snapshots/session/map-analyst-turn` pin 头收录 scale_* schema（模型可见面）；有界摘要/拒绝路径由 scale-tools.spec 结构断言承担；scale content 行为未录制（见「门禁归属」通道边界）
@@ -429,7 +415,7 @@
 
 - owner: `@map-harness/spatial-scale` 包（大规模分布式数据通道）
 - command: `pnpm --filter @map-harness/spatial-scale run test`
-- suites: `map/spatial-scale/tests/contract.spec.mjs`, `map/spatial-scale/tests/store.spec.mjs`, `map/spatial-scale/tests/worker.spec.mjs`, `map/spatial-scale/tests/scan-record.spec.mjs`, `map/tools/tests/scale-tools.spec.mjs`
+- suites: `map/spatial-scale/tests/contract.spec.mjs`, `map/spatial-scale/tests/store.spec.mjs`, `map/spatial-scale/tests/geoparquet.spec.mjs`, `map/spatial-scale/tests/worker.spec.mjs`, `map/spatial-scale/tests/scan-record.spec.mjs`, `map/tools/tests/scale-tools.spec.mjs`
 - out-of-scope: 外部大数据分块驻留同步（连接器已按 2026-10-07 决策收缩为连接能力，由 `spatial-connect` 承接；本包本地分块对象 provider 维持唯一 provider）；多区域与分布式调度；恰好一次网络执行（至少一次+游标重放）；本包 content 行为流录制（keyed 通道已建立，schema 面在 `snapshots/session/map-analyst-turn`，见「门禁归属」）
 
 ### `spatial-perf/`（性能容量 owner：spatial-perf@2 冻结 workload/种子、compute-mix 校准探针、分段测量词表、hard/estimated 预算、比值/绝对基准与 advisory 趋势）
@@ -437,33 +423,33 @@
 - unit: `map/spatial-perf/tests/contract.spec.mjs` 冻结 workload/预算词表 fixture（逐字段越界具名拒绝、固定 workload 通过校验、生成 fixture 与钉定摘要逐位一致、换种子响亮拒绝、hard budget 无 estimated 字段、分段/标签闭表）；`map/spatial-perf/tests/instrument.spec.mjs` 分段采样（分段/标签/结果三元组、失败与取消样本不被吞、确定性 barrier 等待、容量溢出 visible degraded 逐样本计数、payload 入标签即拒绝）；`map/spatial-perf/tests/budgets.spec.mjs` 预算平面（单项合法累计超限具名拒绝且账本零变更、scan/time 按单次终局操作判定、并发槽位、估计成本不进入任何 admission 路径、非法预算构造即抛）
 - integration: `map/spatial-perf/tests/workloads.spec.mjs` 真实 Session 投影 + 真实目录 store + 真实 worker 的五 workload 重放（add/hide/show 全部真实折叠、解析-发布-回读经 SQLite 事务、recovery 冷重放与活投影逐字段相等、双点链路选第二点并配对发布折叠、预算中途拒绝先 settle 错误结果且已接受地图逐字节不变）
 - Loader: `map/tests/topology.spec.mjs` 依赖方向（spatial-perf 零 map 依赖）；`map/tests/build-exports.spec.mjs` 运行时包出口清单；profile 链接集含 `spatial-perf`（`map/tests/loader-smoke.spec.mjs`）
-- snapshot: none — 本包无模型可见 content/schema 变化（纯库 + 测量平面），keyed 录制与既有约定一致为发布前置且需真实 `DEEPSEEK_API_KEY`
+- snapshot: none — 本包无模型可见 content/schema 变化（宿主预算准入插件与测量平面），keyed 录制与既有约定一致为发布前置且需真实 `DEEPSEEK_API_KEY`
 - numeric: `map/spatial-perf/tests/workloads.spec.mjs` 空间运算面积和逐位可重复、admission 坐标计数守恒、折叠 revision 增量恰等于折叠数；`map/spatial-perf/tests/benchmark-gate.spec.mjs` 两次完整运行五个 workload 聚合摘要逐位相等
 - perf: `map/spatial-perf/tests/benchmark-gate.spec.mjs` 固定 workload 双次完整运行、三条同运行校准比值吞吐门 + 七条绝对门逐门断言；`map/spatial-perf/tests/calibration.spec.mjs` 校准探针工作摘要/规格/读数守卫；阈值记录于 `map/spatial-perf/src/contract.ts` `PERF_RECORDED_THRESHOLDS`（2026-10-08 忙宿主三次实测，历史绝对带在 `PERF_ADVISORY_THROUGHPUT` 仅作参考）；诊断运行 `pnpm --filter @map-harness/spatial-perf run bench`
 - ops: `map/spatial-perf/tests/benchmark-gate.spec.mjs` 报告 JSON 往返与趋势/基线比较（异种子报告不可比、两次通过运行零回归）；`map/spatial-perf/tests/diagnostic.spec.mjs` 诊断 JSON/基线缺失、损坏、缺字段和异版本路径；`map/spatial-perf/tests/workloads.spec.mjs` 取消/拒绝路径零残留零折叠
 
 - owner: `@map-harness/spatial-perf` 包（性能容量与基准门禁）
 - command: `pnpm --filter @map-harness/spatial-perf run test`
-- suites: `map/spatial-perf/tests/contract.spec.mjs`, `map/spatial-perf/tests/instrument.spec.mjs`, `map/spatial-perf/tests/budgets.spec.mjs`, `map/spatial-perf/tests/workloads.spec.mjs`, `map/spatial-perf/tests/benchmark-gate.spec.mjs`, `map/spatial-perf/tests/calibration.spec.mjs`, `map/spatial-perf/tests/diagnostic.spec.mjs`
+- suites: `map/spatial-perf/tests/contract.spec.mjs`, `map/spatial-perf/tests/instrument.spec.mjs`, `map/spatial-perf/tests/budgets.spec.mjs`, `map/spatial-perf/tests/workloads.spec.mjs`, `map/spatial-perf/tests/benchmark-gate.spec.mjs`, `map/spatial-perf/tests/calibration.spec.mjs`, `map/spatial-perf/tests/diagnostic.spec.mjs`, `map/spatial-perf/tests/runtime-budget.spec.mjs`
 - out-of-scope: 百万要素/大栅格/网络 workload（对应 provider 落地后另设 gate）；浏览器帧渲染与真实 GUI 时延（composition lane）；供应商费用计费（估计项不强制）；Loader 启动时延（Loader smoke lane）
 ### `spatial-observability/`（观测运维 owner：correlation/结果词表/错误码/低基数指标/脱敏/健康平面/故障注入矩阵/诊断导出）
 
-- unit: `map/spatial-observability/tests/contract.spec.mjs` 契约 fixture（六结果逐项结算与分类、operationRef 规范文法与越界拒绝、嵌套 scope 继承 trace、闭表标签拒绝载荷/trace id、采样永不丢失败与审计、容量溢出逐类计数、throwing sink 不阻塞不静默）；`map/spatial-observability/tests/sanitize.spec.mjs` 脱敏（凭据键任意深度、几何载荷折叠、POSIX/Windows 路径占位、深度/数组显式截断、循环结构、安全载荷逐位通过、抑制全可见）；`map/spatial-observability/tests/instrument.spec.mjs` 分段指标（八段延迟、字节/扫描/队列等待/深度 gauge、flush/artifact/render 失败独立计数、provider 调用与限流计数、单操作跨平面 correlation、有界 LRU 关联索引、基数恒定）；`map/spatial-observability/tests/health.spec.mjs` 健康面（六平面初始 ready、provider unavailable/catalog lag/render+flush 失败分离、遥测丢弃折叠 process 平面、恢复迁移弧、有界导出截断保审计、导出整体脱敏）
+- unit: `map/spatial-observability/tests/contract.spec.mjs` 契约 fixture（六结果逐项结算与分类、operationRef 规范文法与越界拒绝、嵌套 scope 继承 trace、闭表标签拒绝载荷/trace id、采样永不丢失败与审计、容量溢出逐类计数、throwing sink 不阻塞不静默）；`map/spatial-observability/tests/sanitize.spec.mjs` 脱敏（凭据键任意深度、几何载荷折叠、POSIX/Windows 路径占位、深度/数组显式截断、循环结构、安全载荷逐位通过、抑制全可见）；`map/spatial-observability/tests/instrument.spec.mjs` 分段指标（八段延迟、字节/扫描/队列等待/深度 gauge、flush/artifact/render 失败独立计数、provider 调用与限流计数、单操作跨平面 correlation、有界 LRU 关联索引、基数恒定）；`map/spatial-observability/tests/health.spec.mjs` 健康面（六平面初始 ready、provider unavailable/catalog lag/render+flush 失败分离、遥测丢弃折叠 process 平面、恢复迁移弧、有界导出截断保审计、导出整体脱敏）；`map/spatial-observability/tests/runtime-wiring.spec.mjs` 插件 `spatialObservability` 注册、操作遥测、平面切换与脱敏健康报告
 - integration: `map/spatial-observability/tests/correlation.spec.mjs` 一次操作贯穿真实生产面（真实 Session 投影 accepted 调用对、真实 JSONL 持久后端 flush barrier、真实 SQLite 目录注册+产物发布、投影 wire view 派生；全平面记录共享 operationRef/runId/goalRevision/traceId、分段各测一次、导出按 operationRef 可查询、宿主路径零泄漏）；`map/spatial-observability/tests/faults.spec.mjs` 故障矩阵（五点默认码注入、N 次耗尽自动解除后同点重放恢复、注入审计带 correlation、flush 注入→data degraded→重放→ready 全弧可查询、worker 崩溃如实 outcome_unknown、provider 限流独立计数）
 - Loader: `map/tests/topology.spec.mjs` 依赖方向（spatial-observability 零 map 依赖）；`map/tests/build-exports.spec.mjs` 运行时包出口清单；profile 链接集含 `spatial-observability`（`map/tests/loader-smoke.spec.mjs`）
-- snapshot: none — 本包无模型可见 content/schema 变化（纯遥测/运维库），keyed 录制与既有约定一致为发布前置且需真实 `DEEPSEEK_API_KEY`
+- snapshot: none — 本包无模型可见 content/schema 变化（宿主遥测与健康平面），keyed 录制与既有约定一致为发布前置且需真实 `DEEPSEEK_API_KEY`
 - numeric: `map/spatial-observability/tests/instrument.spec.mjs` 六个 operations 系列恰对应 outcomes 闭表、计数守恒（6 项各 1）；`map/spatial-observability/tests/contract.spec.mjs` keep-1-in-N 精确保留数（3/9 与丢弃 12）、容量溢出逐类精确计数
 - perf: none — 延迟/字节测量的性能门禁归 `spatial-perf`（本包只提供分段记录面，不设阈值门）；队列/等待分布由 `obs_queue_wait_ms` 系列承载
 - ops: `map/spatial-observability/tests/faults.spec.mjs` flush/artifact/provider/worker/render 五故障注入、恢复与回放；`map/spatial-observability/tests/health.spec.mjs` telemetry dropped 与恢复状态；诊断导出与 runbook 流程见 [spatial-observability.md](spatial-observability.md)
 
 - owner: `@map-harness/spatial-observability` 包（观测运维与故障处置）
 - command: `pnpm --filter @map-harness/spatial-observability run test`
-- suites: `map/spatial-observability/tests/contract.spec.mjs`, `map/spatial-observability/tests/sanitize.spec.mjs`, `map/spatial-observability/tests/instrument.spec.mjs`, `map/spatial-observability/tests/health.spec.mjs`, `map/spatial-observability/tests/faults.spec.mjs`, `map/spatial-observability/tests/correlation.spec.mjs`
+- suites: `map/spatial-observability/tests/contract.spec.mjs`, `map/spatial-observability/tests/sanitize.spec.mjs`, `map/spatial-observability/tests/instrument.spec.mjs`, `map/spatial-observability/tests/health.spec.mjs`, `map/spatial-observability/tests/faults.spec.mjs`, `map/spatial-observability/tests/correlation.spec.mjs`, `map/spatial-observability/tests/runtime-wiring.spec.mjs`
 - out-of-scope: OTLP/分布式 trace/跨区域告警/SLO 仪表盘（部署环境 adapter 接入）；上游 telemetry core 改动（边界禁止）；浏览器帧渲染时延（composition lane 拥有）；模型/供应商费用计费（`spatial-perf` 估计项拥有）
 
 ### `spatial-connect/`（外部数据连接 owner：PostGIS/对象存储/COG 连接能力——受验证配置面、凭据环境引用、协议级连通/认证验证）
 
-- unit: `map/spatial-connect/tests/contract.spec.mjs` 契约 fixture（版本与闭表结局词表、id/host/bucket/endpoint/timeout 逐字段越界具名拒绝、detail 脱敏与 200 字符有界）；`map/spatial-connect/tests/service.spec.mjs` 配置与服务面（schema 缺省凭据引用名、加载时凭据解析与 `CONNECT_CREDENTIAL_MISSING` 点名变量、id 单命名空间冲突拒绝、第 17 个连接拒绝、非法声明点名连接响亮失败、listing/摘要只携带引用名与端点身份绝不携带值、未知 id 与预中止信号、空配置空注册表）
+- unit: `map/spatial-connect/tests/contract.spec.mjs` 契约 fixture（版本与闭表结局词表、id/host/bucket/endpoint/timeout 逐字段越界具名拒绝、detail 脱敏与 200 字符有界）；`map/spatial-connect/tests/service.spec.mjs` 配置与服务面（schema 缺省凭据引用名、加载时凭据解析与 `CONNECT_CREDENTIAL_MISSING` 点名变量、id 单命名空间冲突拒绝、第 17 个连接拒绝、非法声明点名连接响亮失败、listing/摘要只携带引用名与端点身份绝不携带值、未知 id 与预中止信号、空配置空注册表）；`map/spatial-connect/tests/duckdb-import.spec.mjs` 受界只读 DuckDB 导入（本地 Parquet/GeoJSON 读取并不可变发布到目录、行数/字节超限预拒绝、symlink/父目录穿越/DDL-DML 拒絶与错误凭据脱敏）
 - integration: `map/spatial-connect/tests/postgres.spec.mjs` 真实 wire 协议（脚本服务器全交换：SCRAM-SHA-256 独立重算 proof 交叉核对且错 ServerSignature 判协议违规、MD5 独立计算、cleartext、SSL disable/prefer 升级/require 'N'、SQLSTATE 28P01/28000/3D000/53300 映射、帧违规、ECONNREFUSED、静默服务器 deadline、中止、认证后查询期 ErrorResponse、Terminate 收尾、乱序即违规、未知认证族 auth-rejected）；`map/spatial-connect/tests/objectstore.spec.mjs`（ListObjectsV2 max-keys=0：AWS 公开 SigV4 文档向量独立核对签名器、path/virtual-hosted 寻址、会话令牌入 header 与签名词表、非零 KeyCount/异常字段协议违规、401/403/404/301 region 提示/503、不可达、超时、中止）；`map/spatial-connect/tests/cog.spec.mjs`（≤3 次 Range 读头与首 IFD：classic/BigTIFF × II/MM、tiled/striped 判读、每请求携带 bearer、200 整对象 unsupported-channel、非 TIFF magic、目录超限、404/401、越界即违规、不可达、超时、中止）
 - Loader: `map/tests/loader-smoke.spec.mjs` profile 链接集与 patch insert 行含 `spatial-connect`（无默认 config）；`map/tests/topology.spec.mjs` 依赖方向（spatial-connect 零 map 依赖）；`map/tests/build-exports.spec.mjs` 运行时包出口清单
 - snapshot: none — 本包无模型可见 content/schema 变化（连接能力库；无工具面、无 map change），keyed 录制与既有约定一致为发布前置且需真实 `DEEPSEEK_API_KEY`
@@ -475,24 +461,23 @@
 
 - owner: `@map-harness/spatial-connect` 包（外部数据连接能力）
 - command: `pnpm --filter @map-harness/spatial-connect run test`
-- suites: `map/spatial-connect/tests/contract.spec.mjs`, `map/spatial-connect/tests/service.spec.mjs`, `map/spatial-connect/tests/postgres.spec.mjs`, `map/spatial-connect/tests/objectstore.spec.mjs`, `map/spatial-connect/tests/cog.spec.mjs`, `map/spatial-connect/tests/live.spec.mjs`, `map/spatial-connect/tests/credential-refresh.spec.mjs`, `map/spatial-connect/tests/search-stitch.spec.mjs`
+- suites: `map/spatial-connect/tests/contract.spec.mjs`, `map/spatial-connect/tests/service.spec.mjs`, `map/spatial-connect/tests/postgres.spec.mjs`, `map/spatial-connect/tests/objectstore.spec.mjs`, `map/spatial-connect/tests/cog.spec.mjs`, `map/spatial-connect/tests/live.spec.mjs`, `map/spatial-connect/tests/credential-refresh.spec.mjs`, `map/spatial-connect/tests/search-stitch.spec.mjs`, `map/spatial-connect/tests/duckdb-import.spec.mjs`
 - out-of-scope: 外部数据驻留同步/批量摄取（2026-10-07 决策收缩为连接能力；业务数据只留存本项目）；连接池/长驻会话（一次性验证交换）；数据内容与 schema 校验（连接能力不读业务数据）；TDE/云 KMS 集成（部署环境 adapter）
 
-### `mcp-transport/`（远程 MCP transport 接入 owner：stdio 跨进程/streamable-HTTP 连接能力——受验证配置面、凭据环境引用、协议级交换与派发）
+### `spatial-python/`（opt-in Python 3 GIS 子进程服务：环境变量脱敏、负载/超时硬界、优雅降级）
 
-- unit: `map/mcp-transport/tests/contract.spec.mjs` 契约 fixture（版本与闭表十一结局词表、id/command/args/envRefs/cwd/url/tokenEnv/timeout 逐字段越界具名拒绝、detail 512 字符有界）；`map/mcp-transport/tests/service.spec.mjs` 配置与服务面（两类声明解析、凭据加载时解析与 `MCP_TRANSPORT_CREDENTIAL_MISSING` 点名变量、id 单命名空间冲突拒绝、第 17 个连接拒绝、非法声明点名连接响亮失败、listing/摘要只携带引用名与端点身份绝不携带值、未知 id、openConnection 缓存、callTool 瞬态路径、closeConnection/closeAll 静止收尾）
-- integration: `map/mcp-transport/tests/stdio.spec.mjs` 真实子进程（连接/握手/身份/发现/派发、envRefs 传播入子进程环境、ENOENT unreachable、静默 stdout deadline timeout、坏 initialize protocol-violated、旧 protocolVersion protocol-version-unsupported、拒 tools/list tool-list-refused、crash 工具中途退出 transport-closed、hang 工具中止 aborted、isError 内容是结果非失败、关闭后子进程退出确认）；`map/mcp-transport/tests/http.spec.mjs` 真实 node:http 监听（连接/身份/发现/派发、错 token 401 auth-rejected 且 detail 不回显 token 值/正确 token connected、拒连端口 unreachable、坏 initialize protocol-violated、静默 TCP deadline timeout、hang 中止 aborted）
-- Loader: `map/tests/loader-smoke.spec.mjs` profile 链接集与 patch insert 行含 `mcp-transport`（无默认 config）；`map/tests/topology.spec.mjs` 依赖方向（mcp-transport 零 map 依赖）；`map/tests/build-exports.spec.mjs` 运行时包出口清单
-- snapshot: none — 本包无模型可见 content/schema 变化（连接能力库；工具目录只在运行时从远程端点发现），keyed 录制与既有约定一致为发布前置且需真实 `DEEPSEEK_API_KEY`
-- numeric: none — 协议交换断言为精确身份/状态闭表判定，无数值容差路径
-- perf: none — 一次性验证交换与逐调用派发无既定预算；deadline 界限（1000ms–60000ms）与子进程退出宽限由契约 lane 断言
-- ops: `map/mcp-transport/tests/live.spec.mjs` key-activated 复验 lane（部署填 `MCP_TRANSPORT_LIVE_URL`/`MCP_TRANSPORT_LIVE_TOKEN` 后同一命令对真实端点复验；未设自跳过）；静止拆除（在途 settle、子进程退出确认、SIGKILL 兜底）由 stdio lane 断言
+- unit: `map/spatial-python/tests/spatial-python.spec.mjs` 覆盖默认 `enabled: false` 拒绝、`sanitizePythonEnv` 与子进程实测凭据环境变量剥离（`DEEPSEEK_*`/`AMAP_*`/`TIANDITU_*`/`HTTPS_PROXY` 不可见）、缺二进制优雅降级、超限负载拒绝与超时 `SIGKILL` 清理
+- integration: `map/spatial-python/tests/spatial-python.spec.mjs` 在存在 `python3` 时验证 `probe()`、`area_sq_m`、`moran_i` 及 `shapely` `buffer_union`，并验证 Cordis 插件挂载与卸载清理
+- Loader: `map/tests/loader-smoke.spec.mjs` profile 链接集与 patch insert 行含 `spatial-python`（默认 `enabled: false`）；`map/tests/topology.spec.mjs` 依赖方向（零内部与外部 npm 依赖）
+- snapshot: none — 本包为 opt-in 宿主执行器，无模型可见工具面或 session 录制变更
+- numeric: `map/tests/gis-benchmark.spec.mjs` 对比 JS `computeAutocorrelation` 与 Python `moran_i`（差值 `< 1e-9`）并复核 geodesic 面积与 MVT/DuckDB 瓦片编码往返一致
+- perf: `map/tests/gis-benchmark.spec.mjs` 离线复现 10k 要素 MVT 编码、DuckDB 空间查询与空间自相关吞吐基准（无在线密钥/网络依赖）
+- ops: `map/spatial-python/tests/spatial-python.spec.mjs` 验证 `close()` 与插件卸载中止在途子进程并保持禁用态零启动成本
 
-- owner: `@map-harness/mcp-transport` 包（远程 MCP transport 接入能力）
-- command: `pnpm --filter @map-harness/mcp-transport run test`
-- suites: `map/mcp-transport/tests/contract.spec.mjs`, `map/mcp-transport/tests/stdio.spec.mjs`, `map/mcp-transport/tests/http.spec.mjs`, `map/mcp-transport/tests/service.spec.mjs`, `map/mcp-transport/tests/live.spec.mjs`
-- out-of-scope: 远程 MCP 服务端部署（2026-10-07 决策：本项目不部署远程主机）；会话化流（SSE）传输（streamable-HTTP JSON 模式）；工具目录缓存/同步（逐连接逐调用发现）；sampling/roots/elicitation 等客户端能力（只覆盖 tools）
-
+- owner: `@map-harness/spatial-python` 包（opt-in Python GIS 子进程服务）
+- command: `pnpm --filter @map-harness/spatial-python run test`
+- suites: `map/spatial-python/tests/spatial-python.spec.mjs`, `map/tests/gis-benchmark.spec.mjs`
+- out-of-scope: 默认生产配置下不启用 Python 执行、不安装/捆绑外部 PyPI wheel、不替代默认 JS 统计工具契约
 
 ## 未实现能力的门禁归属（out-of-scope 表）
 
@@ -614,7 +599,7 @@ map 层测试的共用约定由 `map/tests/support/reliability.mjs` 提供，`ma
 | map 工程门禁聚合 | `node map/bin/test.mjs [--build]` | `map/tests/` | 新 suite 必须入聚合并登记本矩阵 |
 | 真实 GUI/模型链路 | `pnpm --filter @map-harness/arcgis-mcp run test:composition` | arcgis-mcp lane | 需 `node map/bin/build-web.mjs` + Playwright；真实 GUI 改动另按仓库规则录制 GIF |
 | expected 过程期望 | `pnpm run test:expected`（owner-local） | 上游树 owner | `pnpm run test:expected:refresh`；map 层当前无 owner-local expected |
-| 录制会话快照 | `pnpm run test:snapshot` / `:record` | 上游 `snapshots/` 树 | 仅模型/用户/协议可见变化录制；record 需真实 key；replay keyless。keyed 通道已建立（2026-09-26）：通道为全局多供应商机制（`DEEPSEEK_API_KEY`/`DEEPSEEK_BASE_URL` env 指向 DeepSeek 官方或第三方，场景级 provider/model 由组合 patch 声明）。map 层场景 `snapshots/session/map-analyst-turn`（组合 map-analyst：headless 基座 + map 容器/ArcGIS MCP/spatial-catalog/spatial-context/spatial-context/agent 预注入器/spatial-accessibility/spatial-collab 插件 + map-tools 全量工具（`SPATIAL_MCP_TOOL_NAMES`，见 `map/tools/src/spatial-catalog.ts`），`mode: native`）以 `DSH_SNAPSHOT=record pnpm run test:snapshot:record -t map-analyst-turn` 经网关 glm-5.3（chat-completions）录制；无 key 双模式实测（CI lib 模式 `DSH_EXAMPLE_MODE=lib` 与 dev 默认 src/tsx 模式）回放通过。通道边界：spatial-context 预注入器（`spatial-context/agent`）在录制组合内——墙钟 elapsed 预算行、随体 digest 与被其字宽牵动的 context 计数由快照 identity 层归一化（`{{elapsed}}`/`{{digest:n}}`/`{{contextBytes}}`），基线+增量注入文本 keyless 逐字节回放（keyless loop 行为由 `map/spatial-context/tests/loop.spec.mjs` 继续）；上游既有 live 场景维持 DeepSeek 录制、不随本通道重写（属上游所有者）。spatial-accessibility 插件入口导出 apply/inject 激活面，Loader 行激活、组合纳入，run_* 工具面随插件激活进入会话，行为由 focused specs 守卫。keyless 等价证据层 = map 聚合门禁（32 lane）+ composition lane + 翻译配对 + loader-smoke 全量链接断言 |
+| 录制会话快照 | `pnpm run test:snapshot` / `:record` | 上游 `snapshots/` 树 | 仅模型/用户/协议可见变化录制；record 需真实 key；replay keyless。keyed 通道已建立（2026-09-26）：通道为全局多供应商机制（`DEEPSEEK_API_KEY`/`DEEPSEEK_BASE_URL` env 指向 DeepSeek 官方或第三方，场景级 provider/model 由组合 patch 声明）。map 层场景 `snapshots/session/map-analyst-turn`（组合 map-analyst：headless 基座 + map 容器/ArcGIS MCP/spatial-catalog/spatial-context/spatial-context/agent 预注入器/spatial-accessibility/spatial-collab 插件 + map-tools 全量工具（`SPATIAL_MCP_TOOL_NAMES`，见 `map/tools/src/spatial-catalog.ts`），`mode: native`）以 `DSH_SNAPSHOT=record pnpm run test:snapshot:record -t map-analyst-turn` 经网关 glm-5.3（chat-completions）录制；无 key 双模式实测（CI lib 模式 `DSH_EXAMPLE_MODE=lib` 与 dev 默认 src/tsx 模式）回放通过。通道边界：spatial-context 预注入器（`spatial-context/agent`）在录制组合内——墙钟 elapsed 预算行、随体 digest 与被其字宽牵动的 context 计数由快照 identity 层归一化（`{{elapsed}}`/`{{digest:n}}`/`{{contextBytes}}`），基线+增量注入文本 keyless 逐字节回放（keyless loop 行为由 `map/spatial-context/tests/loop.spec.mjs` 继续）；上游既有 live 场景维持 DeepSeek 录制、不随本通道重写（属上游所有者）。spatial-accessibility 插件入口导出 apply/inject 激活面，Loader 行激活、组合纳入，run_* 工具面随插件激活进入会话，行为由 focused specs 守卫。keyless 等价证据层 = map 聚合门禁（29 lane）+ composition lane + 翻译配对 + loader-smoke 全量链接断言 |
 | 供应商契约等价（GLM 网关 lane） | `node --test map/tests/glm-deepseek-parity.spec.mjs` | `map/tests/glm-deepseek-parity.spec.mjs`（结构级 keyless） | 上游 `0.2.0-rc.2` 不再提供旧的 `test:provider-parity` 根脚本；该 lane 只证明已提交 transcript 的共同结构不漂移，不宣称真实供应商请求已完成；真实 provider lane 另按上游拥有者的当前 profile 约定执行 |
 | benchmark | `pnpm run test:bench` | 上游 `benchmarks/` | map 层无条目；出现敏感路径时按 out-of-scope 表启用 |
 | lint/doc/类型 | 各包 `tsc -b`（随 build）+ 上游聚合 lint/doc-sync | 上游（不扫 `map/`） | map 层由 `map/tests` 门禁 + built JSDoc 门禁等价覆盖，不重复报名 |
@@ -639,25 +624,25 @@ map 层测试的共用约定由 `map/tests/support/reliability.mjs` 提供，`ma
 10. `spatial-collab package tests (contract/engine/lifecycle)`
 11. `spatial-terrain package tests (contract/surface/los)`
 12. `spatial-realtime package tests (contract/runtime/checkpoint)`
-13. `stream-providers package tests (contract/sse/completions/fusion/service)`
-14. `spatial-scale package tests (contract/store/worker/record)`
-15. `spatial-perf package tests (workload/instrument/budgets/benchmark)`
-16. `spatial-observability package tests (contract/sanitize/instrument/health/faults/correlation)`
-17. `spatial-connect package tests (contract/postgres/objectstore/cog/service/live)`
-18. `mcp-transport package tests (contract/stdio/http/service/live)`
-19. `map-tools package tests`
-20. `arcgis-mcp package tests (incl. provider lifecycle)`
-21. `ui-settings-lbs package tests (controller/form credentials)`
-22. `lbs-keyring package tests (policy/service)`
-23. `map engineering topology gates`
-24. `map standalone instance gates`
-25. `map resource reliability gates`
-26. `map built-artifact replay parity`
-27. `map built-artifact smoke`
-28. `map Loader composition smoke`
-29. `map GLM/DeepSeek corpus parity gates`
-30. `map runtime release and brand privacy gates`
-31. `map native application sealing gate`
+13. `spatial-scale package tests (contract/store/worker/record)`
+14. `spatial-perf package tests (workload/instrument/budgets/benchmark)`
+15. `spatial-observability package tests (contract/sanitize/instrument/health/faults/correlation)`
+16. `spatial-connect package tests (contract/postgres/objectstore/cog/service/live)`
+17. `spatial-python package tests (worker/isolation/degradation)`
+18. `map-tools package tests`
+19. `arcgis-mcp package tests (incl. provider lifecycle)`
+20. `ui-settings-lbs package tests (controller/form credentials)`
+21. `lbs-keyring package tests (policy/service)`
+22. `map engineering topology gates`
+23. `map standalone instance gates`
+24. `map resource reliability gates`
+25. `map built-artifact replay parity`
+26. `map built-artifact smoke`
+27. `map Loader composition smoke`
+28. `map GLM/DeepSeek corpus parity gates`
+29. `map runtime release and brand privacy gates`
+30. `map native application sealing gate`
+31. `map GIS benchmark gate`
 32. `map verification matrix gate`
 
 composition e2e 保持独立 lane（`pnpm --filter @map-harness/arcgis-mcp run test:composition`），不在聚合内。

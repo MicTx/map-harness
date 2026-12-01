@@ -14,10 +14,11 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { CatalogError, type SessionSpatialCatalog } from '@map-harness/spatial-catalog'
 import { MAX_REGISTER_BYTES } from '@map-harness/spatial-catalog'
-import type { GeoJsonFeatureCollection } from '@map-harness/map-container'
+import { DATA_EXPORT_FORMATS, type GeoJsonFeatureCollection, type MapLayerDataRef } from '@map-harness/map-container'
 import { buildCatalogResultMeta } from './catalog-meta.ts'
 import { buildDataExportMeta, decodeDataExportMeta, type DataExportArtifactEntry, type DataExportMeta } from './data-meta.ts'
 import { catalogServiceOf, requirePendingPublish, sessionOf, type ToolSession } from './catalog-tools.ts'
+import { resolveLayerFeatureCollection } from './layer-data.ts'
 import { admitImport } from './import-format/detect.ts'
 import type { ImportFormat } from './import-format/admission.ts'
 import { serializeExport, type ExportFormat } from './export-format/index.ts'
@@ -29,6 +30,7 @@ import { SpatialError } from './spatial-errors.ts'
 
 /** The formats `data_import` admits. */
 const IMPORT_FORMATS: readonly ImportFormat[] = ['geojson', 'csv', 'kml', 'shapefile']
+const EXPORT_FORMATS: readonly string[] = DATA_EXPORT_FORMATS
 
 /** Render helper shared with the catalog tools: model text omits the durable meta. */
 function renderCatalogJson(value: JsonValue): ReturnType<typeof renderJson> {
@@ -237,9 +239,6 @@ export const dataImport = defineTool({
   },
 })
 
-/** The export formats `data_export` publishes. */
-const EXPORT_FORMATS: readonly ExportFormat[] = ['geojson', 'csv', 'kml', 'shapefile']
-
 /** One resolved export source: canonical data plus publication identity. */
 interface ExportSource {
   readonly collection: GeoJsonFeatureCollection
@@ -350,7 +349,7 @@ export const dataExport = defineTool({
       name?: string
       retry_of?: number
     }
-    if (format !== undefined && !EXPORT_FORMATS.includes(format as ExportFormat)) {
+    if (format !== undefined && !EXPORT_FORMATS.includes(format)) {
       throw new SpatialError('INVALID_ARGUMENT', `format "${format}" is not one of ${EXPORT_FORMATS.join(' | ')}`)
     }
     const session = sessionOf(exec)
@@ -450,7 +449,7 @@ export const dataExport = defineTool({
       })) as JsonValue
     }
 
-    const mapService = serviceOf<{ stateOf(session: unknown): { revision: number; layers: readonly { id: string; name: string; role?: 'user-annotation'; data: GeoJsonFeatureCollection; resourceRef?: string; artifactRef?: string }[] } }>(exec, 'map')
+    const mapService = serviceOf<{ stateOf(session: unknown): { revision: number; layers: readonly { id: string; name: string; role?: 'user-annotation'; sourceCrs?: string; data?: GeoJsonFeatureCollection; dataRef?: MapLayerDataRef; resourceRef?: string; artifactRef?: string }[] } }>(exec, 'map')
     if (mapService === undefined) throw new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', 'map container service is unavailable in this process')
     const state = mapService.stateOf(session)
 
@@ -459,11 +458,15 @@ export const dataExport = defineTool({
       if (layer === undefined) {
         throw new SpatialError('INVALID_ARGUMENT', `unknown layer ${layerId}; map_get_state lists the loaded layers`)
       }
+      const collection = await resolveLayerFeatureCollection(layer, catalog)
+      if (collection === undefined) {
+        throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} carries no feature data to export`)
+      }
       if (layer.role === 'user-annotation') {
         if (format !== 'geojson') throw new SpatialError('INVALID_ARGUMENT', 'user annotations export only GeoJSON')
         const sourceRef = `user-annotations@revision:${state.revision}`
         const result = await exportOne({
-          collection: layer.data,
+          collection,
           sourceRef,
           inputRef: null,
           authorization: domain,
@@ -486,7 +489,7 @@ export const dataExport = defineTool({
         throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} was loaded from a workspace path; exports derive only from version-ref-loaded layers (re-add via map_add_layer ref)`)
       }
       const identity = await sourceOfRef(catalog, sourceRef, domain)
-      const result = await exportOne({ collection: layer.data, sourceRef, inputRef: sourceRef, authorization: identity.authorization, layerId })
+      const result = await exportOne({ collection, sourceRef, inputRef: sourceRef, authorization: identity.authorization, layerId })
       return JSON.parse(JSON.stringify({
         status: 'succeeded',
         source: { kind: 'layer', layer_id: layerId, map_revision: state.revision },
@@ -513,7 +516,12 @@ export const dataExport = defineTool({
       }
       try {
         const identity = await sourceOfRef(catalog, sourceRef, domain)
-        const result = await exportOne({ collection: layer.data, sourceRef, inputRef: sourceRef, authorization: identity.authorization, layerId: layer.id }, { operationSlot: exported.length })
+        const collection = await resolveLayerFeatureCollection(layer, catalog)
+        if (collection === undefined) {
+          failed.push({ layer_id: layer.id, reason: 'layer carries no exportable feature data' })
+          continue
+        }
+        const result = await exportOne({ collection, sourceRef, inputRef: sourceRef, authorization: identity.authorization, layerId: layer.id }, { operationSlot: exported.length })
         exported.push({ layer_id: layer.id, artifact: result.artifact })
         const meta = decodeDataExportMeta(result.meta)
         if (meta.status === 'ok') metaArtifacts.push(...meta.meta.artifacts)

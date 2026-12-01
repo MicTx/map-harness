@@ -115,7 +115,7 @@ function analyze(rows) {
           if (typeof JSON.parse(block.arguments) === 'object' && JSON.parse(block.arguments) !== null) {
             m.argumentsJsonOk += 1
           }
-        } catch { /* counted as invalid below by the totals delta */ }
+        } catch (_invalidArguments) { /* counted as invalid below by the totals delta */ }
       }
       const stream = data.stream
       if (stream !== undefined && stream !== null) {

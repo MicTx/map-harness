@@ -205,8 +205,19 @@ test('the bulk toolbar carries named actions and a scoped clear menu', async tCo
   assert.ok([...dom.window.document.querySelectorAll('[role="menuitem"]')].some(item => item.textContent?.includes('Clear layers (1)')))
 })
 
+const PANEL_SOURCES = [
+  '../src/client/LayerPanel.tsx',
+  '../src/client/panel/LayerListSection.tsx',
+  '../src/client/panel/AnnotationSection.tsx',
+  '../src/client/panel/BasemapSection.tsx',
+  '../src/client/panel/ProposalAndChangeSection.tsx',
+]
+function readPanelSources() {
+  return PANEL_SOURCES.map(rel => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n')
+}
+
 test('panel rows do not override shared control appearance with the map navigation skin', () => {
-  const source = readFileSync(new URL('../src/client/LayerPanel.tsx', import.meta.url), 'utf8')
+  const source = readPanelSources()
   const rows = [...source.matchAll(/data-mapbox-panel-row=""/g)]
   assert.equal(rows.length, 6, 'every layer, annotation, imagery, and candidate row shares the skin')
   assert.doesNotMatch(MAPBOX_CTRL_CSS, /data-mapbox-panel-row|data-map-panel-icon/)
@@ -214,7 +225,7 @@ test('panel rows do not override shared control appearance with the map navigati
 })
 
 test('panel controls pair with shared primitives', () => {
-  const source = readFileSync(new URL('../src/client/LayerPanel.tsx', import.meta.url), 'utf8')
+  const source = readPanelSources()
   const rawButtons = [...source.matchAll(/<button\b[^>]*>/g)]
     .map(match => match[0])
     .filter(tag => !tag.includes('data-map-panel-toggle') && !tag.includes('role="tab"'))

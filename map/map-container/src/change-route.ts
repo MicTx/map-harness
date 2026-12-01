@@ -63,6 +63,10 @@ export interface ChangeRouteHost {
   /** Verify the fixed early release locally; rendering owns native preparation. */
   admitEarlyImagery?(state: MapProjectionState, source: BasemapSource, signal: AbortSignal): Promise<SourceCatalogFailureCode | undefined>
   admitComparison?(sessionId: string, pair: WaybackComparison, signal: AbortSignal): Promise<SourceCatalogFailureCode | undefined>
+  /** Optional pre-commit performance budget check; returns true when admitted. */
+  checkPerfBudget?(sessionId: string, deltaBytes: number): boolean
+  /** Optional best-effort telemetry reporter for committed user changes. */
+  reportTelemetry?(outcome: 'succeeded' | 'failed', detail?: string): void
 }
 
 /** The minimal host Connection fetch surface this module registers through. */
@@ -192,9 +196,14 @@ export async function serveChangeRequest(request: Request, host: ChangeRouteHost
   if (!admitted.ok) return refuse(admitted.code)
   const text = userChangeNoticeText(summary.trim(), durableRecord)
   if (text === undefined) return refuse('oversized')
+  if (host.checkPerfBudget !== undefined && !host.checkPerfBudget(sessionId, Buffer.byteLength(text, 'utf8'))) {
+    host.reportTelemetry?.('failed', 'map change refused by perf admission budget')
+    return refuse('oversized')
+  }
   agent.inject(noticeMessage(text, summary.trim()))
   const after = host.stateOf(agent)
   const applied = after.operations.some(operation => operation.operationId === durableRecord.operationId)
+  host.reportTelemetry?.(applied ? 'succeeded' : 'failed')
   return applied
     ? Response.json({ ok: true, revision: after.revision })
     : refuse('stale-revision')
@@ -232,6 +241,32 @@ export function registerChangeRoute(
       return 'agent' in resolved ? resolved.agent : undefined
     },
     stateOf: agent => stateOf(agent.session as never),
+    checkPerfBudget(sessionId, deltaBytes) {
+      try {
+        const perf = ctx.get('spatialPerf', false) as {
+          commitSpend?: (sid: string, spend: { readonly projectionDeltaBytes?: number; readonly steps?: number }) => { readonly status: string }
+        } | undefined
+        if (perf?.commitSpend === undefined) return true
+        return perf.commitSpend(sessionId, { projectionDeltaBytes: deltaBytes, steps: 1 }).status === 'admitted'
+      } catch {
+        return true
+      }
+    },
+    reportTelemetry(outcome, detail) {
+      try {
+        const obs = ctx.get('spatialObservability', false) as {
+          recordOperation?: (entry: {
+            readonly plane: 'render'
+            readonly outcome: 'succeeded' | 'failed'
+            readonly segment: 'commit'
+            readonly detail?: string
+          }) => void
+        } | undefined
+        obs?.recordOperation?.({ plane: 'render', outcome, segment: 'commit', ...(detail === undefined ? {} : { detail }) })
+      } catch {
+        // Telemetry never blocks map changes.
+      }
+    },
     ...(admitBasemap === undefined ? {} : { admitBasemap }),
     ...(admitComparison === undefined ? {} : { admitComparison }),
     ...(admitEarlyImagery === undefined ? {} : { admitEarlyImagery }),

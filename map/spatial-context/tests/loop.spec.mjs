@@ -9,7 +9,9 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { createToolResultMessage, createUserMessage, LlmAdapter, ToolCallId } from '../../../packages/llm/llm/lib/index.js'
 import SessionStore, { SessionId } from '../../../packages/core/session/lib/index.js'
@@ -20,8 +22,13 @@ import * as nativeToolExecutor from '../../../packages/core/tool-executor-native
 import { executeModelToolFixture } from '../../../packages/test-support/tool-testkit/lib/index.js'
 import AgentRegistry from '../../../packages/core/agent/lib/index.js'
 import AgentLoop from '../../../packages/core/agent-loop/lib/index.js'
+import LocalFileSystem from '../../../packages/fs/fs-local/lib/index.js'
+import * as JsonlSessionPersistence from '../../../packages/session/session-persistence-jsonl/lib/index.js'
 import * as spatialContext from '../src/index.ts'
 import * as spatialContextAgent from '../src/agent.ts'
+import * as catalogPlugin from '../../spatial-catalog/src/plugin.ts'
+import { HOST_SUBJECT } from '../../spatial-catalog/src/governance.ts'
+import { catalogRegister } from '../../tools/src/catalog-tools.ts'
 import { decisionUpdate } from '../../tools/src/decision-tools.ts'
 
 const SCX_HEADER = 'spatial-context/snapshot v1'
@@ -75,7 +82,7 @@ class ScriptAdapter extends LlmAdapter {
 /** A gate listener mounted BEFORE the spatial-context plugin so tests can force reject/empty/cancel first. */
 const gate = { mode: 'pass' }
 
-async function harness(adapter) {
+async function harness(adapter, { cwd, catalogRoot, sessionRoot, resume = false } = {}) {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
@@ -92,13 +99,23 @@ async function harness(adapter) {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(nativeToolExecutor)
   ctx.tools.register(decisionUpdate)
+  if (sessionRoot !== undefined) await ctx.plugin(JsonlSessionPersistence, { root: sessionRoot, compression: 'none' })
+  if (catalogRoot !== undefined) {
+    await ctx.plugin(LocalFileSystem, { cwd })
+    await ctx.plugin(catalogPlugin, { root: catalogRoot })
+    ctx.tools.register(catalogRegister)
+  }
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(spatialContext)
+  const host = await ctx.plugin(spatialContext)
   await ctx.plugin(spatialContextAgent, { budget: { maxModelSteps: 64 } })
   await ctx.plugin(AgentLoop, { agents: [] })
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(SessionId('scx-loop'), { provider: 'mock', model: 'mock' })
-  return { ctx, agent }
+  const id = SessionId('scx-loop')
+  const options = { provider: 'mock', model: 'mock' }
+  const agent = resume
+    ? (await ctx.agentLoop.resume(ctx, { resumeSessionId: id, agentOptions: options })).agent
+    : await ctx.agentLoop.create(id, options, cwd === undefined ? {} : { cwd })
+  return { ctx, agent, host }
 }
 
 function waitForIdle(ctx, agent) {
@@ -131,6 +148,19 @@ function logSnapshotMessages(session) {
     event.type === 'user/message'
     && (event.data.source.kind === 'spatial-context' || event.data.source.kind === 'plugin')
     && event.data.source.plugin === '@map-harness/spatial-context')
+}
+
+async function followup(ctx, agent, text, source = { kind: 'map-interaction' }) {
+  const idle = waitForIdle(ctx, agent)
+  agent.followup(createUserMessage({ content: [{ type: 'text', text }], source }))
+  await idle
+}
+
+function assertLoggedSnapshots(agent, request) {
+  const visible = new Set(agent.session.surface.nodes)
+  const texts = logSnapshotMessages(agent.session).filter(event => visible.has(event.seq)).map(event => event.data.content[0].text)
+  assert.deepEqual(requestSnapshots(request), texts)
+  return texts
 }
 
 const GOAL_TEXT = '定位覆盖不足的社区，用缓冲和相交检查，并核对证据结论'
@@ -193,6 +223,7 @@ test('a snapshot refused for lack of context budget still tells the model once',
     assert.ok(!snapshots[0].includes('方法卡 ['), 'no part of the refused baseline is injected')
     assert.equal(frameOf(ctx, agent).injections.length, 1)
     assert.equal(frameOf(ctx, agent).budget.contextBytes, Buffer.byteLength(snapshots[0]))
+    assertLoggedSnapshots(agent, adapter.requests[0])
 
     agent.followup(createUserMessage({
       content: [{ type: 'text', text: '工具续跑上下文（非用户授权）' }],
@@ -202,6 +233,7 @@ test('a snapshot refused for lack of context budget still tells the model once',
     assert.equal(adapter.requests.length, 2, 'the wake ran one more step')
     assert.equal(requestSnapshots(adapter.requests[1]).length, 1, 'the notice is not repeated while it stays visible')
     assert.equal(frameOf(ctx, agent).injections.length, 1)
+    assertLoggedSnapshots(agent, adapter.requests[1])
   } finally {
     await ctx.fiber.dispose()
   }
@@ -379,13 +411,84 @@ test('fork replays the frame; a child with the baseline visible does not re-inje
     assert.equal(childFrame.goal.goalRevision, 1, 'the fork replayed the accepted goal')
     assert.deepEqual(childFrame.injections, parentFrame.injections, 'the fork replayed the confirmed injections')
     assert.deepEqual(childFrame.budget, parentFrame.budget, 'the fork replayed the budget ledger')
-    // The inherited baseline is visible on the child's surface, so the next
-    // composition dedupes instead of re-injecting (compose-level, since the
-    // child has no agent attached).
-    const visible = childFrame.injections
-    assert.equal(visible.length, 1)
+    assert.equal(await ctx.spatialContext.admitSnapshot(child, [], ctx.spatialContext.budget), undefined)
   } finally {
     await ctx.fiber.dispose()
+  }
+})
+
+test('host reload and same-id disk resume retain the visible baseline without reinjecting', { timeout: 10_000 }, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'spatial-context-resume-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const adapter = new ScriptAdapter([textResponse('基线'), textResponse('重载'), textResponse('恢复')])
+  const first = await harness(adapter, { sessionRoot: root })
+  let baseline
+  try {
+    await followup(first.ctx, first.agent, GOAL_TEXT, { kind: 'user' })
+    baseline = assertLoggedSnapshots(first.agent, adapter.requests[0])
+    assert.equal(baseline.length, 1)
+    await first.host.dispose()
+    await first.ctx.plugin(spatialContext)
+    await followup(first.ctx, first.agent, '重载后的继续')
+    assert.deepEqual(assertLoggedSnapshots(first.agent, adapter.requests[1]), baseline)
+    assert.equal(await first.ctx.sessions.flush(first.agent.session), true)
+  } finally {
+    await first.ctx.fiber.dispose()
+  }
+  const restored = await harness(adapter, { sessionRoot: root, resume: true })
+  try {
+    assert.notEqual(restored.agent.session, first.agent.session)
+    assert.equal(restored.agent.session.id, first.agent.session.id)
+    await followup(restored.ctx, restored.agent, '恢复后的继续')
+    assert.deepEqual(assertLoggedSnapshots(restored.agent, adapter.requests[2]), baseline)
+    assert.equal(frameOf(restored.ctx, restored.agent).injections.length, 1)
+  } finally {
+    await restored.ctx.fiber.dispose()
+  }
+})
+
+test('warm admission rechecks catalog state and logs evidence and revocation in the actual requests', { timeout: 10_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'spatial-context-catalog-'))
+  const adapter = new ScriptAdapter([
+    toolCallResponse('register', 'catalog_register', { path: 'sites.geojson', name: 'sites' }),
+    textResponse('已登记'), textResponse('已撤权'), textResponse('继续'),
+  ])
+  try {
+    writeFileSync(join(root, 'sites.geojson'), JSON.stringify({ type: 'FeatureCollection', features: [
+      { type: 'Feature', geometry: { type: 'Point', coordinates: [1, 2] }, properties: {} },
+    ] }))
+    const { ctx, agent } = await harness(adapter, { cwd: root, catalogRoot: join(root, 'catalog') })
+    try {
+      await followup(ctx, agent, GOAL_TEXT, { kind: 'user' })
+      assert.equal(adapter.requests.length, 2)
+      const [resource] = frameOf(ctx, agent).resources
+      assert.ok(resource, JSON.stringify(agent.session.snapshotEvents().filter(event => event.type === 'tool/result')))
+      const afterRegister = assertLoggedSnapshots(agent, adapter.requests[1])
+      assert.equal(afterRegister.length, 2)
+      assert.match(afterRegister[1], /新证据:[\s\S]*catalog_register/u)
+      assert.ok(afterRegister[1].includes(resource.ref))
+      assert.doesNotMatch(afterRegister[1], /已撤权/u)
+
+      const catalog = ctx.get('spatialCatalog').forSession(agent.session.id)
+      await catalog.setObjectState({ subject: HOST_SUBJECT, objectKind: 'resource', ref: resource.ref, state: 'revoked' })
+      await followup(ctx, agent, '核对设施数据的访问状态', { kind: 'user' })
+      assert.equal(adapter.requests.length, 3)
+      const afterRevoke = assertLoggedSnapshots(agent, adapter.requests[2])
+      assert.equal(afterRevoke.length, 3)
+      assert.match(afterRevoke[2], /kind=baseline goal=2[\s\S]*\[已撤权: 后续访问被拒绝/u)
+      const denials = async () => (await catalog.auditTrail({ ref: resource.ref }))
+        .filter(row => row.operation === 'context' && row.reasonCode === 'GOVERNANCE_REVOKED')
+      assert.equal((await denials()).length, 1)
+
+      await followup(ctx, agent, '继续')
+      assert.equal(adapter.requests.length, 4)
+      assert.deepEqual(assertLoggedSnapshots(agent, adapter.requests[3]), afterRevoke)
+      assert.equal((await denials()).length, 2)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })
 

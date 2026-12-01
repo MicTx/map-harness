@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { composeBudgetNotice, composeSnapshot, digestOf, isDuplicate, lastVisibleLinesOf, visibleInjectionsOf, MAX_SNAPSHOT_EVIDENCE, STOP_NOTICE_RESERVE_BYTES } from '../src/snapshot.ts'
+import { composeBudgetNotice, composeSnapshot as composeIndexed, digestOf, VisibleSnapshots, MAX_SNAPSHOT_EVIDENCE, STOP_NOTICE_RESERVE_BYTES } from '../src/snapshot.ts'
 import { evaluateStops, selectCards, METHOD_CARDS } from '../src/cards.ts'
 import { initialSpatialContextState, parseSnapshotHeader } from '../src/protocol.ts'
 import { DEFAULT_BUDGET_CONFIG } from '../src/budget.ts'
@@ -40,6 +40,16 @@ function inputsOf(frame, overrides = {}) {
     nowMs: 2_000,
     ...overrides,
   }
+}
+
+function composeSnapshot(inputs, texts = []) {
+  const visible = new VisibleSnapshots()
+  for (const { seq, text } of texts) visible.add(seq, text)
+  return composeIndexed(inputs, visible)
+}
+
+function seen(text, seq = 3) {
+  return { seq, text }
 }
 
 test('the first composition is a full baseline carrying goal, plan, map, cards, and budget', () => {
@@ -79,7 +89,7 @@ test('an increment lists only what settled after the last admitted snapshot', ()
   const frame = frameOf({
     evidence: [{ evidenceId: 'ev-9', seq: 9, kind: 'analysis-result', tool: 'geo_buffer', status: 'succeeded', ref: 'res-a@v1', scanFeatures: 1, limitations: [] }],
   })
-  const baselineVisible = [{ seq: 5, kind: 'baseline', goal: 1, digest: '0'.repeat(16) }]
+  const baselineVisible = [seen(composeSnapshot(inputsOf(frameOf())).text, 5)]
   const increment = composeSnapshot(inputsOf(frame), baselineVisible)
   assert.ok(increment, 'new evidence composes an increment')
   assert.equal(increment.kind, 'increment')
@@ -95,7 +105,7 @@ test('an increment lists only what settled after the last admitted snapshot', ()
   assert.equal(afterCompaction.kind, 'baseline', 'a hidden baseline is rebuilt as a full bounded baseline')
 
   // An older goal's snapshots do not count as the current baseline.
-  const staleGoal = composeSnapshot(inputsOf(frame), [{ seq: 4, kind: 'baseline', goal: 0, digest: '1'.repeat(16) }])
+  const staleGoal = composeSnapshot(inputsOf(frame), [seen(composeSnapshot(inputsOf(frameOf())).text.replace('kind=baseline goal=1', 'kind=baseline goal=0'), 4)])
   assert.equal(staleGoal.kind, 'baseline', 'an old-goal baseline never suppresses the new goal')
 })
 
@@ -103,10 +113,10 @@ test('an identical visible snapshot suppresses re-injection', () => {
   const frame = frameOf()
   const composed = composeSnapshot(inputsOf(frame), [])
   assert.ok(composed)
-  const visible = visibleInjectionsOf([{ seq: 3, text: composed.text }])
-  assert.equal(visible.length, 1)
-  assert.equal(isDuplicate(composed, visible), true, 'the exact snapshot is already visible')
-  assert.equal(isDuplicate(composed, []), false)
+  const visible = new VisibleSnapshots()
+  assert.equal(visible.hasDigest(composed.digest), false)
+  visible.add(3, composed.text)
+  assert.equal(visible.hasDigest(composed.digest), true, 'the exact snapshot is already visible')
 })
 
 test('rendered method cards state their outputs so the evidence form is visible at the decision point', () => {
@@ -115,12 +125,6 @@ test('rendered method cards state their outputs so the evidence form is visible 
   assert.match(composed.text, /^ {2}输出: 分析结果指标与单位/m, 'the topology card renders its outputs line')
 })
 
-const SINCE = [{ seq: 3, kind: 'baseline', goal: 1, digest: '0'.repeat(16) }]
-
-function linesSeenAfter(...texts) {
-  return lastVisibleLinesOf(texts.map((text, at) => ({ seq: 3 + at, text })))
-}
-
 function blockedPlan(goalRevision = 1) {
   return { planRevision: 1, goalRevision, questionId: 'q-0', methods: [], steps: [], gaps: [{ id: 'gap-net', description: '缺路网', status: 'blocked' }], sourceSeq: 2 }
 }
@@ -128,16 +132,15 @@ function blockedPlan(goalRevision = 1) {
 test('an increment re-renders the map lines that differ from what the model last saw', () => {
   const frame = frameOf()
   const baseline = composeSnapshot(inputsOf(frame), [])
-  const lastLines = linesSeenAfter(baseline.text)
-  assert.equal(composeSnapshot(inputsOf(frame, { lastLines }), SINCE), undefined, 'an unchanged map adds nothing')
+  const visible = [seen(baseline.text)]
+  assert.equal(composeSnapshot(inputsOf(frame), visible), undefined, 'an unchanged map adds nothing')
 
   const changed = composeSnapshot(inputsOf(frame, {
-    lastLines,
     mapLayerCount: 2,
     mapLayers: [{ id: 'community', name: '社区', visible: true }, { id: 'ring', name: '缓冲500m', visible: false }],
     mapAoi: { name: '核心区', ring: [[116.2, 39.85], [116.3, 39.85], [116.3, 39.95], [116.2, 39.95]] },
     mapProposals: [{ id: 'candidate-1', name: 'Roof', status: 'accepted' }],
-  }), SINCE)
+  }), visible)
   assert.ok(changed, 'a layer, AOI, or candidate change composes an increment')
   assert.equal(changed.kind, 'increment')
   assert.ok(changed.text.includes('ring=缓冲500m(隐藏)'), 'the new layer and its visibility are stated')
@@ -150,20 +153,18 @@ test('an increment re-renders the map lines that differ from what the model last
 test('a stop advisory that appears after the baseline reaches the model and does not repeat while it holds', () => {
   const frame = frameOf()
   const baseline = composeSnapshot(inputsOf(frame), [])
-  const lastLines = linesSeenAfter(baseline.text)
+  const visible = [seen(baseline.text)]
 
-  const blocked = composeSnapshot(inputsOf(frameOf({ plan: blockedPlan() }), { lastLines }), SINCE)
+  const blocked = composeSnapshot(inputsOf(frameOf({ plan: blockedPlan() })), visible)
   assert.ok(blocked, 'a changed stop advisory composes an increment even with no new fact')
   assert.match(blocked.text, /^停止建议: blocked — /m)
 
   const late = 1_000 + BUDGET.maxElapsedMs + 5
-  const exhausted = composeSnapshot(inputsOf(frame, { lastLines, nowMs: late }), SINCE)
+  const exhausted = composeSnapshot(inputsOf(frame, { nowMs: late }), visible)
   assert.ok(exhausted, 'an exhausted time budget is delivered instead of staying silent')
   assert.match(exhausted.text, /^停止建议: budget — .*time-exhausted/m)
 
-  const seen = linesSeenAfter(baseline.text, exhausted.text)
-  const visible = [...SINCE, { seq: 4, kind: 'increment', goal: 1, digest: exhausted.digest }]
-  assert.equal(composeSnapshot(inputsOf(frame, { lastLines: seen, nowMs: late + 90_000 }), visible), undefined, 'the elapsed counter alone never re-injects')
+  assert.equal(composeSnapshot(inputsOf(frame, { nowMs: late + 90_000 }), [...visible, seen(exhausted.text, 4)]), undefined, 'the elapsed counter alone never re-injects')
 })
 
 test('the budget notice is a fixed-form increment that fits the reserve and dedupes by digest', () => {
@@ -176,7 +177,9 @@ test('the budget notice is a fixed-form increment that fits the reserve and dedu
   assert.ok(notice.bytes < STOP_NOTICE_RESERVE_BYTES, `the notice (${notice.bytes} B) fits the reserve (${STOP_NOTICE_RESERVE_BYTES} B)`)
   assert.equal(composeBudgetNotice(1, 1_000).digest, notice.digest, 'the body is stable, so a visible notice suppresses a repeat')
   assert.equal(composeBudgetNotice(2, 1_000).digest, notice.digest, 'the budget is per task, so one visible notice covers every goal')
-  assert.equal(isDuplicate(notice, visibleInjectionsOf([{ seq: 5, text: notice.text }])), true)
+  const visible = new VisibleSnapshots()
+  visible.add(5, notice.text)
+  assert.equal(visible.hasDigest(notice.digest), true)
 })
 
 test('a plan written for an earlier goal is labelled, never silently dropped or trusted', () => {
@@ -349,12 +352,9 @@ test('the user viewport and map environment enter the baseline, and an increment
   const baseline = composeSnapshot(inputsOf(frame, { userViewport, mapEnvironment: { mode: 'map', basemap: 'Esri World Imagery 影像' } }), [])
   assert.ok(baseline.text.includes('用户视窗: center=[121.47, 31.23] zoom=12.4 可见范围=[121.4, 31.2, 121.55, 31.27]'))
   assert.ok(baseline.text.includes('地图环境: 2D 地图, 底图=Esri World Imagery 影像'))
-  const header = parseSnapshotHeader(baseline.text)
-  const visible = [{ seq: 5, kind: 'baseline', goal: header.goal, digest: header.digest }]
-  const lastLines = lastVisibleLinesOf([{ seq: 5, text: baseline.text }])
-  assert.equal(lastLines['用户视窗:'], baseline.text.split('\n').find(line => line.startsWith('用户视窗:')), 'the visible viewport line is tracked')
-  assert.equal(composeSnapshot(inputsOf(frame, { userViewport, lastLines }), visible), undefined, 'an unmoved camera adds nothing')
-  const moved = composeSnapshot(inputsOf(frame, { userViewport: { ...userViewport, center: [113.26, 23.13] }, lastLines }), visible)
+  const visible = [seen(baseline.text, 5)]
+  assert.equal(composeSnapshot(inputsOf(frame, { userViewport }), visible), undefined, 'an unmoved camera adds nothing')
+  const moved = composeSnapshot(inputsOf(frame, { userViewport: { ...userViewport, center: [113.26, 23.13] } }), visible)
   assert.equal(moved.kind, 'increment')
   assert.ok(moved.text.includes('用户视窗: center=[113.26, 23.13]'))
 })

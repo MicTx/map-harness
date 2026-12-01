@@ -41,6 +41,10 @@ export type StorageErrorCode =
   | 'unknown-target'
   /** No reader pin resolves for the (target, owner) pair. */
   | 'unknown-reader-pin'
+  /** The per-session DuckDB handle is closing or closed. */
+  | 'duckdb-closed'
+  /** A DuckDB database or extension path is a symlink or invalid file type. */
+  | 'duckdb-unsafe-path'
 
 /** The one error class every storage refusal uses. */
 export class StorageError extends Error {

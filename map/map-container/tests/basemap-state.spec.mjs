@@ -49,8 +49,8 @@ function settle(state, callSeq, callId, change, identity = {}, targetRevision = 
 
 test('state v14 keeps legacy null explicit and rejects old cache rows', () => {
   const state = initialMapProjectionState()
-  assert.equal(MAP_PROJECTION_STATE_VERSION, 21)
-  assert.equal(MAP_META_SCHEMA_VERSION, 8)
+  assert.equal(MAP_PROJECTION_STATE_VERSION, 22)
+  assert.equal(MAP_META_SCHEMA_VERSION, 9)
   assert.equal(state.basemap, null)
   assert.equal(mapProjectionStateSchema.safeParse(state).success, true)
   assert.equal(mapProjectionStateSchema.safeParse({ ...state, stateVersion: 10 }).success, false)
@@ -73,7 +73,7 @@ test('set-basemap folds one CAS revision, preserves the document, and exposes wi
 
 test('set-basemap meta v6 is paired while v1-v5 records stay readable and refuse the new word', () => {
   const meta = buildMapChangeMeta(0, 0, { op: 'set-basemap', selection: imagery })
-  assert.equal(meta.schemaVersion, 8)
+  assert.equal(meta.schemaVersion, MAP_META_SCHEMA_VERSION)
   assert.equal(decodeMapChangeMeta({ ...meta, schemaVersion: 6 }).status, 'ok')
   assert.equal(decodeMapChangeMeta(meta).status, 'ok')
   for (const schemaVersion of [1, 2, 3, 4, 5]) {

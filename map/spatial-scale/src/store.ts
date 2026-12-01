@@ -59,11 +59,13 @@ export class ScaleStoreError extends Error {
 }
 
 /** One row as stored: the feature index, the original geometry, and the original properties. */
-interface StoredRow {
+export interface StoredScaleRow {
   readonly i: number
   readonly g: unknown
   readonly p: Record<string, unknown>
 }
+
+type StoredRow = StoredScaleRow
 
 /** One ingest request: the registered resource's admitted features plus the metadata the manifest pins. */
 export interface ScaleIngestInput {
@@ -156,7 +158,7 @@ export interface ScaleObjectStore {
   /** One bounded read (range/tile/query) against one exact version, under explicit budgets. */
   read(ref: string, read: ScaleReadRequest, authorization: string, budgets: ScaleBudgets): ScaleReadResult
   /** The absolute path of one chunk file (the worker job request consumes paths). */
-  chunkPath(dir: string, index: number): string
+  chunkPath(dir: string, index: number, format?: 'ndjson' | 'geoparquet'): string
 }
 
 /**
@@ -170,13 +172,38 @@ export function ioFailureCode(error: unknown): string {
   return 'unknown failure'
 }
 
+/** Determine the serialization format of one chunk entry (legacy manifests omit `format` -> `'ndjson'`). */
+export function chunkFormatOf(entry: ScaleChunkEntry): 'ndjson' | 'geoparquet' {
+  return entry.format ?? 'ndjson'
+}
+
+/** Resolve one chunk filename under `chunks/` for its format. */
+export function chunkFileName(index: number, format: 'ndjson' | 'geoparquet'): string {
+  return format === 'geoparquet' ? `${index}.parquet` : `${index}.ndjson`
+}
+
+/** Structural pre-commit admission gate compatible with `@map-harness/spatial-perf`'s `SpatialPerfService`. */
+export interface ScaleAdmissionGate {
+  /** Validate a single scan or ingest request against deployment hard budgets before allocating or reading. */
+  checkScaleBudget(input: { readonly scanRows?: number; readonly displayBytes?: number }):
+    | { readonly status: 'admitted' }
+    | { readonly status: 'refused'; readonly code: string; readonly limit: number; readonly projected: number }
+}
+
+/** Options accepted by {@link openScaleStore}. */
+export interface ScaleStoreOptions {
+  /** Optional runtime budget gate checked before ingest staging and full reads. */
+  readonly admissionGate?: ScaleAdmissionGate
+}
+
 /**
  * Open (creating when absent) one scale object store root.
  * @param root - the store root directory (created when absent).
+ * @param options - optional admission gate for pre-commit scan/ingest budgets.
  * @returns the store handle.
  * @throws {ScaleStoreError} `SCALE_IO` when the root cannot be created.
  */
-export function openScaleStore(root: string): ScaleObjectStore {
+export function openScaleStore(root: string, options: ScaleStoreOptions = {}): ScaleObjectStore {
   try {
     mkdirSync(join(root, 'versions'), { recursive: true, mode: 0o700 })
     mkdirSync(join(root, 'staging'), { recursive: true, mode: 0o700 })
@@ -185,22 +212,22 @@ export function openScaleStore(root: string): ScaleObjectStore {
   }
   return {
     root,
-    ingest: input => ingestInto(root, input),
+    ingest: input => ingestInto(root, input, options.admissionGate),
     readVersion: (ref, authorization) => readVersionAt(root, ref, authorization),
-    read: (ref, read, authorization, budgets) => readAt(root, ref, read, authorization, budgets),
-    chunkPath: (dir, index) => join(dir, 'chunks', `${index}.ndjson`),
+    read: (ref, read, authorization, budgets) => readAt(root, ref, read, authorization, budgets, options.admissionGate),
+    chunkPath: (dir, index, format = 'ndjson') => join(dir, 'chunks', chunkFileName(index, format)),
   }
 }
 
 // -- ingest ------------------------------------------------------------------
 
 /** Filename-safe short digest form a version directory carries. */
-function digestDir(contentDigest: string): string {
+export function digestDir(contentDigest: string): string {
   return contentDigest.slice(0, 12)
 }
 
-/** Stage, verify, and commit one immutable version. */
-function ingestInto(root: string, input: ScaleIngestInput): ScaleIngestResult {
+/** Validate basic ingest input fields consistently for both NDJSON and GeoParquet writers. */
+export function validateScaleIngestInput(input: ScaleIngestInput): void {
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(input.resourceId)) {
     throw new ScaleStoreError('SCALE_INVALID_INPUT', `resourceId "${input.resourceId}" must match [a-z0-9][a-z0-9-]{0,63}`)
   }
@@ -219,6 +246,30 @@ function ingestInto(root: string, input: ScaleIngestInput): ScaleIngestResult {
   if (input.features.length > MAX_INGEST_ROWS) {
     throw new ScaleStoreError('SCALE_TOO_LARGE', `an ingest carries at most ${MAX_INGEST_ROWS} rows, got ${input.features.length}`)
   }
+  if (input.features.length === 0) {
+    throw new ScaleStoreError('SCALE_INVALID_INPUT', 'an ingest carries at least one feature')
+  }
+}
+
+/** Check an optional runtime perf gate before allocating or scanning; refuses cleanly with SCALE_TOO_LARGE. */
+function enforceAdmissionGate(
+  gate: ScaleAdmissionGate | undefined,
+  proposal: { readonly scanRows?: number; readonly displayBytes?: number },
+): void {
+  if (gate === undefined) return
+  const decision = gate.checkScaleBudget(proposal)
+  if (decision.status === 'refused') {
+    throw new ScaleStoreError(
+      'SCALE_TOO_LARGE',
+      `operation refused by runtime perf budget (${decision.code}: ${decision.projected} > ${decision.limit})`,
+    )
+  }
+}
+
+/** Stage, verify, and commit one immutable version. */
+function ingestInto(root: string, input: ScaleIngestInput, gate?: ScaleAdmissionGate): ScaleIngestResult {
+  validateScaleIngestInput(input)
+  enforceAdmissionGate(gate, { scanRows: input.features.length })
 
   const rows = input.features.map((feature, index) => rowOf(feature, index))
   const schema = schemaOf(rows)
@@ -297,7 +348,7 @@ function ingestInto(root: string, input: ScaleIngestInput): ScaleIngestResult {
 }
 
 /** Normalize one feature into the stored row form, refusing non-object features. */
-function rowOf(feature: unknown, index: number): StoredRow {
+export function rowOf(feature: unknown, index: number): StoredRow {
   if (typeof feature !== 'object' || feature === null) {
     throw new ScaleStoreError('SCALE_INVALID_INPUT', `feature ${index} is not an object`)
   }
@@ -309,7 +360,7 @@ function rowOf(feature: unknown, index: number): StoredRow {
 }
 
 /** Infer the stored schema from the rows' observed property types and geometries. */
-function schemaOf(rows: readonly StoredRow[]): ScaleSchema {
+export function schemaOf(rows: readonly StoredRow[]): ScaleSchema {
   const types = new Map<string, ScaleField['type']>()
   const geometryTypes = new Set<string>()
   const rank: ScaleField['type'][] = ['unknown', 'boolean', 'string', 'number']
@@ -334,7 +385,7 @@ function schemaOf(rows: readonly StoredRow[]): ScaleSchema {
 }
 
 /** Observe the declared time field's ISO range, refusing rows that carry none. */
-function timeRangeOf(rows: readonly StoredRow[], timeField: string | undefined): { from: string; to: string } | null {
+export function timeRangeOf(rows: readonly StoredRow[], timeField: string | undefined): { from: string; to: string } | null {
   if (timeField === undefined) return null
   let from: string | null = null
   let to: string | null = null
@@ -350,7 +401,7 @@ function timeRangeOf(rows: readonly StoredRow[], timeField: string | undefined):
 }
 
 /** The bbox over one chunk's stored coordinates, or `null` when none are numeric. */
-function bboxOfRows(rows: readonly StoredRow[]): [number, number, number, number] | null {
+export function bboxOfRows(rows: readonly StoredRow[]): [number, number, number, number] | null {
   let minLon = Number.POSITIVE_INFINITY
   let minLat = Number.POSITIVE_INFINITY
   let maxLon = Number.NEGATIVE_INFINITY
@@ -376,7 +427,7 @@ function bboxOfRows(rows: readonly StoredRow[]): [number, number, number, number
 // -- reads -------------------------------------------------------------------
 
 /** Read and parse one version manifest, or `null` when the version directory has not committed. */
-function readManifestAt(versionDir: string): ScaleResourceManifest | null {
+export function readManifestAt(versionDir: string): ScaleResourceManifest | null {
   let raw: string
   try {
     raw = readFileSync(join(versionDir, 'manifest.json'), 'utf8')
@@ -420,10 +471,11 @@ function readVersionAt(root: string, ref: string, authorization: string): { mani
 }
 
 /** Verify one chunk file against its manifest entry and return its exact bytes. */
-function readVerifiedChunk(dir: string, entry: ScaleChunkEntry): Buffer {
+export function readVerifiedChunk(dir: string, entry: ScaleChunkEntry): Buffer {
+  const filename = chunkFileName(entry.index, chunkFormatOf(entry))
   let bytes: Buffer
   try {
-    bytes = readFileSync(join(dir, 'chunks', `${entry.index}.ndjson`))
+    bytes = readFileSync(join(dir, 'chunks', filename))
   } catch (error: unknown) {
     throw new ScaleStoreError('SCALE_IO', `chunk ${entry.index} could not be read: ${ioFailureCode(error)}`)
   }
@@ -434,7 +486,7 @@ function readVerifiedChunk(dir: string, entry: ScaleChunkEntry): Buffer {
   return bytes
 }
 
-/** Parse one chunk's stored rows. */
+/** Parse one chunk's stored rows (`ndjson`). */
 function parseChunkRows(bytes: Buffer): StoredRow[] {
   const rows: StoredRow[] = []
   for (const line of bytes.toString('utf8').split('\n')) {
@@ -442,6 +494,12 @@ function parseChunkRows(bytes: Buffer): StoredRow[] {
     rows.push(JSON.parse(line) as StoredRow)
   }
   return rows
+}
+
+function assertNdjsonChunk(entry: ScaleChunkEntry): void {
+  if (chunkFormatOf(entry) !== 'ndjson') {
+    throw new ScaleStoreError('SCALE_INVALID_INPUT', `chunk ${entry.index} is stored as ${chunkFormatOf(entry)}; use readAsync`)
+  }
 }
 
 /** Project one stored row into the exchange sample form. */
@@ -457,7 +515,7 @@ function sampleOf(row: StoredRow): ScaleSampleRow {
 }
 
 /** The first numeric coordinate pair of one geometry in depth-first order, or `[null, null]`. */
-function firstPosition(geometry: { coordinates?: unknown } | null): [number | null, number | null] {
+export function firstPosition(geometry: { coordinates?: unknown } | null): [number | null, number | null] {
   const walk = (coords: unknown): [number, number] | null => {
     if (!Array.isArray(coords)) return null
     if (coords.length >= 2 && typeof coords[0] === 'number' && typeof coords[1] === 'number') {
@@ -473,7 +531,7 @@ function firstPosition(geometry: { coordinates?: unknown } | null): [number | nu
 }
 
 /** Round to the shared six-decimal exchange precision. */
-function round6(value: number): number {
+export function round6(value: number): number {
   return Math.round(value * 1e6) / 1e6
 }
 
@@ -496,6 +554,7 @@ function readRange(dir: string, manifest: ScaleResourceManifest, read: { fromChu
   let rowsScanned = 0
   let bytesScanned = 0
   for (const entry of window) {
+    assertNdjsonChunk(entry)
     const bytes = readVerifiedChunk(dir, entry)
     bytesScanned += bytes.byteLength
     for (const row of parseChunkRows(bytes)) {
@@ -516,10 +575,10 @@ function readRange(dir: string, manifest: ScaleResourceManifest, read: { fromChu
 }
 
 /** One axis-aligned WGS84 bbox: `[minLon, minLat, maxLon, maxLat]`. */
-type ScaleBbox = readonly [number, number, number, number]
+export type ScaleBbox = readonly [number, number, number, number]
 
 /** The WGS84 extent grid cell bbox: the grid spans the manifest bbox at 2^z × 2^z cells (y from south). */
-function tileBboxOf(manifestBbox: ScaleBbox, z: number, x: number, y: number): ScaleBbox {
+export function tileBboxOf(manifestBbox: ScaleBbox, z: number, x: number, y: number): ScaleBbox {
   const [minLon, minLat, maxLon, maxLat] = manifestBbox
   const cells = 2 ** z
   const lonStep = (maxLon - minLon) / cells
@@ -533,7 +592,7 @@ function tileBboxOf(manifestBbox: ScaleBbox, z: number, x: number, y: number): S
 }
 
 /** True when two bboxes intersect (closed intervals, edge contact included). */
-function bboxIntersects(a: ScaleBbox, b: ScaleBbox): boolean {
+export function bboxIntersects(a: ScaleBbox, b: ScaleBbox): boolean {
   return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
 }
 
@@ -562,6 +621,7 @@ function readTile(dir: string, manifest: ScaleResourceManifest, read: { z: numbe
   let matches = 0
   let truncated = false
   for (const entry of survivors) {
+    assertNdjsonChunk(entry)
     const bytes = readVerifiedChunk(dir, entry)
     chunksRead += 1
     for (const row of parseChunkRows(bytes)) {
@@ -588,7 +648,7 @@ function readTile(dir: string, manifest: ScaleResourceManifest, read: { z: numbe
 }
 
 /** The manifest bbox over every chunk bbox, or `null` when none carry coordinates. */
-function manifestBboxOf(manifest: ScaleResourceManifest): [number, number, number, number] | null {
+export function manifestBboxOf(manifest: ScaleResourceManifest): [number, number, number, number] | null {
   let bbox: [number, number, number, number] | null = null
   for (const chunk of manifest.chunks) {
     if (chunk.bbox === null) continue
@@ -621,6 +681,7 @@ function scanQuery(dir: string, manifest: ScaleResourceManifest, read: { field: 
   let matches = 0
   let truncated = false
   for (const entry of manifest.chunks) {
+    assertNdjsonChunk(entry)
     const bytes = readVerifiedChunk(dir, entry)
     chunksRead += 1
     for (const row of parseChunkRows(bytes)) {
@@ -651,12 +712,27 @@ function scanQuery(dir: string, manifest: ScaleResourceManifest, read: { field: 
 }
 
 /** Dispatch one validated bounded read under the caller's explicit budgets. */
-function readAt(root: string, ref: string, read: ScaleReadRequest, authorization: string, budgets: ScaleBudgets): ScaleReadResult {
+function readAt(
+  root: string,
+  ref: string,
+  read: ScaleReadRequest,
+  authorization: string,
+  budgets: ScaleBudgets,
+  gate?: ScaleAdmissionGate,
+): ScaleReadResult {
   const issues = validateScaleRead(read)
   if (issues.length > 0) {
     throw new ScaleStoreError('SCALE_INVALID_INPUT', `read rejected: ${renderScaleIssues(issues)}`)
   }
   const { manifest, dir } = readVersionAt(root, ref, authorization)
+  if (gate !== undefined) {
+    const plannedRows = read.kind === 'range'
+      ? manifest.chunks.slice(read.fromChunk, read.fromChunk + read.chunks).reduce((sum, chunk) => sum + chunk.rows, 0)
+      : read.kind === 'query'
+        ? manifest.schema.featureCount
+        : Math.min(budgets.maxRowsPerRead, manifest.schema.featureCount)
+    enforceAdmissionGate(gate, { scanRows: plannedRows, displayBytes: budgets.maxBytesPerRead })
+  }
   if (read.kind === 'range') return readRange(dir, manifest, read, budgets)
   if (read.kind === 'tile') return readTile(dir, manifest, read, budgets)
   return scanQuery(dir, manifest, read, budgets)

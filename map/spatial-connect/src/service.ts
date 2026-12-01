@@ -11,6 +11,7 @@
  * @module @map-harness/spatial-connect/service
  */
 import type { AnyConnectionSpec, ConnectionKind, ConnectionVerification } from './contract.ts'
+import type { DuckDbImportOptions, DuckDbImportRequest, DuckDbImportResult } from './duckdb-import.ts'
 
 /** Cordis service name for the external connection plane. */
 export const SPATIAL_CONNECT_SERVICE = 'spatialConnect'
@@ -40,6 +41,14 @@ export interface SpatialConnectService {
    * @throws when the id is not declared (`CONNECT_UNKNOWN_CONNECTION`) or the caller aborted before the exchange (`CONNECT_ABORTED`).
    */
   verifyConnection(id: string, options?: { readonly signal?: AbortSignal }): Promise<ConnectionVerification>
+  /**
+   * Run one bounded read-only DuckDB import (local fixture or configured external
+   * connection) and publish the resulting GeoJSON immutably into `spatialCatalog`.
+   * @param request - bounded import specification.
+   * @param options - optional cancellation and test catalog override.
+   * @returns immutable catalog publication metadata.
+   */
+  importReadOnly(request: DuckDbImportRequest, options?: DuckDbImportOptions): Promise<DuckDbImportResult>
   /** The declared specs keyed by id, for tests and future consumers; never carries credential values. */
   readonly specs: readonly AnyConnectionSpec[]
 }

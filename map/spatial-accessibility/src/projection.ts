@@ -89,6 +89,23 @@ function foldSpatialAccessibilityPtcEvent(
   return state
 }
 
+/** Unwrap a proxied `spatial_tool_call` event to its target tool name for pending-run pairing. */
+function unwrapSpatialToolName(name: string, rawArguments: unknown): string {
+  if (name !== 'spatial_tool_call') return name
+  let parsed: unknown = rawArguments
+  if (typeof rawArguments === 'string') {
+    try {
+      parsed = JSON.parse(rawArguments)
+    } catch (malformedProxyArguments) {
+      void malformedProxyArguments
+      return name
+    }
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return name
+  const target = (parsed as { readonly name?: unknown }).name
+  return typeof target === 'string' && target.length > 0 ? target : name
+}
+
 /** The `spatialAccessibility` projection unit registered on `ctx.sessionProjections`. */
 export const spatialAccessibilityProjectionDefinition = {
   key: 'spatialAccessibility',
@@ -97,7 +114,7 @@ export const spatialAccessibilityProjectionDefinition = {
   init: () => initialSpatialAccessibilityState(),
   apply: (state: SpatialAccessibilityProjectionState, event: SessionEvent): SpatialAccessibilityProjectionState => {
     if (event.type === 'tool/call') {
-      return appendPendingRun(state, event.data.callId, event.seq, event.data.name)
+      return appendPendingRun(state, event.data.callId, event.seq, unwrapSpatialToolName(event.data.name, event.data.arguments))
     }
     if (event.type !== 'tool/result') return foldSpatialAccessibilityPtcEvent(state, event)
     return clearPendingRun(state, event.data.message.toolCallId)

@@ -564,6 +564,26 @@ export class Session {
   }
 
   /**
+   * Visit the original committed user messages from one surface position to the
+   * current end, in surface order. Positions stay valid across tail appends and
+   * must be refreshed when {@link SessionSurface.contentGeneration} changes.
+   * Logged message projections do not change the visited events. The visitor
+   * runs synchronously and must not append to this Session.
+   * @param fromPosition - zero-based position in {@link SessionSurface.nodes}, not a log sequence.
+   * @param visit - receives each immutable user-message event; other nodes are skipped.
+   * @returns the surface length, which is the next unread position.
+   */
+  visitSurfaceUserMessages(fromPosition: number, visit: (event: SessionEvent<'user/message'>) => void): number {
+    const nodes = this.surface.nodes
+    const log = this.log
+    for (const seq of fromPosition === 0 ? nodes : nodes.slice(fromPosition)) {
+      const event = log[seq]
+      if (event?.type === 'user/message') visit(event)
+    }
+    return nodes.length
+  }
+
+  /**
    * Detached, deep-frozen creation metadata (format version, cwd, lineage,
    * and whether fork history exists). Supplied by the store via `ctx.sessions.create()`. When a
    * `Session` is created without a store-owned header, a minimal header is

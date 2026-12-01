@@ -118,6 +118,12 @@
       name: '@map-harness/arcgis-mcp'
     - id: map-tools
       name: '@map-harness/map-tools'
+      config:
+        toolSurface: compact
+    - id: spatial-observability
+      name: '@map-harness/spatial-observability'
+    - id: spatial-perf
+      name: '@map-harness/spatial-perf'
     - id: spatial-catalog
       name: '@map-harness/spatial-catalog'
       config:
@@ -128,6 +134,10 @@
     # scoped listener, when present, supplies its own budget without duplicates.
     - id: spatial-context-agent-fallback
       name: '@map-harness/spatial-context/agent'
+      config:
+        observationPruning:
+          enabled: true
+          maxRetainedObservations: 1
     - id: spatial-accessibility
       name: '@map-harness/spatial-accessibility'
       config:
@@ -152,16 +162,9 @@
       config:
         tianditu:
           apiKeyEnv: TIANDITU_API_KEY
-    # Remote MCP transport client plane at connection capability. No default
-    # config: deployments declare named connections (stdio / http) with
-    # environment-referenced credentials; an empty declaration composes an
-    # empty registry and no credential requirement.
-    - id: mcp-transport
-      name: '@map-harness/mcp-transport'
-    # Real stream source access and multi-source fusion. No default config:
-    # deployments declare sources (sse / completions) and fusions with
-    # by-name cc-switch credential references resolved at execution rounds;
-    # an empty declaration composes empty registries and no credential
-    # requirement.
-    - id: stream-providers
-      name: '@map-harness/stream-providers'
+    # Opt-in Python 3 GIS worker runtime: disabled by default so keyless/offline
+    # startups never require Python packages; set enabled: true in overlays.
+    - id: spatial-python
+      name: '@map-harness/spatial-python'
+      config:
+        enabled: false

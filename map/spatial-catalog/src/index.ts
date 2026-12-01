@@ -120,12 +120,15 @@ export {
   type CatalogAuditFilter,
   type CatalogCopyFilter,
   type CatalogCopyRecord,
+  type CatalogDuckDbParam,
   type CatalogRecallFilter,
   type CatalogRecallInput,
   type CatalogRecallRecord,
   type CatalogRecallResult,
   type CatalogRegisterCopyInput,
+  type CatalogSessionDuckDb,
   type CatalogSetObjectStateInput,
+  type OpenCatalogDuckDbOptions,
   type SessionSpatialCatalog,
   type SpatialCatalogService,
 } from './service.ts'
@@ -205,3 +208,16 @@ export type {
   RetrievalBundle,
 } from './types.ts'
 export { name, apply, inject, Config, type CatalogPluginConfig } from './plugin.ts'
+export {
+  assertValidTileCoords,
+  decodeVectorTile,
+  encodeGeoJsonToMvt,
+  tileBoundsWebMercator,
+  tileBoundsWgs84,
+  type DecodedVectorTile,
+  type EncodedMvtTile,
+  type EncodeMvtOptions,
+  type MvtInputCollection,
+  type MvtInputFeature,
+  type Wgs84Bbox,
+} from '@map-harness/spatial-storage/mvt'

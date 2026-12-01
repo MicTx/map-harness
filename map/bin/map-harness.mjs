@@ -50,7 +50,6 @@ const MAP_PACKAGES = [
   { name: '@map-harness/map-tools', dir: 'tools' },
   { name: '@map-harness/spatial-storage', dir: 'spatial-storage' },
   { name: '@map-harness/spatial-realtime', dir: 'spatial-realtime' },
-  { name: '@map-harness/stream-providers', dir: 'stream-providers' },
   { name: '@map-harness/spatial-scale', dir: 'spatial-scale' },
   { name: '@map-harness/spatial-catalog', dir: 'spatial-catalog' },
   { name: '@map-harness/spatial-context', dir: 'spatial-context' },
@@ -63,7 +62,7 @@ const MAP_PACKAGES = [
   { name: '@map-harness/spatial-perf', dir: 'spatial-perf' },
   { name: '@map-harness/spatial-observability', dir: 'spatial-observability' },
   { name: '@map-harness/spatial-connect', dir: 'spatial-connect' },
-  { name: '@map-harness/mcp-transport', dir: 'mcp-transport' },
+  { name: '@map-harness/spatial-python', dir: 'spatial-python' },
 ]
 
 /** Built entries the linked map profile loads at runtime. */
@@ -89,7 +88,7 @@ const MAP_BUILD_ARTIFACTS = [
   'spatial-collab/lib/index.js',
   'spatial-terrain/lib/index.js',
   'spatial-connect/lib/index.js',
-  'mcp-transport/lib/index.js',
+  'spatial-python/lib/index.js',
 ]
 
 /** The agent preset this distribution ships and the home directory it lands in. */
@@ -106,17 +105,19 @@ function resolveDshBin() {
   ]
   try {
     candidates.unshift(require.resolve('@deepseek-ai/dsh/package.json'))
-  } catch {
+  } catch (_packageNotInstalled) {
     // workspace-local layout is the normal path
   }
   for (const pkgPath of candidates) {
+    let pkg
     try {
-      const pkg = require(pkgPath)
-      const binRel = typeof pkg.bin === 'object' && pkg.bin !== null ? pkg.bin.dsh : pkg.bin
-      if (typeof binRel === 'string' && binRel.length > 0) return resolve(dirname(pkgPath), binRel)
-    } catch {
+      pkg = require(pkgPath)
+    } catch (_candidateUnreadable) {
       // try the next candidate
+      continue
     }
+    const binRel = typeof pkg?.bin === 'object' && pkg.bin !== null ? pkg.bin.dsh : pkg?.bin
+    if (typeof binRel === 'string' && binRel.length > 0) return resolve(dirname(pkgPath), binRel)
   }
   process.stderr.write(
     'map-harness: cannot resolve the upstream dsh CLI; run `pnpm install && pnpm run build` at the repository root first.\n',

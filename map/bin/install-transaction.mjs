@@ -790,15 +790,15 @@ async function switchTransaction(request, deps, operation, candidate) {
     wrapped.details = { ...wrapped.details, operationId: receipt.operationId, switched }
     receipt.error = { code: wrapped.code, message: wrapped.message }
     finish(receipt, switched ? 'outcome-unknown' : 'not-committed', 'failed', 'pending')
-    try { writeReceipt(layout, receipt) } catch { /* reported through the error details */ }
+    try { writeReceipt(layout, receipt) } catch (_receiptWriteFailed) { /* reported through the error details */ }
     throw wrapped
   } finally {
     if (stageOwned) {
       try { rmSync(staging, { recursive: true, force: true }) }
       catch (error) { receipt.cleanupEntries ??= [{ name: 'staging', reason: error.code }]; receipt.cleanup = 'pending' }
     }
-    try { if (dataLease !== null) await dataLease.release() } catch { /* kernel fallback on process exit */ }
-    try { if (releaseMaintenance !== undefined) await releaseMaintenance() } catch { /* kernel fallback on process exit */ }
+    try { if (dataLease !== null) await dataLease.release() } catch (_leaseReleaseFailed) { /* kernel fallback on process exit */ }
+    try { if (releaseMaintenance !== undefined) await releaseMaintenance() } catch (_maintenanceReleaseFailed) { /* kernel fallback on process exit */ }
     if (candidate.destination !== null) {
       try { rmSync(candidate.destination, { recursive: true, force: true }) }
       catch (error) { receipt.cleanupEntries ??= [{ name: 'extraction', reason: error.code }]; receipt.cleanup = 'pending' }
@@ -1007,11 +1007,11 @@ export async function runManagedUninstall(request, deps = {}) {
     wrapped.details = { ...wrapped.details, operationId: receipt.operationId, committed }
     receipt.error = { code: wrapped.code, message: wrapped.message }
     finish(receipt, committed ? 'outcome-unknown' : 'not-committed', 'failed', 'pending')
-    try { writeReceipt(layout, receipt) } catch { /* reported through the error details */ }
+    try { writeReceipt(layout, receipt) } catch (_receiptWriteFailed) { /* reported through the error details */ }
     throw wrapped
   } finally {
-    try { if (dataLease !== null) await dataLease.release() } catch { /* kernel fallback on process exit */ }
-    try { if (releaseMaintenance !== undefined) await releaseMaintenance() } catch { /* kernel fallback on process exit */ }
+    try { if (dataLease !== null) await dataLease.release() } catch (_leaseReleaseFailed) { /* kernel fallback on process exit */ }
+    try { if (releaseMaintenance !== undefined) await releaseMaintenance() } catch (_maintenanceReleaseFailed) { /* kernel fallback on process exit */ }
   }
   const remaining = readdirSync(request.installRoot)
   receipt.preservedAudit = remaining

@@ -17,7 +17,7 @@
  * @module @map-harness/map-container/projection
  */
 import { z } from 'zod'
-import { applyMapInteractionEvent } from './interaction-projection.ts'
+import { applyMapInteractionEvent, unwrapSpatialToolCall } from './interaction-projection.ts'
 import { MAP_INTERACTION_NOTICE, mapInteractionNoticeSchema, mapInteractionStateSchema, mapUseMetaSchema, stopMapInteraction, type MapInteractionState } from './interaction-protocol.ts'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
@@ -29,7 +29,7 @@ import {
 } from './observation-protocol.ts'
 import type { StyleSpec } from '@map-harness/spatial-viz'
 import type { FeatureOverrides, ImagerySpec, SymbolStyle } from '@map-harness/map-layers'
-import type { MapLayerStream, MapLayerTerrain } from './registry.ts'
+import type { MapLayerDataRef, MapLayerStream, MapLayerTerrain } from './registry.ts'
 import { isSupportedDisplayWkid } from '@map-harness/spatial-catalog'
 import { resolveSymbolPreset } from '@map-harness/map-layers'
 import {
@@ -81,8 +81,12 @@ export interface ProjectedLayer {
   readonly sourceCrs: string
   readonly visible: boolean
   readonly opacity: number
-  /** The GeoJSON the browser renders; WGS84 lon/lat per the coordinate exchange format. Absent on imagery layers. */
-  readonly data: unknown
+  /** The GeoJSON the browser renders; WGS84 lon/lat per the coordinate exchange format. Absent on imagery or externalized `dataRef` layers. */
+  readonly data?: unknown
+  /** External catalog artifact reference when large GeoJSON stays out of projection wire state. */
+  readonly dataRef?: MapLayerDataRef
+  /** Precomputed WGS84 extent `[west, south, east, north]` when carried alongside `dataRef`. */
+  readonly bbox?: readonly [number, number, number, number]
   /** The rendered-identity digest (P0b), when the tool supplied one. */
   readonly displayDigest?: string
   /** Exact artifact ref (P0b), when the layer renders a published artifact. */
@@ -153,7 +157,17 @@ const wireSchema = z.object({
     sourceCrs: z.string(),
     visible: z.boolean(),
     opacity: z.number(),
-    data: z.unknown(),
+    data: z.unknown().optional(),
+    dataRef: z.object({
+      kind: z.literal('catalog-artifact'),
+      ref: z.string().min(1),
+      digest: z.string().min(1),
+      byteLength: z.number().int().nonnegative(),
+      mediaType: z.literal('application/geo+json'),
+      bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
+      featureCount: z.number().int().nonnegative().optional(),
+    }).strict().optional(),
+    bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
     displayDigest: z.string().optional(),
     artifactRef: z.string().optional(),
     resourceRef: z.string().optional(),
@@ -550,7 +564,8 @@ export const mapContainerProjectionDefinition = {
     const interaction = applyMapInteractionEvent(state.interaction, event)
     if (interaction !== state.interaction) state = { ...state, interaction }
     if (event.type === 'tool/call') {
-      return foldMapToolStart(state, event.seq, event.time, event.data.callId, event.data.name, event.data.arguments)
+      const unwrapped = unwrapSpatialToolCall(event.data.name, event.data.arguments)
+      return foldMapToolStart(state, event.seq, event.time, event.data.callId, unwrapped.name, unwrapped.arguments)
     }
     if (event.type === 'tool/ptc-dispatch-start') {
       if (typeof event.data.subCallId !== 'string' || event.data.subCallId.length === 0) return state
@@ -613,11 +628,13 @@ export const mapContainerProjectionDefinition = {
       layers: state.layers.map(layer => ({
         id: layer.id,
         name: layer.name,
-        featureCount: (layer.data as { features?: unknown[] } | null)?.features?.length ?? 0,
+        featureCount: layer.featureCount ?? layer.dataRef?.featureCount ?? (layer.data as { features?: unknown[] } | null)?.features?.length ?? 0,
         sourceCrs: layer.sourceCrs ?? 'EPSG:4326',
         visible: layer.visible,
         opacity: layer.opacity,
-        data: layer.data,
+        ...(layer.data === undefined || layer.dataRef !== undefined ? {} : { data: layer.data }),
+        ...(layer.dataRef === undefined ? {} : { dataRef: layer.dataRef }),
+        ...(layer.bbox === undefined ? {} : { bbox: layer.bbox }),
         ...(layer.displayDigest === undefined ? {} : { displayDigest: layer.displayDigest }),
         ...(layer.artifactRef === undefined ? {} : { artifactRef: layer.artifactRef }),
         ...(layer.resourceRef === undefined ? {} : { resourceRef: layer.resourceRef }),

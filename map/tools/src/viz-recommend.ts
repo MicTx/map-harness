@@ -9,6 +9,7 @@ import {
 } from '@map-harness/spatial-viz'
 import { z } from 'zod'
 import { catalogServiceOf, sessionOf } from './catalog-tools.ts'
+import { resolveLayerFeatureCollection } from './layer-data.ts'
 import { COPY_LIMIT_NOTE, GovernanceError } from '@map-harness/spatial-catalog'
 import { renderJson } from './output.ts'
 import { serviceOf } from './service-context.ts'
@@ -48,13 +49,18 @@ function descriptionOf(key: keyof z.infer<typeof vizRecommendInput>, input: z.Zo
   return description
 }
 
-function profileOf(layer: MapProjectedLayer | undefined, args: z.infer<typeof vizRecommendInput>): VisualizationDataProfile | null {
+async function profileOf(
+  layer: MapProjectedLayer | undefined,
+  args: z.infer<typeof vizRecommendInput>,
+  catalog: ReturnType<typeof catalogServiceOf> | undefined,
+): Promise<VisualizationDataProfile | null> {
   if (layer === undefined) return null
   if (layer.imagery !== undefined) return { ...profileVisualizationData([], []), geometry: ['raster'] }
-  if (layer.data === undefined) return null
+  const data = layer.data ?? await resolveLayerFeatureCollection(layer, catalog)
+  if (data === undefined) return null
   const fields = [args.field, args.denominator_field, args.entity_field, args.time_binding?.timeField]
     .filter((field): field is string => field !== undefined)
-  return profileVisualizationData(layer.data.features, fields, {
+  return profileVisualizationData(data.features, fields, {
     ...(args.field === undefined ? {} : { field: args.field }),
     ...(args.denominator_field === undefined ? {} : { denominatorField: args.denominator_field }),
     ...(args.time_binding === undefined ? {} : { window: args.time_binding.window }),
@@ -119,8 +125,11 @@ export const vizRecommend = defineTool({
         throw new GovernanceError(code, `visualization input is unavailable for future use; ${COPY_LIMIT_NOTE}`)
       }
     }
-    const profile = profileOf(layer, args)
-    const comparisonProfile = profileOf(comparison, args)
+    const needsCatalogData = (layer !== undefined && layer.data === undefined && layer.dataRef !== undefined)
+      || (comparison !== undefined && comparison.data === undefined && comparison.dataRef !== undefined)
+    const catalog = needsCatalogData ? catalogServiceOf(exec) : undefined
+    const profile = await profileOf(layer, args, catalog)
+    const comparisonProfile = await profileOf(comparison, args, catalog)
     const recommendation = routeVisualization({
       scenario: args.scenario, profile, measure: args.measure ?? 'total',
       hasResourceRef: layer?.resourceRef !== undefined,

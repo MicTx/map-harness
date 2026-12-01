@@ -16,7 +16,7 @@ test('direct registration and reload expose the complete spatial MCP catalog', a
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     for (let cycle = 0; cycle < 2; cycle += 1) {
-      const fiber = await ctx.plugin(directTools)
+      const fiber = await ctx.plugin(directTools, { toolSurface: 'full' })
       for (const name of SPATIAL_MCP_TOOL_NAMES) assert.ok(ctx.tools.get(name), `direct registration missing ${name}`)
       assert.deepEqual(ctx.tools.schemas().map(tool => tool.name).sort(), [...SPATIAL_MCP_TOOL_NAMES].sort())
       await fiber.dispose()

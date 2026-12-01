@@ -18,6 +18,7 @@ import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
+  type GeoJsonFeatureCollection,
   type MapChange,
   type MapContainerService,
   type MapPendingCall,
@@ -41,7 +42,8 @@ import {
 import { featureIdOf } from '@map-harness/spatial-viz'
 import { SpatialError } from './spatial-errors.ts'
 import { serviceOf } from './service-context.ts'
-import { sessionOf } from './catalog-tools.ts'
+import { catalogServiceOf, sessionOf } from './catalog-tools.ts'
+import { resolveLayerFeatureCollection } from './layer-data.ts'
 import { decodeJsonParam } from './json-param.ts'
 import { renderJson } from './output.ts'
 
@@ -258,12 +260,16 @@ function assertValidSymbol(symbol: SymbolStyle, layerId: string): void {
  * @param symbol - the resolved symbol.
  * @param layer - the layer it would style.
  */
-export function assertHeatmapAdmissible(symbol: SymbolStyle, layer: MapProjectedLayer): void {
+export function assertHeatmapAdmissible(
+  symbol: SymbolStyle,
+  layer: MapProjectedLayer,
+  resolvedData: GeoJsonFeatureCollection | undefined = layer.data,
+): void {
   if (symbol.presentation !== 'heatmap') return
   if (layer.style !== undefined) {
     throw new SpatialError('INVALID_ARGUMENT', `layer "${layer.id}" carries a classification style (viz_classify); a heatmap presentation is exclusive with it — clear the style first`)
   }
-  const features = (layer.data as { features?: { geometry?: { type?: string } | null }[] } | undefined)?.features
+  const features = (resolvedData as { features?: { geometry?: { type?: string } | null }[] } | undefined)?.features
   const allPoints = features !== undefined && features.every(feature => feature.geometry?.type === 'Point')
   if (!allPoints) {
     throw new SpatialError('GEOMETRY_UNSUPPORTED', `layer "${layer.id}" is not all-Point; a heatmap presentation requires point features`)
@@ -280,8 +286,12 @@ function assertValidOverrides(entries: readonly FeatureOverride[], layerId: stri
 }
 
 /** Check every override id against the layer's actual feature-id set (`featureIdOf` keys). */
-function assertOverrideIdsKnown(entries: readonly FeatureOverride[], layer: MapProjectedLayer): void {
-  const features = (layer.data as { features?: readonly { id?: unknown }[] } | undefined)?.features ?? []
+function assertOverrideIdsKnown(
+  entries: readonly FeatureOverride[],
+  layer: MapProjectedLayer,
+  resolvedData: GeoJsonFeatureCollection | undefined = layer.data,
+): void {
+  const features = (resolvedData as { features?: readonly { id?: unknown }[] } | undefined)?.features ?? []
   const known = new Set<string>()
   for (const [index, feature] of features.entries()) {
     known.add(featureIdOf(feature, index))
@@ -362,6 +372,9 @@ export const layerSetStyle = defineTool({
     const state = service.stateOf(session)
     assertExpectedRevision(state, expectedRevision)
     const layer = requireLayer(state, layerId)
+    const needsResolvedData = (rawSymbol !== undefined || preset !== undefined || auto !== undefined || (rawOverrides !== undefined && rawOverrides !== null))
+      && layer.data === undefined && layer.dataRef !== undefined
+    const resolvedData = needsResolvedData ? await resolveLayerFeatureCollection(layer, catalogServiceOf(exec)) : layer.data
 
     let symbolEntry: { layerId: string; symbol: SymbolStyle | null } | undefined
     if (rawSymbol !== undefined || preset !== undefined || auto !== undefined) {
@@ -377,7 +390,7 @@ export const layerSetStyle = defineTool({
       }
       if (symbol !== null) {
         assertValidSymbol(symbol, layerId)
-        assertHeatmapAdmissible(symbol, layer)
+        assertHeatmapAdmissible(symbol, layer, resolvedData)
       }
       symbolEntry = { layerId, symbol }
     }
@@ -393,7 +406,7 @@ export const layerSetStyle = defineTool({
         }
         const entries = decoded as FeatureOverride[]
         assertValidOverrides(entries, layerId)
-        assertOverrideIdsKnown(entries, layer)
+        assertOverrideIdsKnown(entries, layer, resolvedData)
         overridesEntry = { layerId, overrides: entries }
       }
     }

@@ -13,7 +13,7 @@ import {
   FILE_DOWNLOAD_ROUTE_PATH,
   SessionFileDownloads,
   type FileDownloadConfig,
-} from '../src/index.ts'
+} from '../src/file-download.ts'
 
 interface ParsedZipEntry {
   readonly name: string

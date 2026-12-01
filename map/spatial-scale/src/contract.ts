@@ -115,6 +115,8 @@ export interface ScaleChunkEntry {
   readonly digest: string
   /** Chunk bbox over stored coordinates: `[minLon, minLat, maxLon, maxLat]`, or `null` when the chunk stores no coordinates. */
   readonly bbox: readonly [number, number, number, number] | null
+  /** Physical chunk serialization format (`'ndjson'` default when absent for pre-GeoParquet manifests). */
+  readonly format?: 'ndjson' | 'geoparquet'
 }
 
 /**

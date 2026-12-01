@@ -147,7 +147,7 @@ export function capturePerfEnvironment(): PerfEnvironment {
   let gitRef: string | null = null
   try {
     gitRef = execSync('git rev-parse --short HEAD', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null
-  } catch {
+  } catch (_gitUnavailable) {
     // A report without a git ref still records its hardware/node identity.
   }
   const cpus = os.cpus()

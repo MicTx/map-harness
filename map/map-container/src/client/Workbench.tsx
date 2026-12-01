@@ -67,8 +67,8 @@ function styledLayersOf(wire: MapContainerWire): StyledLayer[] {
     if (layer.style === undefined || layer.visible === false) continue
     const dataRef = dataRefOf(layer)
     if (dataRef === null) continue
-    const data = layer.data as { features?: WorkbenchFeature[] } | null
-    if (data === null || !Array.isArray(data.features)) continue
+    const data = layer.data as { features?: WorkbenchFeature[] } | null | undefined
+    if (data === undefined || data === null || !Array.isArray(data.features)) continue
     styled.push({
       id: layer.id,
       name: layer.name,

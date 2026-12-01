@@ -107,18 +107,8 @@
   "benchmarks/conversation-fold/conversation-fold.worker.client.ts": {
     "1bce926682b8c613226bdbcf2bc75b369dcb9b9e94172f1e1a5a48f72736095a": 1
   },
-  "map/map-container/src/client/occurrence.ts": {
-    "d1e0382c0b0624b086777d154fb91044d2f6766ee747abde4b07ba3e0953f7a9": 2,
-    "f8e9b0bf56a99712b319a68ff8083d9f9294e6637a597ef1f02137d9f808a1a7": 2
-  },
   "map/map-container/src/projection.ts": {
     "20afc74bccb895b6d234ee8ebf17bc4caf42c141b24abadbe80e903d359b8a5f": 1
-  },
-  "map/map-container/src/protocol.ts": {
-    "053b7cda712c7efb46f5861ce2dfe48040f5e72744f4c81cdba715f1c04951ed": 1,
-    "50a145e1e5d6f0c049e4a89d601a2b871185ba5dc101457908781958a3a21ba3": 1,
-    "853a1a91afab5c02116865e533a1185dd43ef27814fe316036cf835efe213338": 1,
-    "dce0b7b8442f9eff869335e76effa838cb5e8648cff34cb66501e56fc35c16f7": 1
   },
   "map/spatial-accessibility/src/projection.ts": {
     "2f4daa0f69aa9273fc3ce47521cd9fa7bf63a5c6f8e45b37092586b2db1f65ed": 1
@@ -141,9 +131,6 @@
   },
   "map/spatial-context/src/plugin.ts": {
     "3363b07b216c5738f6ca8928bd029ed230c589d6b7ca1e67c8c003223cf23937": 1
-  },
-  "map/spatial-context/src/protocol.ts": {
-    "cc9de4668b552e11b532db8f3c70833ec17f65122c8254e36d70e7d53da13e35": 1
   },
   "map/spatial-context/src/records.ts": {
     "bc4b8c90298b9bde960c30417c364ae3b1ef3e8faaf8097e3fd35cbf4e524852": 1
@@ -168,9 +155,6 @@
   },
   "map/tools/src/catalog-tools.ts": {
     "e1afcf3bd21c4348c25c31b75c3d96e12710fc3bb3165da6a77a48731cb7e737": 1
-  },
-  "map/tools/src/data-meta.ts": {
-    "85aff424953617b8b544f24a9022e47b33a1dfe219b0dac711eed86fcf4c46bb": 1
   },
   "map/tools/src/decision-meta.ts": {
     "85aff424953617b8b544f24a9022e47b33a1dfe219b0dac711eed86fcf4c46bb": 1
@@ -202,9 +186,6 @@
     "d021e1acc96493233ec8a9cba000e9847acded67c39d913fa893761aaf917250": 1
   },
   "map/tools/src/mcp-tools.ts": {
-    "6fe9024d30e0d4757a348b83d246925b3f5aeaf2e79a0eff4bf12f3c9fb5826b": 1
-  },
-  "map/tools/src/observation-tools.ts": {
     "6fe9024d30e0d4757a348b83d246925b3f5aeaf2e79a0eff4bf12f3c9fb5826b": 1
   },
   "map/tools/src/ref-input.ts": {

@@ -87,7 +87,15 @@ test('the resident card scrolls within its available area', () => {
 })
 
 test('panel and workbench inline styles carry no hardcoded surface colors', () => {
-  for (const file of ['LayerPanel.tsx', 'Workbench.tsx', 'MapTabBody.tsx']) {
+  for (const file of [
+    'LayerPanel.tsx',
+    'panel/LayerListSection.tsx',
+    'panel/AnnotationSection.tsx',
+    'panel/BasemapSection.tsx',
+    'panel/ProposalAndChangeSection.tsx',
+    'Workbench.tsx',
+    'MapTabBody.tsx',
+  ]) {
     const source = readFileSync(new URL(`../src/client/${file}`, import.meta.url), 'utf8')
     assert.doesNotMatch(source, /rgba\(255,\s*255,\s*255|#d0d0d0|#eee'/, file)
   }

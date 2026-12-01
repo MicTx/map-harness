@@ -137,7 +137,6 @@ function isSourceId(value: unknown): value is string {
 function isBoundedString(value: unknown, maximum: number, nonempty = true): value is string {
   return typeof value === 'string' && (nonempty ? value.length > 0 : true)
     && value.length <= maximum && new TextEncoder().encode(value).length <= maximum * 4
-    // oxlint-disable-next-line no-control-regex -- Public source text must reject control bytes.
     && !/[\u0000-\u001f\u007f]/.test(value)
 }
 

@@ -1,8 +1,7 @@
 /**
  * Node-half Cordis plugin (host plane): registers the authoritative
  * `decisionFrame` session projection and provides the `spatialContext`
- * service — the resolved task budget and the frame read face the
- * `decision_update` tool resolves from its execution context.
+ * service for frame reads, task budgets, and snapshot admission.
  *
  * The agent-plane pre-step listener lives on the `./agent` entry and mounts
  * through the map-analyst preset; this host row mounts through the map-web
@@ -16,6 +15,8 @@ import { resolveBudgetConfig, type BudgetConfig } from './budget.ts'
 import { SPATIAL_CONTEXT_PLUGIN_NAME, type SpatialContextState } from './protocol.ts'
 import { spatialContextProjectionDefinition } from './projection.ts'
 import type { Session } from '@deepseek-ai/dsh-session'
+import type { UserMessage } from '@deepseek-ai/dsh-llm'
+import { createSnapshotAdmission } from './admission.ts'
 
 /** Loader config schema: validated task-budget overrides. */
 export interface SpatialContextPluginConfig {
@@ -45,8 +46,8 @@ export const inject: string[] = ['sessionProjections']
 export const SPATIAL_CONTEXT_SERVICE = 'spatialContext'
 
 /**
- * The `ctx.spatialContext` service face: the resolved task budget plus the
- * authoritative frame read for one session.
+ * The `ctx.spatialContext` service provides the tool-facing frame and budget
+ * and admission against one Session's committed model surface.
  */
 export interface SpatialContextService {
   /** The resolved task budget (validated overrides over the defaults). */
@@ -57,11 +58,21 @@ export interface SpatialContextService {
    * @returns the state, or `undefined` when the projection is not mounted.
    */
   frameOf(session: Session): SpatialContextState | undefined
+  /**
+   * Compute snapshot admission without committing a message.
+   * @param session - live Session whose frame and visible history are read.
+   * @param claimed - claimed user messages, used only for provisional goals.
+   * @param budget - resolved budget of the listener that owns the step.
+   * @param mapSession - optional Session whose map and viewport state are read; defaults to `session` (subagents pass the Lead root session).
+   * @returns snapshot or budget notice text, or undefined for no injection.
+   * A catalog lookup makes the result asynchronous and propagates lookup failures.
+   */
+  admitSnapshot(session: Session, claimed: readonly UserMessage[], budget: BudgetConfig, mapSession?: Session): string | undefined | Promise<string | undefined>
 }
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    /** Map-owned spatial-context face (task budget + frame read). */
+    /** Map-owned frame, task budget and snapshot admission. */
     spatialContext: SpatialContextService
   }
 }
@@ -76,11 +87,11 @@ declare module '@deepseek-ai/cordis' {
 export async function apply(ctx: Context, config: SpatialContextPluginConfig): Promise<void> {
   const budget = resolveBudgetConfig(config.budget)
   const projection = await ctx.sessionProjections.register(spatialContextProjectionDefinition)
+  const frameOf = (session: Session) => projection.stateOf(session)
   const service: SpatialContextService = {
     budget,
-    frameOf(session) {
-      return projection.stateOf(session)
-    },
+    frameOf,
+    admitSnapshot: createSnapshotAdmission(ctx, frameOf),
   }
   ctx.effect(() => {
     const unprovide = ctx.reflect.provide(SPATIAL_CONTEXT_SERVICE, service)

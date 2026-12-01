@@ -21,6 +21,8 @@ import { DEFAULT_INTERACTION_LIMITS, MAP_INTERACTION_SERVICE, MAX_INTERACTION_LI
 import { resolveMapUseBudget, type MapUseBudget } from './interaction-protocol.ts'
 import { registerArtifactRoute, type ArtifactCatalog } from './artifact-route.ts'
 import { registerChangeRoute } from './change-route.ts'
+import { registerHealthRoute } from './health-route.ts'
+import { createTileRouteCache, registerTileRoute } from './tile-route.ts'
 import { MAP_VIEWPORT_SERVICE, createMapViewportService, registerViewportRoute, type MapViewportService } from './viewport.ts'
 import { createMapSourceCatalog, type MapSourceConfig } from './sources.ts'
 import { createMapSourceService } from './source-service.ts'
@@ -528,6 +530,20 @@ export async function apply(ctx: Context, config?: MapPluginConfig): Promise<voi
   )
   let changeDispose = registerChange()
   sourceRouteDispose = registerMapSourceRoutes(ctx, sourceService)
+  const tileCache = createTileRouteCache()
+  let tileDispose = registerTileRoute(ctx, tileCache)
+  const reportRenderHealth = (): void => {
+    try {
+      const obs = ctx.get('spatialObservability', false) as {
+        reportPlane?: (plane: 'render', status: 'ready', options?: { readonly detail?: string }) => void
+      } | undefined
+      obs?.reportPlane?.('render', 'ready', { detail: 'map container mounted' })
+    } catch {
+      // Telemetry failures never interrupt plugin activation.
+    }
+  }
+  reportRenderHealth()
+  let healthDispose = registerHealthRoute(ctx, () => ({ renderReady: true }))
   const offListener = ctx.on('internal/service', (name: string, value: unknown) => {
     if (value === undefined) return
     if (name === 'connection') {
@@ -543,6 +559,10 @@ export async function apply(ctx: Context, config?: MapPluginConfig): Promise<voi
       changeDispose = registerChange()
       if (sourceRouteDispose !== undefined) void sourceRouteDispose()
       sourceRouteDispose = registerMapSourceRoutes(ctx, sourceService)
+      if (tileDispose !== undefined) void tileDispose()
+      tileDispose = registerTileRoute(ctx, tileCache)
+      if (healthDispose !== undefined) void healthDispose()
+      healthDispose = registerHealthRoute(ctx, () => ({ renderReady: true }))
       return
     }
     if (name === 'sessionController') {
@@ -550,11 +570,19 @@ export async function apply(ctx: Context, config?: MapPluginConfig): Promise<voi
       changeDispose = registerChange()
       if (sourceRouteDispose !== undefined) void sourceRouteDispose()
       sourceRouteDispose = registerMapSourceRoutes(ctx, sourceService)
+      if (tileDispose !== undefined) void tileDispose()
+      tileDispose = registerTileRoute(ctx, tileCache)
       return
     }
     if (name === 'spatialCatalog') {
       if (artifactDispose !== undefined) void artifactDispose()
       artifactDispose = registerArtifact()
+      if (tileDispose !== undefined) void tileDispose()
+      tileDispose = registerTileRoute(ctx, tileCache)
+      return
+    }
+    if (name === 'spatialObservability') {
+      reportRenderHealth()
     }
   })
   ctx.effect(() => async () => {
@@ -565,5 +593,7 @@ export async function apply(ctx: Context, config?: MapPluginConfig): Promise<voi
     if (artifactDispose !== undefined) void artifactDispose()
     if (changeDispose !== undefined) void changeDispose()
     if (sourceRouteDispose !== undefined) void sourceRouteDispose()
+    if (tileDispose !== undefined) void tileDispose()
+    if (healthDispose !== undefined) void healthDispose()
   }, '@map-harness/map-container: observation route')
 }

@@ -100,6 +100,22 @@ export {
 } from './postgres.ts'
 export { SPATIAL_CONNECT_SERVICE, type ConnectionSummary, type SpatialConnectService } from './service.ts'
 export {
+  DEFAULT_IMPORT_MAX_BYTES,
+  DEFAULT_IMPORT_MAX_ROWS,
+  MAX_IMPORT_BYTES,
+  MAX_IMPORT_ROWS,
+  importReadOnlyWithDuckDb,
+  type ConnectCatalogRouter,
+  type ConnectCatalogSession,
+  type ConnectDuckDbHandle,
+  type DuckDbImportOptions,
+  type DuckDbImportRequest,
+  type DuckDbImportResult,
+  type DuckDbImportSource,
+  type ImportConnectionSecretProvider,
+  type ImportConnectionSpecView,
+} from './duckdb-import.ts'
+export {
   Config,
   DEFAULT_COG_TOKEN_ENV,
   DEFAULT_POSTGRES_PASSWORD_ENV,
