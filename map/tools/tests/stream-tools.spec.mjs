@@ -312,14 +312,12 @@ test('a cancelled, unknown, or nested stream call never folds and never publishe
       env.run(session, streamAdvance, { stream_id: 'no-such-stream', steps: 1 }),
       error => error.code === 'INVALID_ARGUMENT' && /unknown stream/.test(error.message),
     )
-    // Nested dispatch (PTC) of a stream mutation refuses loudly.
-    const callId = 'nested-stream-1'
-    env.rig.call(session, callId, 'stream_advance', { stream_id: 'city-stream' })
+    // Unpaired nested dispatch (PTC) of a stream mutation refuses loudly without folding.
     await assert.rejects(
-      streamAdvance.execute({ stream_id: 'city-stream' }, { ...env.rig.exec(session, { callId }), parent: {} }),
-      /native model-direct calls only/,
+      streamAdvance.execute({ stream_id: 'city-stream' }, { ...env.rig.exec(session, { callId: 'unpaired-stream-1' }), parent: {} }),
+      /accepted tool\/call/,
     )
-    assert.equal(env.rig.state(session).revision, revision, 'the nested call never folded')
+    assert.equal(env.rig.state(session).revision, revision, 'the unpaired nested call never folded')
   } finally {
     await env.dispose()
   }

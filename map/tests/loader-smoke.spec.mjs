@@ -71,7 +71,8 @@ test('wrapper preparation initializes the Map profile and diagnostics compose it
     assert.match(rowBlock(dump, 'ui-sidebar-browser'), /disabled: true/, 'browser tab must stay disabled')
 
     assert.match(rowBlock(dump, 'tool-executor-native'), /disabled: false/, 'the map profile enables the native executor')
-    assert.match(rowBlock(dump, 'tool-executor-ptc'), /disabled: true/, 'the map profile disables the PTC executor')
+    assert.match(rowBlock(dump, 'tool-executor-ptc'), /disabled: true/, 'the map profile keeps the root PTC executor disabled')
+    assert.match(rowBlock(dump, 'agent-team'), /defaultEnabled: true/, 'the map profile enables agent-team by default')
     // The P0b catalog store lives under the harness home via the Loader's
     // home-path helper, never a repo or cwd-relative default.
     const catalogRow = rowBlock(dump, 'spatial-catalog')
@@ -111,28 +112,37 @@ test('wrapper preparation initializes the Map profile and diagnostics compose it
     const preset = readFileSync(join(home, '.agent-presets', 'map-analyst', 'agent.cordis.yml'), 'utf8')
     assert.doesNotMatch(preset, /'@map-harness\/map-tools\/mcp'/)
     assert.match(preset, /'@map-harness\/spatial-context\/agent'/, 'the preset must mount the spatial-context pre-step listener')
+    assert.match(preset, /'@deepseek-ai\/dsh-tool-jobs'/, 'the installed preset must mount tool-jobs')
+    assert.match(preset, /id: delegation/, 'the installed preset must mount delegation group')
+    assert.match(preset, /'@deepseek-ai\/dsh-tool-subagent'/, 'the installed preset must mount tool-subagent')
+    assert.match(preset, /'@deepseek-ai\/dsh-workflow-ptc'/, 'the installed preset must mount workflow-ptc')
+    assert.match(preset, /'@deepseek-ai\/dsh-tool-workflow'/, 'the installed preset must mount tool-workflow')
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
 })
 
-test('the composed preset roster keeps non-analyst presets native and closes the ptc escape', () => {
+test('the composed preset roster enables preset-ptc and agent-team while keeping root native', () => {
   const home = mkdtempSync(join(tmpdir(), 'map-loader-roster-'))
   try {
     const result = runWrapper(['--dump-config'], { MAPHARNESS_HOME: home, DSH_TELEMETRY_MODE: 'DISABLED' })
     assert.equal(result.status, 0, `dump-config failed: ${result.stderr}`)
     const dump = result.stdout
 
-    // The registry default stays the map analyst preset; the tools row keeps
-    // the native presentation pin regardless of the roster around it.
+    // The registry default stays the map analyst preset; root keeps native
+    // presentation while on-demand map_run_code, workflow, and preset-ptc coexist.
     assert.match(rowBlock(dump, 'agent-preset-registry'), /default: map-analyst/, 'the registry default must stay pinned to map-analyst')
     assert.match(rowBlock(dump, 'tool-executor-native'), /disabled: false/, 'the composed roster retains the native executor')
-    assert.match(rowBlock(dump, 'tool-executor-ptc'), /disabled: true/, 'the composed roster keeps the PTC executor disabled')
+    assert.match(rowBlock(dump, 'tool-executor-ptc'), /disabled: true/, 'the composed roster keeps the root PTC executor disabled')
+    const team = rowBlock(dump, 'agent-team')
+    assert.doesNotMatch(team, /^  disabled:/m, 'agent-team must stay enabled')
+    assert.match(team, /defaultEnabled: true/, 'agent-team must default to enabled for new root map sessions')
+    assert.match(team, /maxTasks: 256/, 'agent-team keeps maxTasks 256')
 
-    // The upstream non-analyst presets stay selectable: their rows mount in
-    // their own preset scopes and inherit the deployment presentation.
+    // All four upstream non-analyst presets stay selectable in their own scopes.
     for (const [row, preset] of [
       ['preset-standard', 'standard'],
+      ['preset-ptc', 'ptc'],
       ['preset-minimal', 'minimal'],
       ['preset-cordis', 'cordis'],
     ]) {
@@ -140,21 +150,18 @@ test('the composed preset roster keeps non-analyst presets native and closes the
       assert.doesNotMatch(block, /^  disabled:/m, `${row} must stay enabled in the map profile`)
       assert.match(block, new RegExp(`^    id: ${preset}$`, 'm'), `${row} must declare preset id ${preset}`)
     }
+    assert.match(rowBlock(dump, 'preset-ptc'), /'@deepseek-ai\/dsh-tool-executor-ptc'/, 'preset-ptc declares its scoped PTC executor')
 
-    // The ptc preset is the one non-analyst composition the map surface
-    // cannot carry: its tool-presentation row shadows the deployment pin per
-    // scope, flipping a selecting session onto the unvalidated run_code
-    // collapse. The map patch disables the declaration, removing it from the
-    // selectable roster.
-    const ptc = rowBlock(dump, 'preset-ptc')
-    assert.match(ptc, /^  disabled: true$/m, 'preset-ptc must be disabled in the map profile (per-scope ptc presentation escape)')
-    assert.match(ptc, /'@deepseek-ai\/dsh-tool-executor-ptc'/, 'the disabled preset declares its scoped PTC executor')
-
-    // The map analyst declaration composes with its spatial-context agent
-    // row — the one preset-plane row the map host services exist to serve.
+    // The map analyst declaration mounts its spatial-context agent row plus
+    // tool-jobs and the isolated delegation group for Agent Team & workflows.
     const analyst = rowBlock(dump, 'preset-map-analyst')
     assert.doesNotMatch(analyst, /^  disabled:/m, 'preset-map-analyst must stay enabled')
     assert.match(analyst, /'@map-harness\/spatial-context\/agent'/, 'the composed map-analyst declaration must mount the spatial-context agent row')
+    assert.match(analyst, /'@deepseek-ai\/dsh-tool-jobs'/, 'preset-map-analyst must mount tool-jobs')
+    assert.match(analyst, /id: delegation/, 'preset-map-analyst must mount delegation group')
+    assert.match(analyst, /'@deepseek-ai\/dsh-tool-subagent'/, 'preset-map-analyst must mount tool-subagent')
+    assert.match(analyst, /'@deepseek-ai\/dsh-workflow-ptc'/, 'preset-map-analyst must mount workflow-ptc')
+    assert.match(analyst, /'@deepseek-ai\/dsh-tool-workflow'/, 'preset-map-analyst must mount tool-workflow')
   } finally {
     rmSync(home, { recursive: true, force: true })
   }

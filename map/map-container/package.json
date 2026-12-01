@@ -64,6 +64,7 @@
     "@deepseek-ai/dsh-agent": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-session-projection": "workspace:*",
+    "@deepseek-ai/dsh-tool-executor-ptc": "workspace:*",
     "@map-harness/lbs-keyring": "workspace:*",
     "@tsdown/css": "0.22.2",
     "@types/http-cache-semantics": "4.2.0",

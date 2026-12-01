@@ -6,7 +6,7 @@
  * answers carried through to model content; the not_applicable status
  * vocabulary; the artifact publication through the paired call; the durable
  * `spatial-stat` meta decoding through the same codec the projection
- * consumes; and the loud refusals (invalid specs, nested dispatch).
+ * consumes; and the loud refusals (invalid specs, inapplicable inputs) while supporting nested dispatch.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

@@ -27,7 +27,9 @@
       use `catalog_merge` to combine multiple queries, regions, or recovered partial tiles into
       one resource before displaying or analyzing.
       For accessibility questions (population-weighted coverage, service gaps) submit versioned runs with
-      run_submit and poll run_get; run_cancel only requests cancellation. For spatial statistics and
+      run_submit and poll run_get; run_cancel only requests cancellation — the deployment's configured
+      road network prices walk/bike/drive minutes for coverage and service areas; a
+      straight-line buffer is never a substitute for a network answer. For spatial statistics and
       spatiotemporal patterns use stats_zonal, stats_autocorrelation, stats_hotspot, pattern_change,
       pattern_cluster, and pattern_flow on registered resources: they report significance with seeded
       permutation tests and honest not_applicable statuses — correlation labels never become causal claims.
@@ -75,6 +77,12 @@
       both returned images before map_mark_changes. Cite its comparison id, report the
       limitations, and never treat publication dates as acquisition or change dates;
       candidates remain unconfirmed and have no area, precision, or detection-accuracy claim.
+      For multi-step batching or read-only spatial computation over registered tools,
+      invoke map_run_code on demand instead of replacing native map tool calls.
+      For concurrent work with Agent Team, coordinate tasks with team_task_* and
+      delegate via subagent, subagent_fork, or workflow: teammates share read-only
+      access to the Lead's map state and run compute/catalog/map_run_code tools, while
+      visible map updates and annotations remain Lead-owned.
       Every map capability you have is already provided in this session's tool list:
       never invent tools or parameters that are not offered; cover gaps by composing the
       registered tools and state the limitation in your answer.
@@ -101,6 +109,40 @@
   name: '@deepseek-ai/dsh-tool-fs-search'
   config:
     sampleOverCapGlobResults: false
+
+# ── jobs + delegation (Agent Team subagents & workflow orchestration) ───────
+
+- id: tool-jobs
+  name: '@deepseek-ai/dsh-tool-jobs'
+
+- id: delegation
+  name: cordis:group
+  group: true
+  isolate:
+    workflowEngine: true
+  config:
+    - id: tool-subagent-control
+      name: '@deepseek-ai/dsh-tool-subagent-control'
+      config:
+        interrupt: false
+    - id: tool-subagent
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: spawn
+        toolName: subagent
+        modelSelection: true
+        modelDiscovery: true
+    - id: tool-subagent-fork
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: fork
+        toolName: subagent_fork
+    - id: workflow-ptc
+      name: '@deepseek-ai/dsh-workflow-ptc'
+      config:
+        provider: spawn
+    - id: tool-workflow
+      name: '@deepseek-ai/dsh-tool-workflow'
 
 # ── todo (plan tracking for multi-step analyses) ────────────────────────────
 

@@ -21,6 +21,7 @@ import { applyMapInteractionEvent } from './interaction-projection.ts'
 import { MAP_INTERACTION_NOTICE, mapInteractionNoticeSchema, mapInteractionStateSchema, mapUseMetaSchema, stopMapInteraction, type MapInteractionState } from './interaction-protocol.ts'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-tool-executor-ptc/types'
 import {
   MAP_OBSERVATION_META_KIND,
   MAP_OBSERVATION_SCHEMA_VERSION,
@@ -286,9 +287,12 @@ function foldComparisonResult(
   pending: MapPendingCall | undefined,
   isError: boolean,
   citations: readonly number[] | undefined,
+  requireCitations = true,
 ): MapProjectionState {
-  if (pending?.name !== 'map_compare_views' || isError || citations === undefined
-    || citations.length !== 1 || citations[0] !== pending.callSeq) return diagnostic(state, seq, 'comparison-pairing')
+  if (pending?.name !== 'map_compare_views' || isError
+    || (requireCitations && (citations === undefined || citations.length !== 1 || citations[0] !== pending.callSeq))) {
+    return diagnostic(state, seq, 'comparison-pairing')
+  }
   const record = decodeVisualComparisonMeta(meta)
   if (record === null) return diagnostic(state, seq, 'comparison-pairing')
   const observations = state.observationHistory
@@ -355,6 +359,187 @@ export function resolvePresetSymbol(preset: string): SymbolStyle | undefined {
   return resolveSymbolPreset(preset)?.symbol
 }
 
+/** Extract `timeout_ms` from either a JSON string or a plain object `map_observe` argument payload. */
+function observeTimeoutMsOf(rawArgs: unknown): number {
+  let parsed: unknown = rawArgs
+  if (typeof rawArgs === 'string') {
+    try { parsed = JSON.parse(rawArgs) }
+    catch (malformedArgs) { void malformedArgs; return 20_000 }
+  }
+  if (typeof parsed !== 'object' || parsed === null) return 20_000
+  const timeoutMs = (parsed as { timeout_ms?: unknown }).timeout_ms
+  return typeof timeoutMs === 'number' && Number.isFinite(timeoutMs)
+    ? Math.min(60_000, Math.max(1_000, timeoutMs))
+    : 20_000
+}
+
+/** Fold one accepted native `tool/call` or PTC `tool/ptc-dispatch-start` into `observationRequest` or `pendingCalls`. */
+function foldMapToolStart(
+  state: MapProjectionState,
+  seq: number,
+  time: number,
+  callId: string,
+  name: string,
+  rawArgs: unknown,
+): MapProjectionState {
+  if (name === 'map_observe') {
+    // The observation request rides the accepted call event: the client
+    // occurrence captures the view for exactly this revision, and the
+    // paired result (any outcome) clears the request.
+    const timeoutMs = observeTimeoutMsOf(rawArgs)
+    return { ...state, observationRequest: { callId, requestSeq: seq, revision: state.revision, expiresAtMs: time + timeoutMs } }
+  }
+  if (!MUTATION_NAMES.includes(name)) return state
+  const entry: MapPendingCall = { callId, callSeq: seq, name: name as MapPendingToolName }
+  if (state.pendingCalls.length + 1 > MAX_PENDING_MAP_CALLS) {
+    // Damaged or adversarial logs must not grow pending calls without
+    // bound: evict the oldest into a bounded diagnostic; its later result
+    // finds no pending entry and settles as unpaired.
+    const evicted = state.pendingCalls[0]
+    const kept = state.pendingCalls.slice(1)
+    const diagnostics: MapDiagnostic[] = evicted === undefined
+      ? [...state.diagnostics]
+      : [...state.diagnostics, { seq: evicted.callSeq, code: 'pending-overflow' }]
+    return {
+      ...state,
+      pendingCalls: [...kept, entry],
+      diagnostics: diagnostics.slice(-MAX_MAP_DIAGNOSTICS),
+    }
+  }
+  return { ...state, pendingCalls: [...state.pendingCalls, entry] }
+}
+
+/** Fold one settled native `tool/result` or PTC `tool/ptc-dispatch` into the authoritative map projection. */
+function foldMapToolResult(
+  state: MapProjectionState,
+  seq: number,
+  time: number,
+  callId: string,
+  resultIsError: boolean,
+  meta: unknown,
+  resultTurn: number | undefined,
+  sourceEventSeqs: readonly number[] | undefined,
+  requireCitations: boolean,
+): MapProjectionState {
+  const index = state.pendingCalls.findIndex(pending => pending.callId === callId)
+  const pending = state.pendingCalls[index]
+  if (pending?.name === 'map_use') {
+    const request = state.interaction.request
+    const cleared = { ...state, pendingCalls: state.pendingCalls.filter(entry => entry.callId !== callId) }
+    if (request?.callId !== callId) return cleared
+    const settled = { ...cleared, interaction: { ...state.interaction, request: null } }
+    const parsed = mapUseMetaSchema.safeParse(meta)
+    if (resultIsError || !parsed.success) return settled
+    const record = parsed.data.record
+    if (record.callId !== callId || record.sourceCallSeq !== pending.callSeq
+      || record.turnStartSeq !== request.turnStartSeq || record.controlEpoch !== state.interaction.controlEpoch
+      || record.action !== request.action || record.observationId !== request.observationId
+      || !state.interaction.open
+      || (resultTurn !== undefined ? resultTurn !== state.interaction.turn : request.turn !== state.interaction.turn)
+      || (requireCitations && sourceEventSeqs !== undefined && (sourceEventSeqs.length !== 1 || sourceEventSeqs[0] !== pending.callSeq))) return settled
+    if (record.action === 'finish') return { ...settled, interaction: {
+      ...stopMapInteraction(settled.interaction, 'finished'), lastResult: record,
+    } }
+    if (state.interaction.stopped !== null || time >= record.expiresAtMs
+      || time < state.interaction.observedAt
+      || record.expiresAtMs > request.expiresAtMs || record.targetRevision !== state.revision
+      || state.latestObservation?.observationId !== record.observationId
+      || state.latestObservation.mapRevision !== state.revision
+      || state.latestObservation.viewId !== record.viewId
+      || state.interaction.usedObservationId === record.observationId) return settled
+    let accepted: MapProjectionState = settled
+    if (record.action === 'pan' || record.action === 'zoom') {
+      if (record.view === null || record.hits.length !== 0) return settled
+      accepted = settleMapResult(settled, {
+        resultSeq: seq, pending, isError: false,
+        meta: buildMapChangeMeta(pending.callSeq, record.targetRevision, { op: 'set-view', view: record.view }),
+        citedCallSeq: pending.callSeq,
+      })
+      if (accepted.revision !== settled.revision + 1) return accepted
+    } else if (record.view !== null) return settled
+    const complete = { ...accepted, interaction: { ...accepted.interaction, lastResult: record, usedObservationId: record.observationId } }
+    return mapProjectionStateSchema.safeParse(complete).success ? complete
+      : diagnostic(settled, seq, 'invalid-meta')
+  }
+  if (index === -1) {
+    // map_observe results never enter pendingCalls; its own settling result
+    // (any outcome, including a timeout error) clears the live request, and
+    // a successful result folds its `map-observation` meta into
+    // `latestObservation`. Old results without the kind carry no evidence;
+    // refused versions/metamarks record a bounded diagnostic, never evidence.
+    if (state.observationRequest?.callId === callId) {
+      let next: MapProjectionState = { ...state, observationRequest: null }
+      if (state.interaction.stopped !== null) return next
+      if (!resultIsError && meta !== undefined) {
+        const verdict = decodeMapObservationMeta(meta)
+        if (verdict.status === 'ok') {
+          const candidate = observationCandidateOf(state, verdict.record)
+          if (candidate.ok) {
+            next = candidate.state
+          } else {
+            next = {
+              ...next,
+              diagnostics: [...next.diagnostics, { seq, code: candidate.code }].slice(-MAX_MAP_DIAGNOSTICS),
+            }
+          }
+        } else if (verdict.code !== 'unknown-kind') {
+          next = {
+            ...next,
+            diagnostics: [...next.diagnostics, { seq, code: verdict.code }].slice(-MAX_MAP_DIAGNOSTICS),
+          }
+        }
+      }
+      return next
+    }
+    return state
+  }
+  const pendingCalls = state.pendingCalls.filter((_, at) => at !== index)
+  const cleared = { ...state, pendingCalls }
+  if (pending?.name === 'map_edit_annotation') {
+    if (resultIsError) return cleared
+    const decoded = decodeAgentAnnotationMeta(meta)
+    if (decoded === undefined || decoded.sourceCallSeq !== pending.callSeq
+      || (requireCitations && (sourceEventSeqs?.length !== 1 || sourceEventSeqs[0] !== pending.callSeq))) {
+      return diagnostic(cleared, seq, 'call-pairing')
+    }
+    return settleAgentAnnotation(cleared, decoded, callId, seq)
+  }
+  if (pending?.name === 'map_compare_views') {
+    return foldComparisonResult(cleared, meta, seq, pending, resultIsError, sourceEventSeqs, requireCitations)
+  }
+  const citedCallSeq = requireCitations && sourceEventSeqs !== undefined ? sourceEventSeqs[0] : undefined
+  const citedCallSeqsProp = requireCitations && sourceEventSeqs !== undefined ? { citedCallSeqs: sourceEventSeqs } : {}
+  const settledPending = pending as MapPendingCall
+  if (pending?.name === 'map_markup') {
+    return settleVisualProposalResult(cleared, {
+      resultSeq: seq,
+      pending: settledPending,
+      isError: resultIsError,
+      meta,
+      citedCallSeq,
+      ...citedCallSeqsProp,
+    })
+  }
+  if (pending?.name === 'map_mark_changes') {
+    return settleVisualChangeResult(cleared, {
+      resultSeq: seq,
+      pending: settledPending,
+      isError: resultIsError,
+      meta,
+      citedCallSeq,
+      ...citedCallSeqsProp,
+    })
+  }
+  return settleMapResult(cleared, {
+    resultSeq: seq,
+    pending: settledPending,
+    isError: resultIsError,
+    meta,
+    citedCallSeq,
+    ...citedCallSeqsProp,
+  })
+}
+
 /** The `mapContainer` projection unit registered on `ctx.sessionProjections`. */
 export const mapContainerProjectionDefinition = {
   key: 'mapContainer',
@@ -365,38 +550,11 @@ export const mapContainerProjectionDefinition = {
     const interaction = applyMapInteractionEvent(state.interaction, event)
     if (interaction !== state.interaction) state = { ...state, interaction }
     if (event.type === 'tool/call') {
-      const name = event.data.name
-      if (name === 'map_observe') {
-        // The observation request rides the accepted call event: the client
-        // occurrence captures the view for exactly this revision, and the
-        // paired result (any outcome) clears the request.
-        let timeoutMs = 20_000
-        try {
-          const parsed = JSON.parse(event.data.arguments as string) as { timeout_ms?: unknown }
-          if (typeof parsed.timeout_ms === 'number' && Number.isFinite(parsed.timeout_ms)) {
-            timeoutMs = Math.min(60_000, Math.max(1_000, parsed.timeout_ms))
-          }
-        } catch { /* malformed arguments keep the default window */ }
-        return { ...state, observationRequest: { callId: event.data.callId, requestSeq: event.seq, revision: state.revision, expiresAtMs: event.time + timeoutMs } }
-      }
-      if (!MUTATION_NAMES.includes(name)) return state
-      const entry: MapPendingCall = { callId: event.data.callId, callSeq: event.seq, name: name as MapPendingToolName }
-      if (state.pendingCalls.length + 1 > MAX_PENDING_MAP_CALLS) {
-        // Damaged or adversarial logs must not grow pending calls without
-        // bound: evict the oldest into a bounded diagnostic; its later result
-        // finds no pending entry and settles as unpaired.
-        const evicted = state.pendingCalls[0]
-        const kept = state.pendingCalls.slice(1)
-        const diagnostics: MapDiagnostic[] = evicted === undefined
-          ? [...state.diagnostics]
-          : [...state.diagnostics, { seq: evicted.callSeq, code: 'pending-overflow' }]
-        return {
-          ...state,
-          pendingCalls: [...kept, entry],
-          diagnostics: diagnostics.slice(-MAX_MAP_DIAGNOSTICS),
-        }
-      }
-      return { ...state, pendingCalls: [...state.pendingCalls, entry] }
+      return foldMapToolStart(state, event.seq, event.time, event.data.callId, event.data.name, event.data.arguments)
+    }
+    if (event.type === 'tool/ptc-dispatch-start') {
+      if (typeof event.data.subCallId !== 'string' || event.data.subCallId.length === 0) return state
+      return foldMapToolStart(state, event.seq, event.time, event.data.subCallId, event.data.name, event.data.arguments)
     }
     if (event.type === 'agent/inbox/spliced') {
       // A user change applies when its notice enters the inbox, not when a
@@ -407,6 +565,10 @@ export const mapContainerProjectionDefinition = {
       return next
     }
     if (event.type === 'user/message') return foldUserChangeMessage(state, event.seq, event.data)
+    if (event.type === 'tool/ptc-dispatch') {
+      if (typeof event.data.subCallId !== 'string' || event.data.subCallId.length === 0) return state
+      return foldMapToolResult(state, event.seq, event.time, event.data.subCallId, event.data.isError === true, event.data.meta, undefined, undefined, false)
+    }
     if (event.type !== 'tool/result') return state
     let callId: string | undefined = event.data.message.toolCallId
     let resultIsError = event.data.message.isError === true
@@ -421,119 +583,7 @@ export const mapContainerProjectionDefinition = {
       }
     }
     if (typeof callId !== 'string') return state
-    const index = state.pendingCalls.findIndex(pending => pending.callId === callId)
-    const pending = state.pendingCalls[index]
-    if (pending?.name === 'map_use') {
-      const request = state.interaction.request
-      const cleared = { ...state, pendingCalls: state.pendingCalls.filter(entry => entry.callId !== callId) }
-      if (request?.callId !== callId) return cleared
-      const settled = { ...cleared, interaction: { ...state.interaction, request: null } }
-      const parsed = mapUseMetaSchema.safeParse(event.data.meta)
-      if (resultIsError || !parsed.success) return settled
-      const record = parsed.data.record
-      if (record.callId !== callId || record.sourceCallSeq !== pending.callSeq
-        || record.turnStartSeq !== request.turnStartSeq || record.controlEpoch !== state.interaction.controlEpoch
-        || record.action !== request.action || record.observationId !== request.observationId
-        || !state.interaction.open || event.data.turn !== state.interaction.turn
-        || (event.sourceEventSeqs !== undefined && (event.sourceEventSeqs.length !== 1 || event.sourceEventSeqs[0] !== pending.callSeq))) return settled
-      if (record.action === 'finish') return { ...settled, interaction: {
-        ...stopMapInteraction(settled.interaction, 'finished'), lastResult: record,
-      } }
-      if (state.interaction.stopped !== null || event.time >= record.expiresAtMs
-        || event.time < state.interaction.observedAt
-        || record.expiresAtMs > request.expiresAtMs || record.targetRevision !== state.revision
-        || state.latestObservation?.observationId !== record.observationId
-        || state.latestObservation.mapRevision !== state.revision
-        || state.latestObservation.viewId !== record.viewId
-        || state.interaction.usedObservationId === record.observationId) return settled
-      let accepted: MapProjectionState = settled
-      if (record.action === 'pan' || record.action === 'zoom') {
-        if (record.view === null || record.hits.length !== 0) return settled
-        accepted = settleMapResult(settled, {
-          resultSeq: event.seq, pending, isError: false,
-          meta: buildMapChangeMeta(pending.callSeq, record.targetRevision, { op: 'set-view', view: record.view }),
-          citedCallSeq: pending.callSeq,
-        })
-        if (accepted.revision !== settled.revision + 1) return accepted
-      } else if (record.view !== null) return settled
-      const complete = { ...accepted, interaction: { ...accepted.interaction, lastResult: record, usedObservationId: record.observationId } }
-      return mapProjectionStateSchema.safeParse(complete).success ? complete
-        : diagnostic(settled, event.seq, 'invalid-meta')
-    }
-    if (index === -1) {
-      // map_observe results never enter pendingCalls; its own settling result
-      // (any outcome, including a timeout error) clears the live request, and
-      // a successful result folds its `map-observation` meta into
-      // `latestObservation`. Old results without the kind carry no evidence;
-      // refused versions/metamarks record a bounded diagnostic, never evidence.
-      if (state.observationRequest?.callId === callId) {
-        let next: MapProjectionState = { ...state, observationRequest: null }
-        if (state.interaction.stopped !== null) return next
-        if (!resultIsError && event.data.meta !== undefined) {
-          const verdict = decodeMapObservationMeta(event.data.meta)
-          if (verdict.status === 'ok') {
-            const candidate = observationCandidateOf(state, verdict.record)
-            if (candidate.ok) {
-              next = candidate.state
-            } else {
-              next = {
-                ...next,
-                diagnostics: [...next.diagnostics, { seq: event.seq, code: candidate.code }].slice(-MAX_MAP_DIAGNOSTICS),
-              }
-            }
-          } else if (verdict.code !== 'unknown-kind') {
-            next = {
-              ...next,
-              diagnostics: [...next.diagnostics, { seq: event.seq, code: verdict.code }].slice(-MAX_MAP_DIAGNOSTICS),
-            }
-          }
-        }
-        return next
-      }
-      return state
-    }
-    const pendingCalls = state.pendingCalls.filter((_, at) => at !== index)
-    const cleared = { ...state, pendingCalls }
-    if (pending?.name === 'map_edit_annotation') {
-      if (resultIsError) return cleared
-      const meta = decodeAgentAnnotationMeta(event.data.meta)
-      if (meta === undefined || meta.sourceCallSeq !== pending.callSeq
-        || event.sourceEventSeqs?.length !== 1 || event.sourceEventSeqs[0] !== pending.callSeq) {
-        return diagnostic(cleared, event.seq, 'call-pairing')
-      }
-      return settleAgentAnnotation(cleared, meta, callId, event.seq)
-    }
-    if (pending?.name === 'map_compare_views') {
-      return foldComparisonResult(cleared, event.data.meta, event.seq, pending, resultIsError, event.sourceEventSeqs)
-    }
-    if (pending?.name === 'map_markup') {
-      return settleVisualProposalResult(cleared, {
-        resultSeq: event.seq,
-        pending: state.pendingCalls[index] as MapPendingCall,
-        isError: resultIsError,
-        meta: event.data.meta,
-        citedCallSeq: event.sourceEventSeqs === undefined ? undefined : event.sourceEventSeqs[0],
-        ...(event.sourceEventSeqs === undefined ? {} : { citedCallSeqs: event.sourceEventSeqs }),
-      })
-    }
-    if (pending?.name === 'map_mark_changes') {
-      return settleVisualChangeResult(cleared, {
-        resultSeq: event.seq,
-        pending: state.pendingCalls[index] as MapPendingCall,
-        isError: resultIsError,
-        meta: event.data.meta,
-        citedCallSeq: event.sourceEventSeqs === undefined ? undefined : event.sourceEventSeqs[0],
-        ...(event.sourceEventSeqs === undefined ? {} : { citedCallSeqs: event.sourceEventSeqs }),
-      })
-    }
-    return settleMapResult(cleared, {
-      resultSeq: event.seq,
-      pending: state.pendingCalls[index] as MapPendingCall,
-      isError: resultIsError,
-      meta: event.data.meta,
-      citedCallSeq: event.sourceEventSeqs === undefined ? undefined : event.sourceEventSeqs[0],
-      ...(event.sourceEventSeqs === undefined ? {} : { citedCallSeqs: event.sourceEventSeqs }),
-    })
+    return foldMapToolResult(state, event.seq, event.time, callId, resultIsError, event.data.meta, event.data.turn, event.sourceEventSeqs, true)
   },
   wire: {
     // The zod-inferred optional props read `T | undefined`; the wire type's

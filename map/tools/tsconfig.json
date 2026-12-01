@@ -14,10 +14,25 @@
       "path": "../../vendor/cordis"
     },
     {
+      "path": "../../packages/core/agent"
+    },
+    {
       "path": "../../packages/attachment/attachment"
     },
     {
       "path": "../../packages/core/tools"
+    },
+    {
+      "path": "../../packages/core/tool-executor-ptc"
+    },
+    {
+      "path": "../../packages/ptc-runtime/ptc-runtime"
+    },
+    {
+      "path": "../../packages/subagent/subagent"
+    },
+    {
+      "path": "../../packages/preset/agent-preset-registry"
     },
     {
       "path": "../../packages/mcp/mcp-client"

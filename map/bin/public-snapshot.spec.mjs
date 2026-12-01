@@ -8,11 +8,11 @@ import { spawnSync } from 'node:child_process'
 import { apply, buildSnapshot, dryRun, receiptPathOf } from './public-snapshot.mjs'
 import { PUBLIC_FACADE } from './release-content.mjs'
 import { filterPublicSources } from './pack-runtime.mjs'
-import { isPrivate, PUBLIC_SNAPSHOT_FIXTURES } from './public-release-privacy.mjs'
+import { isPrivate, PUBLIC_SNAPSHOT_FIXTURES, readProductVersion } from './public-release-privacy.mjs'
 import * as auditModule from './audit-public-tree.mjs'
 
 const ROOT = join(import.meta.dirname, '..', '..')
-const version = 'v0.1.16'
+const version = `v${readProductVersion(ROOT)}`
 
 test('the tool refuses a version that does not match the product version source', () => {
   assert.throws(() => buildSnapshot('v0.1.15'), /does not match the product version/u)

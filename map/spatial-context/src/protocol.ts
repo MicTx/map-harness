@@ -720,6 +720,22 @@ function diagnosticCodeOf(code: 'unknown-schema-version' | 'unknown-kind' | 'inv
   return code
 }
 
+/** Remove one pending frame call by id and settle its result into the DecisionFrame. */
+function settlePendingFrameCall(
+  state: SpatialContextState,
+  resultSeq: number,
+  callId: string,
+  isError: boolean,
+  meta: unknown,
+  citedCallSeq: number | undefined,
+): SpatialContextState {
+  const index = state.pendingCalls.findIndex(pending => pending.callId === callId)
+  if (index === -1) return state
+  const pending = state.pendingCalls[index] as PendingFrameCall
+  const withoutPending = { ...state, pendingCalls: state.pendingCalls.filter((_, at) => at !== index) }
+  return settleFrameResult(withoutPending, { resultSeq, pending, isError, meta, citedCallSeq })
+}
+
 /** The pure `decisionFrame` fold over one accepted session event. */
 export function foldSpatialContextEvent(state: SpatialContextState, event: {
   readonly type: string
@@ -743,6 +759,11 @@ export function foldSpatialContextEvent(state: SpatialContextState, event: {
     const data = event.data as { callId: string; name: string }
     return foldToolCall(state, { seq: event.seq, data })
   }
+  if (event.type === 'tool/ptc-dispatch-start') {
+    if (!('subCallId' in event.data) || typeof event.data.subCallId !== 'string'
+      || !('name' in event.data) || typeof event.data.name !== 'string') return state
+    return foldToolCall(state, { seq: event.seq, data: { callId: event.data.subCallId, name: event.data.name } })
+  }
   if (event.type === 'tool/result') {
     const data = event.data as {
       message: { content: readonly unknown[] }
@@ -750,17 +771,13 @@ export function foldSpatialContextEvent(state: SpatialContextState, event: {
     }
     const block = toolResultBlockOf({ data })
     if (block === undefined) return state
-    const index = state.pendingCalls.findIndex(pending => pending.callId === block.toolCallId)
-    if (index === -1) return state
-    const pending = state.pendingCalls[index] as PendingFrameCall
-    const withoutPending = { ...state, pendingCalls: state.pendingCalls.filter((_, at) => at !== index) }
-    return settleFrameResult(withoutPending, {
-      resultSeq: event.seq,
-      pending,
-      isError: block.isError,
-      meta: data.meta,
-      citedCallSeq: event.sourceEventSeqs?.[0],
-    })
+    return settlePendingFrameCall(state, event.seq, block.toolCallId, block.isError, data.meta, event.sourceEventSeqs?.[0])
+  }
+  if (event.type === 'tool/ptc-dispatch') {
+    if (!('subCallId' in event.data) || typeof event.data.subCallId !== 'string') return state
+    const isError = 'isError' in event.data && event.data.isError === true
+    const meta = 'meta' in event.data ? event.data.meta : undefined
+    return settlePendingFrameCall(state, event.seq, event.data.subCallId, isError, meta, undefined)
   }
   return state
 }

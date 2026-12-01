@@ -3,7 +3,7 @@
  * against the accepted projection (never writing state), the returned
  * versioned meta folds only through the agent loop's accepted successful
  * `tool/result`, and the refusal paths — missing pairing, wrong pairing,
- * nested dispatch, capacity, cancellation — fail loud without map changes.
+ * unpaired pairing, capacity, cancellation — fail loud without map changes.
  * `map_get_state` reads the authoritative projection, so a recovered session
  * (fresh process, no cache) reports the same state.
  */
@@ -167,7 +167,7 @@ test('mutation tools keep projection meta durable but out of model-visible JSON'
   }
 })
 
-test('mutation handlers refuse unpaired, mispaired, nested, and aborted executions without map changes', async () => {
+test('mutation handlers refuse unpaired, mispaired, and aborted executions while allowing paired nested dispatch', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'map-refusals-'))
   const rig = await mapRig({ cwd: dir })
   try {
@@ -181,12 +181,15 @@ test('mutation handlers refuse unpaired, mispaired, nested, and aborted executio
       mapSetView.execute({ center: [1, 2] }, rig.exec(session, { callId: 'mis-pair' })),
       /paired with tool map_set_mode/,
     )
+    const unpairedNestedExec = { ...rig.exec(session, { callId: 'unpaired-nested' }), parent: Symbol('ptc-token') }
+    await assert.rejects(
+      mapSetView.execute({ center: [1, 2] }, unpairedNestedExec),
+      /accepted tool\/call/,
+    )
     const nestedCall = rig.call(session, 'nested', 'map_set_view', { center: [1, 2] })
     const nestedExec = { ...rig.exec(session, { callId: 'nested' }), parent: Symbol('ptc-token') }
-    await assert.rejects(
-      mapSetView.execute({ center: [1, 2] }, nestedExec),
-      /nested dispatch/,
-    )
+    const nestedViewed = await mapSetView.execute({ center: [1, 2] }, nestedExec)
+    assert.equal(nestedViewed.meta.kind, 'map-change')
     const abortedCall = rig.call(session, 'aborted', 'map_set_view', { center: [1, 2] })
     const controller = new AbortController()
     controller.abort(new DOMException('canceled', 'AbortError'))

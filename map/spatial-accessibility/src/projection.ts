@@ -49,6 +49,46 @@ export function initialSpatialAccessibilityState(): SpatialAccessibilityProjecti
   return { stateVersion: SPATIAL_ACCESSIBILITY_STATE_VERSION, pendingCalls: [] }
 }
 
+/** Extract PTC sub-call identity from a `tool/ptc-dispatch-start` or `tool/ptc-dispatch` payload. */
+function ptcSubCallOf(data: object): { readonly subCallId: string; readonly name?: string } | undefined {
+  if (!('subCallId' in data) || typeof data.subCallId !== 'string' || data.subCallId.length === 0) return undefined
+  if ('name' in data && typeof data.name === 'string') return { subCallId: data.subCallId, name: data.name }
+  return { subCallId: data.subCallId }
+}
+
+/** Add one pending run-submit entry when `name` matches `RUN_SUBMIT_TOOL_NAME`. */
+function appendPendingRun(state: SpatialAccessibilityProjectionState, callId: string, callSeq: number, name: string): SpatialAccessibilityProjectionState {
+  if (name !== RUN_SUBMIT_TOOL_NAME) return state
+  const entry: PendingRunCall = { callId, callSeq, name }
+  const pendingCalls = state.pendingCalls.length >= MAX_PENDING_RUN_CALLS
+    ? [...state.pendingCalls.slice(1), entry]
+    : [...state.pendingCalls, entry]
+  return { ...state, pendingCalls }
+}
+
+/** Consume one pending run-submit entry by `callId`, or keep state unchanged if unpaired. */
+function clearPendingRun(state: SpatialAccessibilityProjectionState, callId: string | undefined): SpatialAccessibilityProjectionState {
+  if (callId === undefined || !state.pendingCalls.some(pending => pending.callId === callId)) return state
+  return { ...state, pendingCalls: state.pendingCalls.filter(pending => pending.callId !== callId) }
+}
+
+/** Fold PTC sub-dispatch events for `run_submit` into the pending-call set. */
+function foldSpatialAccessibilityPtcEvent(
+  state: SpatialAccessibilityProjectionState,
+  event: { readonly type: string; readonly seq: number; readonly data: object },
+): SpatialAccessibilityProjectionState {
+  if (event.type === 'tool/ptc-dispatch-start') {
+    const ptc = ptcSubCallOf(event.data)
+    if (ptc === undefined || ptc.name === undefined) return state
+    return appendPendingRun(state, ptc.subCallId, event.seq, ptc.name)
+  }
+  if (event.type === 'tool/ptc-dispatch') {
+    const ptc = ptcSubCallOf(event.data)
+    return ptc === undefined ? state : clearPendingRun(state, ptc.subCallId)
+  }
+  return state
+}
+
 /** The `spatialAccessibility` projection unit registered on `ctx.sessionProjections`. */
 export const spatialAccessibilityProjectionDefinition = {
   key: 'spatialAccessibility',
@@ -57,20 +97,9 @@ export const spatialAccessibilityProjectionDefinition = {
   init: () => initialSpatialAccessibilityState(),
   apply: (state: SpatialAccessibilityProjectionState, event: SessionEvent): SpatialAccessibilityProjectionState => {
     if (event.type === 'tool/call') {
-      if (event.data.name !== RUN_SUBMIT_TOOL_NAME) return state
-      const entry: PendingRunCall = {
-        callId: event.data.callId,
-        callSeq: event.seq,
-        name: event.data.name,
-      }
-      const pendingCalls = state.pendingCalls.length >= MAX_PENDING_RUN_CALLS
-        ? [...state.pendingCalls.slice(1), entry]
-        : [...state.pendingCalls, entry]
-      return { ...state, pendingCalls }
+      return appendPendingRun(state, event.data.callId, event.seq, event.data.name)
     }
-    if (event.type !== 'tool/result') return state
-    const callId = event.data.message.toolCallId
-    if (callId === undefined || !state.pendingCalls.some(pending => pending.callId === callId)) return state
-    return { ...state, pendingCalls: state.pendingCalls.filter(pending => pending.callId !== callId) }
+    if (event.type !== 'tool/result') return foldSpatialAccessibilityPtcEvent(state, event)
+    return clearPendingRun(state, event.data.message.toolCallId)
   },
 } satisfies ProjectionDefinition<'spatialAccessibility', SpatialAccessibilityProjectionState>

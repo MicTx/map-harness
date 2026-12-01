@@ -43,6 +43,7 @@ import { loadGeoJson } from './geo-source.ts'
 import { SpatialError } from './spatial-errors.ts'
 import { imagerySpecOf, type ImagerySpec } from '@map-harness/map-layers'
 import { serviceOf } from './service-context.ts'
+import { resolveMapReadSession } from './team-scope.ts'
 import { admitCameraChange, type SourceVerificationFace } from './basemap-admission.ts'
 import { assertHeatmapAdmissible, modelSymbolOf } from './layer-tools.ts'
 import { bboxOf, renderJson, round6, type LayerSummary } from './output.ts'
@@ -124,9 +125,6 @@ function requirePendingMutation(
   session: ToolSession,
   name: 'map_add_layer' | 'map_remove_layer' | 'map_set_view' | 'map_set_mode' | 'map_draw' | 'map_fit_view' | 'map_set_basemap' | 'map_set_imagery',
 ): MapPendingCall {
-  if (exec.parent !== undefined) {
-    throw new Error('map tools support native model-direct calls only; nested dispatch cannot change the map')
-  }
   exec.signal.throwIfAborted()
   const pending = service.pendingCallOf(session, exec.callId)
   if (pending === undefined) {
@@ -811,7 +809,7 @@ export const mapGetState = defineTool({
     render: (_args, value) => renderJson(value),
   },
   async execute(_args, exec) {
-    const session = sessionOf(exec)
+    const session = resolveMapReadSession(exec)
     const service = mapServiceOf(exec)
     const state: MapProjectionState = service.stateOf(session)
     let effectiveBasemap = state.basemap

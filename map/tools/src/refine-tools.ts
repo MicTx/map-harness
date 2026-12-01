@@ -86,9 +86,8 @@ function refuseSource(error: unknown): never {
   throw error
 }
 
-/** Resolve the accepted `tool/call` this execution pairs with; without it there is no honest `sourceCallSeq`. */
+/** Resolve the accepted `tool/call` or PTC sub-dispatch this execution pairs with; without it there is no honest `sourceCallSeq`. */
 function requirePendingRefine(exec: ToolRunContext, service: MapContainerService, session: ReturnType<typeof sessionOf>): MapPendingCall {
-  if (exec.parent !== undefined) throw new Error('map_refine_aoi supports native model-direct calls only')
   exec.signal.throwIfAborted()
   const pending = service.pendingCallOf(session, exec.callId)
   if (pending === undefined) throw new Error('map_refine_aoi requires its accepted tool/call in the session log before execution')
