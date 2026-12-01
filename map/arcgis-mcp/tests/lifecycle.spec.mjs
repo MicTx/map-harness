@@ -17,6 +17,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt from '../../../packages/core/system-prompt/lib/index.js'
 import ToolRuntime from '../../../packages/core/tools/lib/index.js'
 import { executeToolFixture } from '../../../packages/test-support/tool-testkit/lib/index.js'
+import { SessionId } from '../../../packages/core/session/lib/index.js'
 import { mapRig, pointCollection } from '../../map-container/tests/map-rig.mjs'
 import * as mcpToolsPlugin from '../../tools/src/mcp.ts'
 import * as arcgisMcpPlugin from '../src/plugin.ts'
@@ -251,7 +252,7 @@ test('provider disposal waits for an in-flight geo handler and settles it withou
   }
 })
 
-test('the preset guard denies nested dispatch of map mutations but not read-only geo analysis', async () => {
+test('the preset guard denies Lead-only map tools for subagent teammates while allowing nested dispatch and read-only geo analysis', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'arcgis-guard-'))
   writeFileSync(join(dir, 'square.geojson'), JSON.stringify({
     type: 'FeatureCollection',
@@ -266,6 +267,7 @@ test('the preset guard denies nested dispatch of map mutations but not read-only
     const fiber = await rig.ctx.plugin(mcpToolsPlugin)
     try {
       const session = rig.session('guard')
+      rig.call(session, 'nested-view', 'map_set_view', { center: [116.4, 39.9], zoom: 9 })
       const nested = await executeToolFixture(rig.ctx, {
         agent: { ctx: rig.ctx, session },
         name: 'map_set_view',
@@ -274,18 +276,28 @@ test('the preset guard denies nested dispatch of map mutations but not read-only
         signal: new AbortController().signal,
         parent: Symbol.for('nested-parent-token'),
       })
-      assert.equal(nested.isError, true, 'a nested map mutation must be denied at the pipeline guard')
-      assert.match(nested.error.message, /nested dispatch cannot change durable state/)
+      assert.equal(nested.isError, false, 'a paired nested map mutation is allowed when supportsNestedDispatch is enabled')
+
+      const teammateSession = rig.ctx.sessions.create(SessionId('guard-teammate'), { meta: { origin: 'subagent', cwd: dir } })
+      const teammateWrite = await executeToolFixture(rig.ctx, {
+        agent: { ctx: rig.ctx, session: teammateSession },
+        name: 'map_set_view',
+        arguments: { center: [116.4, 39.9], zoom: 9 },
+        callId: 'teammate-view',
+        signal: new AbortController().signal,
+      })
+      assert.equal(teammateWrite.isError, true, 'a subagent teammate must be denied on Lead-only map tools')
+      assert.match(teammateWrite.error.message, /teammates have read-only access to the lead map/)
 
       const nestedGeo = await executeToolFixture(rig.ctx, {
-        agent: { ctx: rig.ctx, session },
+        agent: { ctx: rig.ctx, session: teammateSession },
         name: 'geo_area',
         arguments: { path: 'square.geojson' },
         callId: 'nested-area',
         signal: new AbortController().signal,
         parent: Symbol.for('nested-parent-token'),
       })
-      assert.equal(nestedGeo.isError, false, 'read-only geo analysis stays callable from a nested dispatch')
+      assert.equal(nestedGeo.isError, false, 'read-only geo analysis stays callable from a nested dispatch and subagent')
       assert.equal(nestedGeo.meta?.kind, 'analysis-result', 'a nested geo call keeps its replayable presentation meta')
       assert.ok(nestedGeo.content.some(block => block.type === 'text' && block.text.includes('"area_m2"')))
     } finally {

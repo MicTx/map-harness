@@ -11,8 +11,9 @@
 # user preset root. The map profile has one analyst capability scope, so the
 # host registry and provider share the same composed tool set.
 
-# Map tools require direct native calls with their presentation metadata.
-# The scoped PTC executor remains unavailable for this profile.
+# Map tools keep direct native calls and presentation metadata in root scope while
+# on-demand programmatic execution is exposed through `map_run_code`,
+# `workflow`, and the optional `ptc` preset.
 - id: tool-executor-native
   disabled: false
 
@@ -54,12 +55,13 @@
   config:
     default: map-analyst
 
-# The web-app bundle also ships four non-analyst preset declarations
-# (`standard`, `ptc`, `minimal`, `cordis`), all selectable beside `map-analyst`.
-# The non-PTC presets inherit the deployment's native executor. The PTC
-# preset declares a scoped executor and is unavailable for map sessions.
-- id: preset-ptc
-  disabled: true
+# The web-app bundle ships four upstream preset declarations (`standard`, `ptc`,
+# `minimal`, `cordis`), all selectable beside `map-analyst`. Enable Agent Team
+# orchestration by default for new root map sessions.
+- id: agent-team
+  config:
+    maxTasks: 256
+    defaultEnabled: true
 
 # ── brand (from the brand-fork task package) ────────────────────────────────
 

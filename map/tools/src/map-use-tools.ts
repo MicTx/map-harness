@@ -167,9 +167,6 @@ export const mapUse = defineTool({
     presentationMeta: (_args, value) => (value as { meta?: JsonValue }).meta ?? null,
   },
   async execute(args, exec) {
-    if (exec.parent !== undefined) {
-      throw new SpatialError('INVALID_ARGUMENT', 'map_use requires its accepted native tool call in this session.')
-    }
     const action = parseMapUseArguments(JSON.stringify(args))
     if (action === null) {
       throw new SpatialError('INVALID_ARGUMENT', 'map_use requires exactly one valid action and only that action\'s fields; reason is allowed only for finish.')

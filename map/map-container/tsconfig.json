@@ -12,6 +12,7 @@
     { "path": "../../packages/credentials/credentials" },
     { "path": "../../packages/session/session-projection" },
     { "path": "../../packages/core/session" },
+    { "path": "../../packages/core/tool-executor-ptc" },
     { "path": "../../packages/llm/llm" },
     { "path": "../../vendor/cordis" },
     { "path": "../../packages/client/ui-renderer" },

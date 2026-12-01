@@ -8,6 +8,8 @@
 
 
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+import type {} from '@deepseek-ai/dsh-ptc-runtime'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { withPresentation } from './presentation/index.ts'
 import { mapAddLayer, mapRemoveLayer, mapSetView, mapSetMode, mapGetState, mapFitView, mapDraw, mapLocate, mapListBasemaps, mapSetBasemap, mapSetImagery } from './map-tools.ts'
@@ -42,7 +44,9 @@ import { streamOpen, streamAdvance, streamPause, streamResume, streamMaterialize
 import { scaleIngest, scaleRead, scaleScan } from './scale-tools.ts'
 import { createSpatialMcpToolDefinitions } from './mcp-tools.ts'
 import { ARCGIS_MCP_SERVICE } from './mcp-service.ts'
+import { createMapRunCodeTool } from './ptc-tool.ts'
 import { SPATIAL_MCP_TOOL_NAMES, type SpatialToolName } from './spatial-catalog.ts'
+import { teammateMapWriteGuard } from './team-scope.ts'
 
 /** Function-plugin name under the Loader. */
 export const name = '@map-harness/map-tools'
@@ -151,10 +155,19 @@ function resolveSpatialTools(ctx: Context): readonly ToolDefinition[] {
  * @param ctx - the host root context carrying the tool registry.
  */
 export function apply(ctx: Context): void {
+  const spatialTools = resolveSpatialTools(ctx)
   ctx.effect(function* () {
-    const tools = resolveSpatialTools(ctx)
-    for (const tool of tools) yield ctx.tools.register(tool)
+    for (const tool of spatialTools) yield ctx.tools.register(tool)
+    yield ctx.tools.guard(teammateMapWriteGuard)
   }, '@map-harness/map-tools: tools')
+  ctx.inject(['ptcRuntime'], (ptcCtx) => {
+    ptcCtx.effect(function* () {
+      const mapRunCode = createMapRunCodeTool(ptcCtx, ptcCtx.ptcRuntime, spatialTools)
+      yield ptcCtx.tools.register(mapRunCode, {
+        when: ({ agent }) => agent === undefined || ptcCtx.get('agentPresets', false)?.composedPreset(agent.ctx) !== 'ptc',
+      })
+    }, '@map-harness/map-tools: map_run_code')
+  })
 }
 
 export {
@@ -225,9 +238,13 @@ export {
   type ArcgisMcpToolDescriptor,
 } from './mcp-service.ts'
 export {
+  CONCURRENCY_SAFE_SPATIAL_TOOLS,
+  LEAD_ONLY_MAP_TOOL_NAMES,
   SPATIAL_MCP_TOOL_NAMES,
   SPATIAL_TOOL_CATALOG,
   SPATIAL_MUTATION_TOOL_NAMES,
+  isConcurrencySafeSpatialTool,
+  isLeadOnlyMapTool,
   missingSpatialTools,
   spatialToolOf,
   trySpatialToolOf,
@@ -236,6 +253,14 @@ export {
   type SpatialMetaKind,
   type SpatialToolName,
 } from './spatial-catalog.ts'
+export { MAP_RUN_CODE_TOOL_NAME, createMapRunCodeTool } from './ptc-tool.ts'
+export {
+  TEAMMATE_MAP_WRITE_DENIAL,
+  isSubagentCaller,
+  resolveMapReadSession,
+  teammateMapWriteGuard,
+  type MapToolSession,
+} from './team-scope.ts'
 export {
   GEO_META_KIND,
   GEO_META_SCHEMA_VERSION,

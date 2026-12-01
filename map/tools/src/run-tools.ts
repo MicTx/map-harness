@@ -51,11 +51,8 @@ export function accessibilityServiceOf(exec: ToolRunContext): SpatialAccessibili
   return service
 }
 
-/** Resolve the paired run_submit `tool/call`; without it no honest operationRef exists. */
+/** Resolve the paired run_submit `tool/call` or PTC sub-dispatch; without it no honest operationRef exists. */
 function requirePendingRunSubmit(exec: ToolRunContext, service: SpatialAccessibilityService, session: ReturnType<typeof sessionOf>): { callId: string; callSeq: number } {
-  if (exec.parent !== undefined) {
-    throw new Error('run_submit supports native model-direct calls only; nested dispatch cannot submit runs')
-  }
   exec.signal.throwIfAborted()
   const pending = service.pendingRunCallOf(session, exec.callId)
   if (pending === undefined) {

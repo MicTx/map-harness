@@ -79,9 +79,9 @@ function mapServiceOf(exec: ToolRunContext): MapContainerService {
 }
 
 /**
- * Resolve the accepted `tool/call` this stream mutation pairs with — the same
- * rule every map mutation follows, so a workbench fold only happens from a
- * native direct call the session log already accepted.
+ * Resolve the accepted `tool/call` or PTC sub-dispatch this stream mutation
+ * pairs with, so a workbench fold only happens from a call the session log
+ * accepted.
  */
 function requirePendingStreamMutation(
   exec: ToolRunContext,
@@ -89,9 +89,6 @@ function requirePendingStreamMutation(
   session: NonNullable<ToolRunContext['agent']>['session'],
   name: typeof STREAM_MUTATION_TOOLS[number],
 ): MapPendingCall {
-  if (exec.parent !== undefined) {
-    throw new SpatialError('INVALID_ARGUMENT', `${name} supports native model-direct calls only; nested dispatch cannot drive the map`)
-  }
   exec.signal.throwIfAborted()
   const pending = service.pendingCallOf(session, exec.callId)
   if (pending === undefined) {

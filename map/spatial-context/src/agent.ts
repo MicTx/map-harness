@@ -105,12 +105,13 @@ export function apply(ctx: Context, config: SpatialContextAgentConfig): void {
       && message.source.plugin === SPATIAL_CONTEXT_PLUGIN_NAME)) return decision
     const state = ctx.spatialContext.frameOf(agent.session)
     if (state === undefined) return decision
-    const mapState = ctx.get('map', false)?.stateOf(agent.session)
+    const mapSession = resolveMapSession(ctx, agent)
+    const mapState = ctx.get('map', false)?.stateOf(mapSession)
     const surfaceTexts = surfaceSnapshotTexts(agent.session)
     const visible = visibleInjectionsOf(surfaceTexts)
     const lastLines = lastVisibleLinesOf(surfaceTexts)
     const viewportRegistry = (ctx as { get(name: string): unknown }).get('mapViewport') as ViewportRegistry | undefined
-    const liveViewport = viewportRegistry?.viewportOf(agent.session.id)
+    const liveViewport = viewportRegistry?.viewportOf(mapSession.id)
     const basemapTitle = mapState?.basemap?.basemap.title ?? MAP_BASEMAP_TITLE
     const labelsTitle = mapState?.basemap?.labels?.title
     // The claimed batch has not entered the log yet: fold its real user
@@ -192,6 +193,34 @@ function admissionOf(
 
 /** The basemap every map occurrence draws (the container's key-free imagery policy). */
 const MAP_BASEMAP_TITLE = 'Esri World Imagery 影像'
+
+/**
+ * The structural face of the subagent tree service; read by service name so
+ * the context unit does not import the subagent package.
+ */
+interface SubagentTreeService {
+  rootOf(caller: unknown): { readonly session: Session } | undefined
+}
+
+/**
+ * Resolve the session whose map and viewport state should be read for snapshots:
+ * delegated subagents read their Lead's root session (falling back to
+ * `agent.session` when `subagents` is unmounted, returns no root, or throws
+ * `UNAUTHORIZED`), while keeping `decisionFrame` and budget scoped to `agent.session`.
+ */
+function resolveMapSession(ctx: Context, agent: { readonly session: Session }): Session {
+  if (agent.session.header.origin !== 'subagent') return agent.session
+  const subagents = (ctx as { get(name: string, strict?: boolean): unknown }).get('subagents', false) as SubagentTreeService | undefined
+  if (subagents === undefined) return agent.session
+  try {
+    return subagents.rootOf(agent)?.session ?? agent.session
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'UNAUTHORIZED') {
+      return agent.session
+    }
+    throw error
+  }
+}
 
 /**
  * The structural face of the map container's live viewport registry; read by

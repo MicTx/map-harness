@@ -293,7 +293,6 @@ export const mapCompareViews = defineTool({
     presentationMeta: (_args, value) => (value as { meta?: JsonValue }).meta ?? null,
   },
   async execute(args, exec) {
-    if (exec.parent !== undefined) throw new SpatialError('INVALID_ARGUMENT', 'map_compare_views requires its accepted native tool call in this session.')
     const { before_observation_id: beforeId, after_observation_id: afterId, focus } = args as {
       before_observation_id?: unknown; after_observation_id?: unknown; focus?: unknown
     }
@@ -363,7 +362,6 @@ export const mapMarkChanges = defineTool({
     presentationMeta: (_args, value) => (value as { meta?: JsonValue }).meta ?? null,
   },
   async execute(args, exec) {
-    if (exec.parent !== undefined) throw new SpatialError('INVALID_ARGUMENT', 'map_mark_changes requires its accepted native tool call in this session.')
     const { comparison_id: comparisonId, items, limitations } = args as {
       comparison_id?: unknown; items?: unknown; limitations?: unknown
     }

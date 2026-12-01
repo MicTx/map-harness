@@ -32,7 +32,6 @@ export const mapEditAnnotation = defineTool({
     presentationMeta: (_args, value) => (value as { meta?: JsonValue }).meta ?? null,
   },
   async execute(args, exec) {
-    if (exec.parent !== undefined) throw new SpatialError('INVALID_ARGUMENT', 'map_edit_annotation requires a native tool call.')
     exec.signal.throwIfAborted()
     const session = sessionOf(exec)
     const map = serviceOf<MapContainerService>(exec, 'map')

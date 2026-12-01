@@ -52,16 +52,13 @@ function mapServiceOf(exec: ToolRunContext): MapContainerService {
   return map
 }
 
-/** Resolve the accepted `tool/call` this execution pairs with (native-direct rule). */
+/** Resolve the accepted `tool/call` or PTC sub-dispatch this execution pairs with. */
 function requirePendingLayerMutation(
   exec: ToolRunContext,
   service: MapContainerService,
   session: ReturnType<typeof sessionOf>,
   name: 'layer_set_state' | 'layer_set_style',
 ): MapPendingCall {
-  if (exec.parent !== undefined) {
-    throw new SpatialError('INVALID_ARGUMENT', 'layer tools support native model-direct calls only; nested dispatch cannot change the map')
-  }
   exec.signal.throwIfAborted()
   const pending = service.pendingCallOf(session, exec.callId)
   if (pending === undefined) {

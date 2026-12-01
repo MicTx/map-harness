@@ -77,8 +77,8 @@ function sourceServiceOf(exec: ToolRunContext): SourceVerificationFace | undefin
 }
 
 /**
- * Resolve the accepted `tool/call` the collaboration mutation pairs with —
- * the same native-direct rule every map mutation follows.
+ * Resolve the accepted `tool/call` or PTC sub-dispatch the collaboration
+ * mutation pairs with.
  */
 function requirePendingCollabMutation(
   exec: ToolRunContext,
@@ -86,9 +86,6 @@ function requirePendingCollabMutation(
   session: NonNullable<ToolRunContext['agent']>['session'],
   name: 'map_apply_patch' | 'map_undo',
 ): MapPendingCall {
-  if (exec.parent !== undefined) {
-    throw new SpatialError('INVALID_ARGUMENT', 'collab tools support native model-direct calls only; nested dispatch cannot change the map')
-  }
   exec.signal.throwIfAborted()
   const pending = service.pendingCallOf(session, exec.callId)
   if (pending === undefined) {

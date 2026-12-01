@@ -85,9 +85,8 @@ function mapServiceOf(exec: ToolRunContext): MapContainerService {
 }
 
 /**
- * Resolve the accepted `tool/call` the terrain mutation pairs with — the
- * same rule every map mutation follows, so a preview folds only from a
- * native direct call the session log already accepted.
+ * Resolve the accepted `tool/call` or PTC sub-dispatch the terrain mutation
+ * pairs with, so a preview folds only from a call the session log accepted.
  */
 function requirePendingTerrainMutation(
   exec: ToolRunContext,
@@ -95,9 +94,6 @@ function requirePendingTerrainMutation(
   session: NonNullable<ToolRunContext['agent']>['session'],
   name: 'terrain_add_layer',
 ): MapPendingCall {
-  if (exec.parent !== undefined) {
-    throw new SpatialError('INVALID_ARGUMENT', 'terrain_add_layer supports native model-direct calls only; nested dispatch cannot change the map')
-  }
   exec.signal.throwIfAborted()
   const pending = service.pendingCallOf(session, exec.callId)
   if (pending === undefined) {

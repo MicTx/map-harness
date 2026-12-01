@@ -185,7 +185,6 @@ export const mapMarkup = defineTool({
     presentationMeta: (_args, value) => (value as { meta?: JsonValue }).meta ?? null,
   },
   async execute(args, exec) {
-    if (exec.parent !== undefined) throw new SpatialError('INVALID_ARGUMENT', 'map_markup requires its accepted native tool call in this session.')
     const { observation_id: observationId, purpose, items, limitations } = args as {
       observation_id?: unknown; purpose?: unknown; items?: unknown; limitations?: unknown
     }

@@ -75,8 +75,51 @@ export type SpatialToolFamily =
   | 'visual-change-read'
   | 'visual-change-write'
 
-/** Families whose side effects require native model-direct dispatch. */
-const NATIVE_ONLY_FAMILIES: readonly SpatialToolFamily[] = ['map-mutation', 'catalog-write', 'catalog-data', 'map-save', 'decision-write', 'run-submit', 'run-cancel', 'viz-style', 'layer-write', 'collab-write', 'terrain-display', 'stream-workbench', 'stream-materialize', 'scale-ingest', 'scale-scan', 'visual-change-read', 'visual-change-write']
+/** Lead-only spatial tools denied to subagent teammates to keep visible map state Lead-owned. */
+export const LEAD_ONLY_MAP_TOOL_NAMES: ReadonlySet<SpatialToolName> = new Set([
+  ...MAP_MUTATION_TOOL_NAMES,
+  ...MAP_PENDING_TOOL_NAMES,
+  'map_observe',
+  'map_save',
+  'decision_update',
+])
+
+/**
+ * Whether a tool name modifies or captures Lead-owned map or decision state.
+ * @param name - candidate tool name.
+ * @returns `true` when subagent callers must be denied.
+ */
+export function isLeadOnlyMapTool(name: string): boolean {
+  return (LEAD_ONLY_MAP_TOOL_NAMES as ReadonlySet<string>).has(name)
+}
+
+/** Side-effect-free read and compute spatial tools safe to run concurrently within a batch or `Promise.all`. */
+export const CONCURRENCY_SAFE_SPATIAL_TOOLS: ReadonlySet<SpatialToolName> = new Set([
+  'map_get_state',
+  'map_list_basemaps',
+  'map_locate',
+  'geo_area',
+  'geo_intersect',
+  'geo_distance',
+  'geo_perimeter',
+  'geo_point_line_distance',
+  'geo_nearest',
+  'geo_contour',
+  'catalog_resolve',
+  'run_get',
+  'viz_recommend',
+  'terrain_slope',
+  'scale_read',
+])
+
+/**
+ * Whether a spatial tool may overlap with sibling calls in a parallel batch.
+ * @param name - candidate tool name.
+ * @returns `true` when the tool is concurrency-safe.
+ */
+export function isConcurrencySafeSpatialTool(name: string): boolean {
+  return (CONCURRENCY_SAFE_SPATIAL_TOOLS as ReadonlySet<string>).has(name)
+}
 
 /** The durable meta kind one successful result of a tool carries. */
 export type SpatialMetaKind = 'map-use' | typeof AGENT_ANNOTATION_META_KIND | typeof VISUAL_PROPOSAL_META_KIND | typeof VISUAL_COMPARISON_META_KIND | typeof VISUAL_CHANGE_META_KIND | typeof MAP_META_KIND | typeof MAP_OBSERVATION_META_KIND | typeof GEO_META_KIND | typeof CATALOG_META_KIND | typeof DATA_META_KIND | typeof MAP_SAVE_META_KIND | typeof DECISION_META_KIND | typeof RUN_META_KIND | typeof STAT_META_KIND | typeof DECISION_MODEL_META_KIND | typeof VIZ_META_KIND | typeof TERRAIN_META_KIND | typeof SCALE_META_KIND
@@ -177,13 +220,14 @@ const IDENTITY: Readonly<Record<SpatialToolName, Omit<SpatialToolIdentity, 'name
 }
 
 /**
- * Whether one spatial tool supports nested (PTC) dispatch. Publish and save
- * families are native model-direct only — a nested dispatch cannot pair with
- * its accepted call or produce a foldable, honest result.
- * @param family - the tool's capability family.
+ * Whether one spatial tool supports nested (PTC) dispatch. Every spatial tool
+ * family pairs cleanly with `tool/ptc-dispatch-start`/`tool/ptc-dispatch` and
+ * replays identically through the session projections.
+ * @param _family - the tool's capability family.
+ * @returns `true` for every spatial tool family.
  */
-export function supportsNestedDispatch(family: SpatialToolFamily): boolean {
-  return !NATIVE_ONLY_FAMILIES.includes(family)
+export function supportsNestedDispatch(_family: SpatialToolFamily): boolean {
+  return true
 }
 
 /** The full fixed catalog in name order (the tools/list generation contract). */
@@ -191,7 +235,7 @@ export const SPATIAL_TOOL_CATALOG: readonly SpatialToolIdentity[] = SPATIAL_MCP_
   name => ({ name, ...IDENTITY[name] }),
 )
 
-/** The mutation names of the catalog; nested dispatch of these must be denied. */
+/** The map-container mutation and pending-evidence tool names of the catalog. */
 export const SPATIAL_MUTATION_TOOL_NAMES: readonly SpatialToolName[] = [...MAP_MUTATION_TOOL_NAMES, ...MAP_PENDING_TOOL_NAMES]
 
 /**

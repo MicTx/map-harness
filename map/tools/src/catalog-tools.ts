@@ -102,9 +102,6 @@ export function requirePendingPublish(
   session: Session,
   name: PublishToolName,
 ): PendingPublishCall {
-  if (exec.parent !== undefined) {
-    throw new Error('publish tools support native model-direct calls only; nested dispatch cannot publish')
-  }
   exec.signal.throwIfAborted()
   const pending = service.pendingPublishCallOf(session, exec.callId)
   if (pending === undefined) {

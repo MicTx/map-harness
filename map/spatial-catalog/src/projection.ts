@@ -86,6 +86,47 @@ export function initialSpatialCatalogState(): SpatialCatalogProjectionState {
   return { stateVersion: SPATIAL_CATALOG_STATE_VERSION, pendingCalls: [] }
 }
 
+/** Extract PTC sub-call identity from a `tool/ptc-dispatch-start` or `tool/ptc-dispatch` payload. */
+function ptcSubCallOf(data: object): { readonly subCallId: string; readonly name?: string } | undefined {
+  if (!('subCallId' in data) || typeof data.subCallId !== 'string' || data.subCallId.length === 0) return undefined
+  if ('name' in data && typeof data.name === 'string') return { subCallId: data.subCallId, name: data.name }
+  return { subCallId: data.subCallId }
+}
+
+/** Add one pending publish entry when `name` is a publish tool. */
+function appendPendingPublish(state: SpatialCatalogProjectionState, callId: string, callSeq: number, name: string): SpatialCatalogProjectionState {
+  if (!(PUBLISH_TOOL_NAMES as readonly string[]).includes(name)) return state
+  const entry: PendingPublishCall = { callId, callSeq, name }
+  const pendingCalls = state.pendingCalls.length >= MAX_PENDING_PUBLISH_CALLS
+    ? [...state.pendingCalls.slice(1), entry]
+    : [...state.pendingCalls, entry]
+  return { ...state, pendingCalls }
+}
+
+/** Consume one pending publish entry by `callId`, or keep state unchanged if unpaired. */
+function clearPendingPublish(state: SpatialCatalogProjectionState, callId: string): SpatialCatalogProjectionState {
+  const pendingIndex = state.pendingCalls.findIndex(pending => pending.callId === callId)
+  if (pendingIndex < 0) return state
+  return { ...state, pendingCalls: state.pendingCalls.filter((_pending, index) => index !== pendingIndex) }
+}
+
+/** Fold one accepted Session event (native or PTC sub-dispatch) into the catalog pending-call set. */
+function foldSpatialCatalogEvent(
+  state: SpatialCatalogProjectionState,
+  event: { readonly type: string; readonly seq: number; readonly data: object },
+): SpatialCatalogProjectionState {
+  if (event.type === 'tool/ptc-dispatch-start') {
+    const ptc = ptcSubCallOf(event.data)
+    if (ptc === undefined || ptc.name === undefined) return state
+    return appendPendingPublish(state, ptc.subCallId, event.seq, ptc.name)
+  }
+  if (event.type === 'tool/ptc-dispatch') {
+    const ptc = ptcSubCallOf(event.data)
+    return ptc === undefined ? state : clearPendingPublish(state, ptc.subCallId)
+  }
+  return state
+}
+
 /** The `spatialCatalog` projection unit registered on `ctx.sessionProjections`. */
 export const spatialCatalogProjectionDefinition = {
   key: 'spatialCatalog',
@@ -94,18 +135,9 @@ export const spatialCatalogProjectionDefinition = {
   init: () => initialSpatialCatalogState(),
   apply: (state: SpatialCatalogProjectionState, event: SessionEvent): SpatialCatalogProjectionState => {
     if (event.type === 'tool/call') {
-      if (!(PUBLISH_TOOL_NAMES as readonly string[]).includes(event.data.name)) return state
-      const entry: PendingPublishCall = {
-        callId: event.data.callId,
-        callSeq: event.seq,
-        name: event.data.name,
-      }
-      const pendingCalls = state.pendingCalls.length >= MAX_PENDING_PUBLISH_CALLS
-        ? [...state.pendingCalls.slice(1), entry]
-        : [...state.pendingCalls, entry]
-      return { ...state, pendingCalls }
+      return appendPendingPublish(state, event.data.callId, event.seq, event.data.name)
     }
-    if (event.type !== 'tool/result') return state
+    if (event.type !== 'tool/result') return foldSpatialCatalogEvent(state, event)
     let callId: string | undefined = event.data.message.toolCallId
     if (typeof callId !== 'string') {
       for (const candidate of event.data.message.content) {
@@ -117,8 +149,6 @@ export const spatialCatalogProjectionDefinition = {
       }
     }
     if (typeof callId !== 'string') return state
-    const pendingIndex = state.pendingCalls.findIndex(pending => pending.callId === callId)
-    if (pendingIndex < 0) return state
-    return { ...state, pendingCalls: state.pendingCalls.filter((_pending, index) => index !== pendingIndex) }
+    return clearPendingPublish(state, callId)
   },
 } satisfies ProjectionDefinition<'spatialCatalog', SpatialCatalogProjectionState>

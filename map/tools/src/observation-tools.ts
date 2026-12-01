@@ -424,11 +424,7 @@ export const mapObserve = defineTool({
     if (timeoutMs === undefined || !expectedOk || !focusOk) {
       throw new SpatialError('INVALID_ARGUMENT', 'timeout_ms must be finite, expected_revision must be a nonnegative integer, and focus must be 1-512 non-blank characters.')
     }
-    // Native pairing: only the accepted map_observe tool/call in this session
-    // may drive a capture; nested dispatch never requests one.
-    if (exec.parent !== undefined) {
-      throw new SpatialError('INVALID_ARGUMENT', 'map_observe requires its accepted native tool call in this session.')
-    }
+    // Accepted pairing: only the paired map_observe call in this session may drive a capture.
     const session = exec.agent?.session
     if (session === undefined || typeof session.id !== 'string') {
       throw new Error('map_observe requires an agent session caller')

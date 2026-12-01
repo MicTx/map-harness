@@ -76,9 +76,8 @@ function mapServiceOf(exec: ToolRunContext): MapContainerService {
 }
 
 /**
- * Resolve the accepted `tool/call` the viz mutation pairs with — the same
- * rule the map mutations follow, so a style folds only from a native direct
- * call that the session log already accepted.
+ * Resolve the accepted `tool/call` or PTC sub-dispatch the viz mutation pairs
+ * with, so a style folds only from a call that the session log accepted.
  */
 function requirePendingVizMutation(
   exec: ToolRunContext,
@@ -86,9 +85,6 @@ function requirePendingVizMutation(
   session: NonNullable<ToolRunContext['agent']>['session'],
   name: 'viz_classify' | 'viz_compare',
 ): MapPendingCall {
-  if (exec.parent !== undefined) {
-    throw new SpatialError('INVALID_ARGUMENT', 'viz tools support native model-direct calls only; nested dispatch cannot change the map')
-  }
   exec.signal.throwIfAborted()
   const pending = service.pendingCallOf(session, exec.callId)
   if (pending === undefined) {
