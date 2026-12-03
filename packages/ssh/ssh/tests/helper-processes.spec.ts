@@ -200,8 +200,8 @@ describe.skipIf(process.platform === 'win32')('SSH helper process settlement', (
 
   it('rolls back a listener path that exceeds the operating system socket limit', async () => {
     const root = await mkdtemp('/tmp/dsh-ssh-long-')
-    const longRoot = `${root}/${'x'.repeat(140)}`
-    await mkdir(longRoot)
+    const longRoot = `${root}/${'x'.repeat(140)}/${'y'.repeat(140)}`
+    await mkdir(longRoot, { recursive: true })
     const owner = new RemoteProcesses(new Context(), longRoot, 1, 5000)
     try {
       await expect(owner.prepare(ordinaryRequest)).rejects.toThrow()

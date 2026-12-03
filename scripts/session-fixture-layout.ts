@@ -274,7 +274,7 @@ function discoverJsonlFiles(root: string): string[] {
     ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.jsonl'],
     { cwd: root, encoding: 'utf8' },
   ).split('\0')
-    .filter(path => path.length > 0 && existsSync(resolve(root, path)))
+    .filter(path => path.length > 0 && !path.startsWith('.spec/') && existsSync(resolve(root, path)))
     .sort()
 }
 
