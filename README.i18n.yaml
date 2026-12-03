@@ -3,23 +3,80 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
 /map-harness:
-  en: 1214deacab0cbaf1
-  zh: 94d8038e44349ee8
-/map-harness/features:
-  en: 8ce2580546e8c26a
-  zh: bacf3f825621716e
+  en: d9195944a6bfe9fd
+  zh: 2701602532fcae40
+/map-harness/table-of-contents:
+  en: 316d887d3433fd5f
+  zh: 4b5b58a15185bf13
+/map-harness/architecture-overview:
+  en: ab5f943e1ef19ce5
+  zh: 032a1a7e7edd73ff
 /map-harness/quick-start:
-  en: 4a5cf0a2eda23677
-  zh: ee2e05bc381510e5
-/map-harness/how-it-works:
-  en: e2a4cd5b3b4718f9
-  zh: 60cfae18e3644e30
+  en: 7648b55290ceb82b
+  zh: 5365bfd7ba5e50cf
+/map-harness/dual-system-capability-matrix:
+  en: 222a2a61c9e4d283
+  zh: e7a5470a2caf8309
+/map-harness/end-to-end-demonstrations:
+  en: 79e3ecc8616f2a28
+  zh: 25e5fa81f4158054
+/map-harness/end-to-end-demonstrations/scenario-1-location-search-aoi-footprint-refinement-interactive-map-use-loop-and-3d-scene-mode:
+  en: f4a4b874f7495d02
+  zh: 3490cc8c10b5a158
+/map-harness/end-to-end-demonstrations/scenario-2-esri-wayback-multi-date-imagery-blending-release-switching-and-visual-comparison:
+  en: 5b4a75e6629dcc8c
+  zh: 72e6f4387b1755db
+/map-harness/end-to-end-demonstrations/scenario-3-spatial-catalog-registration-buffer-intersect-geometry-analysis-quantile-choropleth-and-geojson-export:
+  en: 2741c22ca418846c
+  zh: 6e4ca5be15af7b4d
+/map-harness/end-to-end-demonstrations/scenario-4-zonal-statistics-gi-hotspot-detection-walk-accessibility-job-location-allocation-and-scenario-comparison:
+  en: 00bedc8da5f8a8d4
+  zh: f96f0fedf4d9eb33
+/map-harness/end-to-end-demonstrations/scenario-5-visual-markup-proposals-revision-checked-annotations-atomic-conditional-patch-undo-and-panel-export:
+  en: 9d6c4abe7cdc88bd
+  zh: 4c09d2155de23501
+/map-harness/end-to-end-demonstrations/scenario-6-deepseek-harness-dsh-headless-ptc-execution-subagent-delegation-and-v4-zstd-session-persistence:
+  en: 654fa464cbe3c2ed
+  zh: 44c0f02b58ecf1a8
+/map-harness/map-harness-capability-catalog:
+  en: 31f61b7bf3861e0a
+  zh: c11a1f20a5d865ce
+/map-harness/map-harness-capability-catalog/spatial-tool-catalog-governance-and-surfaces:
+  en: 0455a93ac4bca6e2
+  zh: 919f0fd6b7e17ff4
+/map-harness/map-harness-capability-catalog/complete-14-roster-and-75-tool-reference:
+  en: 1af0aad85ebe3bf1
+  zh: c5f54c8e17c5a967
+/map-harness/map-harness-capability-catalog/protocols-rendering-connectors-and-23-map-packages:
+  en: 288fcb6309c3f3a4
+  zh: b726939e7460cf75
+/map-harness/deepseek-harness-capability-catalog:
+  en: fa5ba8bc9d87362c
+  zh: 8701a686d939635d
+/map-harness/deepseek-harness-capability-catalog/workspace-topology-kernel-profiles-and-bundles:
+  en: a7aced972ef53679
+  zh: b376f37ae9e5797f
+/map-harness/deepseek-harness-capability-catalog/complete-53-group-deepseek-harness-package-map-382-packages:
+  en: 912ddeed601ae238
+  zh: 8e471caf995025e6
+/map-harness/deepseek-harness-capability-catalog/providers-ptc-sessions-surfaces-sandboxes-and-orchestration:
+  en: 081a29f514d082ac
+  zh: ac122be255077677
+/map-harness/deepseek-harness-capability-catalog/non-experimental-model-tools-52-distinct-and-7-slash-commands:
+  en: aafe84d7a18e4c3d
+  zh: a04f715af4912e30
+/map-harness/deepseek-harness-capability-catalog/experimental-capabilities-65-experimental-packages-across-11-categories:
+  en: fb23a21c0ad655ca
+  zh: f3f4eb02cb83fd28
+/map-harness/developer-commands-and-quality-checks:
+  en: 8a9d05d8d66321c4
+  zh: c7f3bf351116b725
 /map-harness/documentation:
-  en: fea349d0d0081bcc
-  zh: 1df48e8a1552aac4
+  en: 6949b5b7fa2328a5
+  zh: 364e375b068460b3
 /map-harness/contributing:
-  en: fd2037277607f2af
-  zh: 92519d5649067eda
+  en: 28ff7061f9f4764d
+  zh: 7f4aa97e1e686a3c
 /map-harness/license:
   en: b7a870a21536ef74
   zh: 6f47a2cde8315765
