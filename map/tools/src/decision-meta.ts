@@ -132,5 +132,5 @@ export function decodeSpatialDecisionMeta(meta: unknown): DecodedSpatialDecision
   }
   const parsed = decisionMetaSchema.safeParse(record)
   if (!parsed.success) return { status: 'refused', code: 'invalid-meta' }
-  return { status: 'ok', meta: parsed.data as unknown as SpatialDecisionMeta }
+  return { status: 'ok', meta: parsed.data }
 }

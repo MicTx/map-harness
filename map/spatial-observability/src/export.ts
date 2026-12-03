@@ -137,13 +137,52 @@ export function buildDiagnosticExport(
   base.logs = kept
   base.truncated = truncated
   base.truncatedRecords = truncatedRecords
+  const doc: ObsDiagnosticExport = {
+    ...base,
+    methodVersion: OBSERVABILITY_METHOD_VERSION,
+  }
 
   // The export is bounded by its byte budget, not by the caller-fields
   // array cap: bounded series (operations, transitions, counters) enter in
   // full, and the log-tail truncation above is the visible size control.
-  const sanitized = sanitizeValue(base, { maxItems: Number.MAX_SAFE_INTEGER })
-  const json = JSON.stringify(sanitized.value, null, 2)
-  return { document: sanitized.value as unknown as ObsDiagnosticExport, json, bytes: Buffer.byteLength(json, 'utf8') }
+  const sanitized = sanitizeValue(doc, { maxItems: Number.MAX_SAFE_INTEGER })
+  const document = exportDocumentOfSanitized(sanitized.value, doc)
+  const json = JSON.stringify(document, null, 2)
+  return { document, json, bytes: Buffer.byteLength(json, 'utf8') }
+}
+
+function exportDocumentOfSanitized(value: unknown, fallback: ObsDiagnosticExport): ObsDiagnosticExport {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return fallback
+  const record = value as Record<string, unknown>
+  return {
+    methodVersion: typeof record.methodVersion === 'string' && record.methodVersion === OBSERVABILITY_METHOD_VERSION
+      ? record.methodVersion
+      : fallback.methodVersion,
+    generatedAtMs: typeof record.generatedAtMs === 'number' ? record.generatedAtMs : fallback.generatedAtMs,
+    readiness: (typeof record.readiness === 'object' && record.readiness !== null
+      ? record.readiness
+      : fallback.readiness) as ObsDiagnosticExport['readiness'],
+    transitions: (Array.isArray(record.transitions)
+      ? record.transitions
+      : fallback.transitions) as ObsDiagnosticExport['transitions'],
+    metrics: (typeof record.metrics === 'object' && record.metrics !== null
+      ? record.metrics
+      : fallback.metrics) as ObsDiagnosticExport['metrics'],
+    faults: (typeof record.faults === 'object' && record.faults !== null
+      ? record.faults
+      : fallback.faults) as ObsDiagnosticExport['faults'],
+    operations: (Array.isArray(record.operations)
+      ? record.operations
+      : fallback.operations) as ObsDiagnosticExport['operations'],
+    logs: (Array.isArray(record.logs)
+      ? record.logs
+      : fallback.logs) as ObsDiagnosticExport['logs'],
+    telemetryDrops: (typeof record.telemetryDrops === 'object' && record.telemetryDrops !== null
+      ? record.telemetryDrops
+      : fallback.telemetryDrops) as ObsDiagnosticExport['telemetryDrops'],
+    truncated: typeof record.truncated === 'boolean' ? record.truncated : fallback.truncated,
+    truncatedRecords: typeof record.truncatedRecords === 'number' ? record.truncatedRecords : fallback.truncatedRecords,
+  }
 }
 
 function largestPrefixWithinBudget(

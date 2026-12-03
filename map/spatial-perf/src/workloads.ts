@@ -371,7 +371,16 @@ export async function runSpatialOpWorkload(
     const computeStart = process.hrtime.bigint()
     for (let op = 0; op < workload.spatialOpRepeats; op++) {
       const areaKm2 = sampler.sample('compute', { workload: 'spatial-op', stage: 'buffer-area', unit: 'ms' }, () => {
-        const buffered = turfBuffer(fixtures.spatialOp.polygon as unknown as Parameters<typeof turfBuffer>[0], parsed.distance, { units: 'kilometers' })
+        const polygon: Parameters<typeof turfBuffer>[0] = {
+          type: 'Feature',
+          id: fixtures.spatialOp.polygon.id,
+          geometry: {
+            type: 'Polygon',
+            coordinates: fixtures.spatialOp.polygon.geometry.coordinates.map(ring => ring.map(([lon, lat]) => [lon, lat])),
+          },
+          properties: { ...fixtures.spatialOp.polygon.properties },
+        }
+        const buffered = turfBuffer(polygon, parsed.distance, { units: 'kilometers' })
         if (buffered === undefined || buffered === null) throw new Error('buffer produced no feature')
         return round6(turfArea(buffered as Parameters<typeof turfArea>[0]) / 1e6)
       })

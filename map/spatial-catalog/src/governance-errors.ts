@@ -5,6 +5,7 @@
  * and the text after it is diagnostics. Codes are protocol constants, not
  * configuration.
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** The failure families the governance plane reports. */
 export type GovernanceErrorCode =
@@ -23,11 +24,12 @@ export type GovernanceErrorCode =
  * path; revocation and tombstone refusals carry the copy-limit note so no
  * surface ever promises recall or erasure of existing copies.
  */
-export class GovernanceError extends Error {
+export class GovernanceError extends HarnessError {
   /** Stable machine-readable failure code. */
-  readonly code: GovernanceErrorCode
+  override readonly code: GovernanceErrorCode
   constructor(code: GovernanceErrorCode, message: string) {
-    super(`${code}: ${message}`)
+    super(`${code}: ${message}`, code)
+    this.name = 'GovernanceError'
     this.code = code
   }
 }

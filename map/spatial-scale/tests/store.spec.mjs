@@ -2,6 +2,7 @@
 // reads, authorization, resume cursors, and oversize refusals.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -373,7 +374,7 @@ test('schemaOf widens mixed property types to unknown, readManifestAt surfaces n
 
     assert.throws(
       () => store.ingest(ingestInput('bad-crs', gridFeatures(2), { nativeCrs: '   ' })),
-      error => error instanceof ScaleStoreError && error.code === 'SCALE_INVALID_INPUT',
+      error => error instanceof ScaleStoreError && error instanceof HarnessError && error.name === 'ScaleStoreError' && error.code === 'SCALE_INVALID_INPUT',
     )
 
     const version = store.ingest(ingestInput('eisdir', gridFeatures(2)))

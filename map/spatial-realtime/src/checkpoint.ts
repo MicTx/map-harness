@@ -176,6 +176,7 @@ export function decodeCheckpoint(value: unknown): DecodedStreamCheckpoint {
   if (record.buffer.length > typedSpec.bufferCapacity) {
     return { status: 'refused', code: 'invalid-checkpoint' }
   }
+  const buffer: (readonly [StreamEvent, number])[] = []
   for (const entry of record.buffer) {
     if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[1] !== 'number' || !Number.isFinite(entry[1])
       || typeof entry[0] !== 'object' || entry[0] === null) {
@@ -184,26 +185,39 @@ export function decodeCheckpoint(value: unknown): DecodedStreamCheckpoint {
     if (validateStreamScenario({ batches: [{ events: [entry[0]] }] }).length > 0) {
       return { status: 'refused', code: 'invalid-checkpoint' }
     }
+    buffer.push([entry[0] as StreamEvent, entry[1]])
   }
-  if (record.dedupIds.length > typedSpec.dedupCapacity
-    || record.dedupIds.some(id => typeof id !== 'string' || id.length === 0 || id.length > 128)) {
+  const dedupIds: string[] = []
+  if (record.dedupIds.length > typedSpec.dedupCapacity) {
     return { status: 'refused', code: 'invalid-checkpoint' }
   }
-  for (const timeField of [record.gapFrontierMs, record.maxEventTimeMs, record.lastIngestTimeMs, record.lastProcessTimeMs]) {
-    if (timeField !== null && (typeof timeField !== 'number' || !Number.isFinite(timeField))) {
+  for (const id of record.dedupIds) {
+    if (typeof id !== 'string' || id.length === 0 || id.length > 128) {
       return { status: 'refused', code: 'invalid-checkpoint' }
     }
+    dedupIds.push(id)
+  }
+  const gapFrontierMs = nullableFiniteNumber(record.gapFrontierMs)
+  const maxEventTimeMs = nullableFiniteNumber(record.maxEventTimeMs)
+  const lastIngestTimeMs = nullableFiniteNumber(record.lastIngestTimeMs)
+  const lastProcessTimeMs = nullableFiniteNumber(record.lastProcessTimeMs)
+  if (gapFrontierMs === undefined || maxEventTimeMs === undefined || lastIngestTimeMs === undefined || lastProcessTimeMs === undefined) {
+    return { status: 'refused', code: 'invalid-checkpoint' }
   }
   if (typeof record.evictedClosedWindows !== 'number' || !Number.isInteger(record.evictedClosedWindows) || record.evictedClosedWindows < 0) {
     return { status: 'refused', code: 'invalid-checkpoint' }
   }
   if (!Array.isArray(record.windows)) return { status: 'refused', code: 'invalid-checkpoint' }
+  const windows: StreamCheckpoint['windows'][number][] = []
   for (const window of record.windows) {
-    if (!isEncodedWindow(window)) return { status: 'refused', code: 'invalid-checkpoint' }
+    const parsedWindow = parseEncodedWindow(window)
+    if (parsedWindow === undefined) return { status: 'refused', code: 'invalid-checkpoint' }
+    windows.push(parsedWindow)
   }
   if (!isCounters(record.counters) || !Array.isArray(record.materialized) || record.materialized.length > MAX_MATERIALIZED_ENTRIES) {
     return { status: 'refused', code: 'invalid-checkpoint' }
   }
+  const materialized: MaterializationRecord[] = []
   for (const entry of record.materialized) {
     if (typeof entry !== 'object' || entry === null) return { status: 'refused', code: 'invalid-checkpoint' }
     const mat = entry as { exportDigest?: unknown; artifactRef?: unknown; processMs?: unknown }
@@ -212,33 +226,66 @@ export function decodeCheckpoint(value: unknown): DecodedStreamCheckpoint {
       || typeof mat.processMs !== 'number' || !Number.isFinite(mat.processMs)) {
       return { status: 'refused', code: 'invalid-checkpoint' }
     }
+    materialized.push({ exportDigest: mat.exportDigest, artifactRef: mat.artifactRef, processMs: mat.processMs })
   }
-  return { status: 'ok', checkpoint: record as unknown as StreamCheckpoint }
+  return {
+    status: 'ok',
+    checkpoint: {
+      schemaVersion: STREAM_CHECKPOINT_SCHEMA_VERSION,
+      kind: STREAM_CHECKPOINT_KIND,
+      methodVersion: REALTIME_METHOD_VERSION,
+      spec: typedSpec,
+      scenario: typedScenario,
+      cursor: { batchIndex, admittedInBatch },
+      paused: record.paused,
+      buffer,
+      dedupIds,
+      windows,
+      gapFrontierMs,
+      maxEventTimeMs,
+      lastIngestTimeMs,
+      lastProcessTimeMs,
+      evictedClosedWindows: record.evictedClosedWindows,
+      counters: record.counters,
+      materialized,
+    },
+  }
 }
 
-/** Whether one encoded window entry carries a consistent, digest-verified body. */
-function isEncodedWindow(window: unknown): boolean {
-  if (typeof window !== 'object' || window === null) return false
+function nullableFiniteNumber(value: unknown): number | null | undefined {
+  if (value === null) return null
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+/** Parse and digest-verify one encoded window entry. */
+function parseEncodedWindow(window: unknown): StreamCheckpoint['windows'][number] | undefined {
+  if (typeof window !== 'object' || window === null) return undefined
   const record = window as {
     startMs?: unknown; endMs?: unknown; status?: unknown; revisions?: unknown
   }
   if (typeof record.startMs !== 'number' || typeof record.endMs !== 'number'
     || !Number.isFinite(record.startMs) || !Number.isFinite(record.endMs)
-    || record.startMs >= record.endMs) return false
-  if (record.status !== 'open' && record.status !== 'closed' && record.status !== 'revised' && record.status !== 'empty') return false
-  if (!Array.isArray(record.revisions) || record.revisions.length === 0) return false
+    || record.startMs >= record.endMs) return undefined
+  if (record.status !== 'open' && record.status !== 'closed' && record.status !== 'revised' && record.status !== 'empty') return undefined
+  if (!Array.isArray(record.revisions) || record.revisions.length === 0) return undefined
   let previous = 0
+  const revisions: { readonly revision: number; readonly digest: string; readonly aggregate: WindowAggregate }[] = []
   for (const revision of record.revisions) {
-    if (typeof revision !== 'object' || revision === null) return false
+    if (typeof revision !== 'object' || revision === null) return undefined
     const entry = revision as { revision?: unknown; digest?: unknown; aggregate?: unknown }
-    if (entry.revision !== previous + 1 || typeof entry.digest !== 'string' || entry.digest.length !== 64) return false
-    if (!isAggregate(entry.aggregate)) return false
-    const aggregate = entry.aggregate as WindowAggregate
-    const expected = windowRevisionDigestOf(record.startMs as number, record.endMs as number, entry.revision as number, aggregate)
-    if (entry.digest !== expected) return false
-    previous = entry.revision as number
+    if (entry.revision !== previous + 1 || typeof entry.digest !== 'string' || entry.digest.length !== 64) return undefined
+    if (!isAggregate(entry.aggregate)) return undefined
+    const expected = windowRevisionDigestOf(record.startMs, record.endMs, entry.revision, entry.aggregate)
+    if (entry.digest !== expected) return undefined
+    previous = entry.revision
+    revisions.push({ revision: entry.revision, digest: entry.digest, aggregate: entry.aggregate })
   }
-  return true
+  return {
+    startMs: record.startMs,
+    endMs: record.endMs,
+    status: record.status,
+    revisions,
+  }
 }
 
 /** Whether one value carries the six aggregate fields as finite numbers. */
@@ -253,7 +300,7 @@ function isAggregate(value: unknown): value is WindowAggregate {
 }
 
 /** Whether one value carries the six monotone counters as nonnegative integers. */
-function isCounters(value: unknown): boolean {
+function isCounters(value: unknown): value is StreamCheckpoint['counters'] {
   if (typeof value !== 'object' || value === null) return false
   const record = value as Record<string, unknown>
   for (const key of ['admitted', 'processed', 'duplicatesDropped', 'tooLateDropped', 'heldByBackpressure', 'offlineBatches']) {

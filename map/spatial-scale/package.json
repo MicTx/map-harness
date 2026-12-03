@@ -26,6 +26,9 @@
   "dependencies": {
     "@map-harness/spatial-storage": "workspace:*"
   },
+  "devDependencies": {
+    "@deepseek-ai/dsh-error": "workspace:*"
+  },
   "files": [
     "lib/index.js",
     "lib/parquet.js",

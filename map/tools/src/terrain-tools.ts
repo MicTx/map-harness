@@ -470,7 +470,12 @@ export const geoLineOfSight = defineTool({
     const { surfaceRef, vertical } = common
     return {
       status: result.status,
-      surface: { ref: surfaceRef, revision: resource.contentDigest, vertical, horizontal_crs: resolvedSpec.surface.horizontalCrs },
+      surface: {
+        ref: surfaceRef,
+        revision: resource.contentDigest,
+        vertical: { datum: vertical.datum, units: vertical.units, epoch: vertical.epoch },
+        horizontal_crs: resolvedSpec.surface.horizontalCrs,
+      },
       observer_elevation_m: round6(result.observerElevationM),
       target_elevation_m: round6(result.targetElevationM),
       first_obstruction: result.firstObstruction === null ? null : {
@@ -484,13 +489,20 @@ export const geoLineOfSight = defineTool({
       horizontal_distance_m: round6(result.horizontalDistanceM),
       slant_distance_m: round6(result.slantDistanceM),
       clearance_uncertainty_m: round6(result.clearanceUncertaintyM),
-      curvature: result.curvature,
+      curvature: {
+        kind: result.curvature.kind,
+        radiusM: result.curvature.radiusM,
+        refractionK: result.curvature.refractionK,
+      },
       distance_definition: result.distanceDefinition,
-      sampling: result.sampling,
+      sampling: {
+        intervalMeters: result.sampling.intervalMeters,
+        sampleCount: result.sampling.sampleCount,
+      },
       artifact_ref: published.artifact.ref,
-      limitations: result.limitations,
+      limitations: [...result.limitations],
       meta,
-    } as unknown as JsonValue
+    }
   },
 })
 

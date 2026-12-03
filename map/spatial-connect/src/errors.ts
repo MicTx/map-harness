@@ -10,6 +10,7 @@
  * contract throw {@link ConnectError}. Codes are protocol constants, not
  * configuration.
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** The program-side failure families the connection plane reports. */
 export type ConnectErrorCode =
@@ -28,11 +29,11 @@ export type ConnectErrorCode =
  * credential value or a host absolute path, and never contains a secret: the
  * constructors take diagnostics that were already sanitized at the call site.
  */
-export class ConnectError extends Error {
+export class ConnectError extends HarnessError {
   /** Stable machine-readable failure code. */
-  readonly code: ConnectErrorCode
+  override readonly code: ConnectErrorCode
   constructor(code: ConnectErrorCode, message: string) {
-    super(`${code}: ${message}`)
+    super(`${code}: ${message}`, code)
     this.name = 'ConnectError'
     this.code = code
   }

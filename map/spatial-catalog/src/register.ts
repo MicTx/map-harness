@@ -282,7 +282,56 @@ export function readVersionRow(db: DatabaseSync, ref: ResourceRef): ResourceVers
   if (row === undefined) {
     throw new CatalogError('CATALOG_NOT_FOUND', `resource version ${ref} is not registered`)
   }
-  return rowToVersion(row as unknown as ResourceRow & { registeredBy: string })
+  return rowToVersion(parseVersionRow(row, ref))
+}
+
+function stringColumn(row: Record<string, unknown>, key: string, ref: ResourceRef): string {
+  const value = row[key]
+  if (typeof value !== 'string') {
+    throw new CatalogError('CATALOG_IO', `catalog_resources.${key} for ${ref} is not a string`)
+  }
+  return value
+}
+
+function nullableStringColumn(row: Record<string, unknown>, key: string, ref: ResourceRef): string | null {
+  const value = row[key]
+  if (value !== null && typeof value !== 'string') {
+    throw new CatalogError('CATALOG_IO', `catalog_resources.${key} for ${ref} is not string | null`)
+  }
+  return value
+}
+
+function numberColumn(row: Record<string, unknown>, key: string, ref: ResourceRef): number {
+  const value = row[key]
+  if (typeof value !== 'number') {
+    throw new CatalogError('CATALOG_IO', `catalog_resources.${key} for ${ref} is not a number`)
+  }
+  return value
+}
+
+function parseVersionRow(row: Record<string, unknown>, ref: ResourceRef): ResourceRow & { registeredBy: string } {
+  const logicalId = stringColumn(row, 'logicalId', ref)
+  return {
+    resourceId: logicalId as ResourceId,
+    logicalId,
+    version: numberColumn(row, 'version', ref),
+    state: stringColumn(row, 'state', ref),
+    relativePath: stringColumn(row, 'relativePath', ref),
+    sha256: stringColumn(row, 'sha256', ref),
+    bytes: numberColumn(row, 'bytes', ref),
+    schemaDigest: stringColumn(row, 'schemaDigest', ref),
+    schemaFields: stringColumn(row, 'schemaFields', ref),
+    registeredAt: stringColumn(row, 'registeredAt', ref),
+    mediaType: stringColumn(row, 'mediaType', ref),
+    featureCount: numberColumn(row, 'featureCount', ref),
+    geometryTypes: stringColumn(row, 'geometryTypes', ref),
+    nativeCrs: stringColumn(row, 'nativeCrs', ref),
+    extent: nullableStringColumn(row, 'extent', ref),
+    validTime: nullableStringColumn(row, 'validTime', ref),
+    sourceDigest: stringColumn(row, 'sourceDigest', ref),
+    authorization: stringColumn(row, 'authorization', ref),
+    registeredBy: stringColumn(row, 'registeredBy', ref),
+  }
 }
 
 /** Map one storage row to the public record. */

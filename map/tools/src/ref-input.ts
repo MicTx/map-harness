@@ -11,6 +11,7 @@ import type { ObjectValueSchemaSpec } from '@deepseek-ai/dsh-tools'
 import { MAX_REGISTER_BYTES, type SessionSpatialCatalog } from '@map-harness/spatial-catalog'
 import { SpatialError } from './spatial-errors.ts'
 import { loadGeoJsonString } from './geo-source.ts'
+import { toTurfFeature } from './output.ts'
 
 /** The `ref` input one geo tool end accepts. */
 export interface FeatureRefInput {
@@ -18,6 +19,26 @@ export interface FeatureRefInput {
   readonly resource: string
   /** Stable feature ref, `f-…` from catalog_resolve. */
   readonly feature: string
+}
+
+/**
+ * Parse and validate an optional `{ resource, feature }` ref input at a tool boundary.
+ * @param raw - raw tool parameter value.
+ * @param label - parameter name for `INVALID_ARGUMENT` diagnostics.
+ * @returns validated {@link FeatureRefInput}, or `undefined` when omitted.
+ * @throws {SpatialError} with `INVALID_ARGUMENT` when present and malformed.
+ */
+export function parseFeatureRefInput(raw: unknown, label: string): FeatureRefInput | undefined {
+  if (raw === undefined) return undefined
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new SpatialError('INVALID_ARGUMENT', `${label} must be { resource, feature }`)
+  }
+  const record = raw as { resource?: unknown; feature?: unknown }
+  if (typeof record.resource !== 'string' || record.resource.length === 0
+    || typeof record.feature !== 'string' || record.feature.length === 0) {
+    throw new SpatialError('INVALID_ARGUMENT', `${label} requires non-empty resource and feature refs`)
+  }
+  return { resource: record.resource, feature: record.feature }
 }
 
 /** One consumed versioned feature with its exact identity. */
@@ -56,7 +77,7 @@ export async function versionedFeatureOf(
     throw new SpatialError('GEOMETRY_UNSUPPORTED', `featureRef "${input.feature}" selects a feature without geometry in ${input.resource}`)
   }
   return {
-    feature: selected as unknown as Feature<Geometry, GeoJsonProperties>,
+    feature: toTurfFeature(selected, `featureRef "${input.feature}"`),
     index: entry.featureIndex,
     resourceRef: resource.ref,
     featureRef: entry.featureRef,

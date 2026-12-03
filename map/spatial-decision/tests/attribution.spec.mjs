@@ -6,6 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { DECISION_METHOD_VERSION } from '../src/contract.ts'
 import { DecisionError } from '../src/errors.ts'
 import { computeAssociation, computeExplain } from '../src/attribution.ts'
@@ -172,6 +173,7 @@ test('association uses per-factor seeds, rejects non-finite coordinates, and Dec
   assert.notEqual(evidence.factors[0]?.permutation.seed, evidence.factors[1]?.permutation.seed)
 
   const err = new DecisionError('DECISION_INVALID_INPUT', 'bad')
+  assert.ok(err instanceof HarnessError)
   assert.equal(err.name, 'DecisionError')
   assert.equal(err.code, 'DECISION_INVALID_INPUT')
 })

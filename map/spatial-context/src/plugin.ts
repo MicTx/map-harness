@@ -33,8 +33,8 @@ export const Config: z<SpatialContextPluginConfig> = z.object({
     maxScanFeatures: z.number(),
     maxElapsedMs: z.number(),
     maxGapRetries: z.number(),
-  }) as unknown as z<Partial<BudgetConfig>>,
-})
+  }),
+}) as z<SpatialContextPluginConfig>
 
 /** Function-plugin name under the Loader. */
 export const name = SPATIAL_CONTEXT_PLUGIN_NAME

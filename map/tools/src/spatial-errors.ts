@@ -4,6 +4,7 @@
  * with one of these codes; the code vocabulary is the contract, the text
  * after it is diagnostics. Codes are protocol constants, not configuration.
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /**
  * The failure families the spatial tools report. `OUTCOME_UNKNOWN` is
@@ -143,11 +144,11 @@ export function isSpatialErrorCode(code: string): code is SpatialErrorCode {
 }
 
 /** One map-layer failure with a stable code prefix in its model-visible text. */
-export class SpatialError extends Error {
+export class SpatialError extends HarnessError {
   /** Stable machine-readable failure code. */
-  readonly code: SpatialErrorCode
+  override readonly code: SpatialErrorCode
   constructor(code: SpatialErrorCode, message: string, options?: ErrorOptions) {
-    super(`${code}: ${message}`, options)
+    super(`${code}: ${message}`, code, options)
     this.name = 'SpatialError'
     this.code = code
   }

@@ -23,6 +23,7 @@
  *
  * @module @map-harness/spatial-perf/budgets
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { PerfEstimatedCost, PerfHardBudgets } from './contract.ts'
 
 /** The stable refusal codes a budget check carries. */
@@ -68,9 +69,9 @@ export type PerfAdmission =
   }
 
 /** The refusal error a committed-through helper carries (admission first keeps this off the happy path). */
-export class PerfBudgetRefusal extends Error {
+export class PerfBudgetRefusal extends HarnessError {
   /** The stable refusal code. */
-  readonly code: PerfBudgetCode
+  override readonly code: PerfBudgetCode
   /** The budget field that refused. */
   readonly field: keyof PerfHardBudgets
   /** The configured hard limit that was crossed. */
@@ -81,6 +82,7 @@ export class PerfBudgetRefusal extends Error {
   constructor(admission: Extract<PerfAdmission, { status: 'refused' }>) {
     super(
       `perf budget refused before commit: ${admission.field} would reach ${admission.projected} against the ${admission.limit} limit (${admission.code}); the previous state stands`,
+      admission.code,
     )
     this.name = 'PerfBudgetRefusal'
     this.code = admission.code

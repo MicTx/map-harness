@@ -8,6 +8,7 @@
  * mean the request could not be answered at all. Codes are protocol
  * constants, not configuration.
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** The failure families the decision-models layer reports. */
 export type DecisionErrorCode =
@@ -16,11 +17,11 @@ export type DecisionErrorCode =
   | 'DECISION_IO'
 
 /** One decision-models failure with a stable code prefix in its model-visible text. */
-export class DecisionError extends Error {
+export class DecisionError extends HarnessError {
   /** Stable machine-readable failure code. */
-  readonly code: DecisionErrorCode
+  override readonly code: DecisionErrorCode
   constructor(code: DecisionErrorCode, message: string) {
-    super(`${code}: ${message}`)
+    super(`${code}: ${message}`, code)
     this.name = 'DecisionError'
     this.code = code
   }

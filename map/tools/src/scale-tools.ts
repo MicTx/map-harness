@@ -17,7 +17,6 @@
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { Session } from '@deepseek-ai/dsh-session'
 import { join } from 'node:path'
 import {
   SCALE_BUDGETS,
@@ -353,7 +352,7 @@ export const scaleScan = defineTool({
     const raw = args as Record<string, unknown>
     const ref = requireString(raw, 'resource_ref', 'name the scale version to scan')
     const retryOf = typeof raw.retry_of === 'number' ? raw.retry_of : undefined
-    const session = sessionOf(exec) as unknown as Session
+    const session = sessionOf(exec)
     const catalog = scaleCatalogOf(exec)
     const domain = domainOf(exec)
     const pending = requirePendingPublish(exec, catalog, session, 'scale_scan')

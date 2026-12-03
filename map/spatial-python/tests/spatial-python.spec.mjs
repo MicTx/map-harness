@@ -5,6 +5,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
   Config as pluginConfigSchema,
   SPATIAL_PYTHON_SERVICE,
@@ -127,7 +128,9 @@ test('enforces execution timeout and terminates hanging worker', async () => {
 
 test('enforces maxStdoutBytes, non-JSON output, non-zero exit, invalid timeoutMs, and unserializable payloads', async () => {
   const err = new SpatialPythonError('PYTHON_DISABLED', 'disabled')
+  assert.ok(err instanceof HarnessError)
   assert.equal(err.name, 'SpatialPythonError')
+  assert.equal(err.code, 'PYTHON_DISABLED')
 
   const dir = mkdtempSync(join(tmpdir(), 'dsh-spatial-python-edges-'))
   try {

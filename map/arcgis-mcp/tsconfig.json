@@ -9,6 +9,7 @@
   ],
   "references": [
     { "path": "../../vendor/cordis" },
+    { "path": "../../packages/util/error" },
     { "path": "../../packages/core/tools" },
     { "path": "../../packages/util/values" },
     { "path": "../map-container" },

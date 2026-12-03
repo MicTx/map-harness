@@ -8,6 +8,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -201,7 +202,7 @@ test('a failing publish rolls back whole: no version, no refs, no intent', async
       writeFileSync(stagedPath, 'occupied')
       assert.throws(
         () => registerResource(store.db, store.root, input),
-        error => error instanceof CatalogError && error.code === 'CATALOG_IO',
+        error => error instanceof CatalogError && error instanceof HarnessError && error.name === 'CatalogError' && error.code === 'CATALOG_IO',
       )
       assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM catalog_resources').get().n, 0)
       assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM intents WHERE state = 'published'").get().n, 0)

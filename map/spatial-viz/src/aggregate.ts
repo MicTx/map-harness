@@ -9,6 +9,7 @@
  *
  * @module @map-harness/spatial-viz/aggregate
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** The per-cell measures an aggregation supports. */
 export type GridMeasure = 'count' | 'sum'
@@ -67,16 +68,16 @@ export type GridAggregateError =
   | 'sum-field-required'
 
 /** Named aggregation failure. */
-export class GridAggregateFailure extends Error {
+export class GridAggregateFailure extends HarnessError {
   /** Machine-readable refusal code. */
-  readonly code: GridAggregateError
+  override readonly code: GridAggregateError
 
   /**
    * @param code - the refusal code callers branch on.
    * @param message - operator-facing description.
    */
   constructor(code: GridAggregateError, message: string) {
-    super(message)
+    super(message, code)
     this.name = 'GridAggregateFailure'
     this.code = code
   }

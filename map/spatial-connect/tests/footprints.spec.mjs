@@ -2,6 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { createSpatialFootprints, overpassQuery, decodeFootprint, decodeFootprints } from '../src/footprints.ts'
 import { FootprintError, resolveFootprintRequest, resolveFootprintsConfig, SPATIAL_FOOTPRINTS_SERVICE } from '../src/footprints-contract.ts'
 import { resolveSearchRequest } from '../src/search-contract.ts'
@@ -43,7 +44,10 @@ test('the request contract bounds the refinement window and names the footprints
   assert.equal(resolveSearchRequest({ kind: 'footprints', bbox: BBOX }).kind, 'footprints')
   assert.deepEqual(resolveFootprintRequest({ kind: 'footprints', bbox: BBOX }), { kind: 'footprints', bbox: BBOX, limit: 200 })
   assert.equal(resolveFootprintRequest({ kind: 'footprints', bbox: BBOX, building: 'retail', limit: 5 }).limit, 5)
-  assert.throws(() => resolveFootprintRequest({ kind: 'footprints', bbox: [87, 43, 88, 44] }), error => error instanceof FootprintError && error.code === 'FOOTPRINTS_INVALID_INPUT')
+  assert.throws(
+    () => resolveFootprintRequest({ kind: 'footprints', bbox: [87, 43, 88, 44] }),
+    error => error instanceof FootprintError && error instanceof HarnessError && error.name === 'FootprintError' && error.code === 'FOOTPRINTS_INVALID_INPUT',
+  )
   assert.throws(() => resolveFootprintRequest({ kind: 'footprints', bbox: [87.52, 43.85, 87.51, 43.84] }), /must not wrap/)
   assert.throws(() => resolveFootprintRequest({ kind: 'footprints', bbox: BBOX, endpoint: 'https://evil' }), /Unrecognized/) // model JSON never names endpoints
 })

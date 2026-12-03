@@ -23,6 +23,9 @@
   "dependencies": {
     "@turf/turf": "^7.1.0"
   },
+  "devDependencies": {
+    "@deepseek-ai/dsh-error": "workspace:*"
+  },
   "files": [
     "lib/index.js",
     "lib/types/**/*.d.ts"

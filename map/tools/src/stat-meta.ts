@@ -117,5 +117,5 @@ export function decodeSpatialStatMeta(meta: unknown): DecodedSpatialStatMeta {
   }
   const parsed = statMetaSchema.safeParse(record)
   if (!parsed.success) return { status: 'refused', code: 'invalid-meta' }
-  return { status: 'ok', meta: parsed.data as unknown as SpatialStatMeta }
+  return { status: 'ok', meta: parsed.data }
 }

@@ -17,6 +17,7 @@
  *
  * @module @map-harness/spatial-realtime/runtime
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
   MAX_GAP_WINDOWS_PER_ADVANCE,
   MAX_SCENARIO_BATCH_EVENTS,
@@ -51,11 +52,11 @@ export type StreamRuntimeCode =
   | 'oversized-checkpoint'
 
 /** One runtime construction or resume failure with a stable code. */
-export class StreamRuntimeError extends Error {
+export class StreamRuntimeError extends HarnessError {
   /** Machine-readable refusal code. */
-  readonly code: StreamRuntimeCode
+  override readonly code: StreamRuntimeCode
   constructor(code: StreamRuntimeCode, message: string) {
-    super(`${code}: ${message}`)
+    super(`${code}: ${message}`, code)
     this.name = 'StreamRuntimeError'
     this.code = code
   }

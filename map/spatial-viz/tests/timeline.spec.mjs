@@ -198,6 +198,7 @@ test('frame windows are exact: an observation on the last millisecond occupies i
 test('TimelineError sets .name, empty createTimeAxis has empty visited, and axisGoto guards NaN/empty', () => {
   const err = new TimelineError('invalid-window', 'bad')
   assert.equal(err.name, 'TimelineError')
+  assert.equal(err.code, 'invalid-window')
 
   const empty = createTimeAxis([])
   assert.deepEqual(empty.visited, [])

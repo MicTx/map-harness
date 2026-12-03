@@ -158,39 +158,57 @@ const wireOperationSummarySchema = z.object({
   summary: z.string(),
 })
 
-const wireSchema = z.object({
+const wireSchema: z.ZodType<{
+  layers: ProjectedLayer[]
+  view: { center: [number, number]; zoom: number; wkid: number; scale?: number; rotation?: number }
+  interaction: MapInteractionState
+  mode: 'map' | 'scene'
+  basemap: import('@map-harness/map-layers').BasemapSelection | null
+  imageryDisplay: import('./protocol.ts').ImageryDisplayState
+  waybackComparison: import('./wayback-comparison.ts').WaybackComparison | null
+  aoi: { name?: string; ring: [number, number][] } | null
+  revision: number
+  operations: { index: number; operationId: string | null; undoOf: number | null; writerId: string | null; revision: number; summary: string }[]
+  undoableAnnotation: { index: number; operationId: string | null; undoOf: number | null; writerId: string | null; revision: number; summary: string } | null
+  observationRequest: { callId: string; requestSeq: number; revision: number; expiresAtMs: number } | null
+  latestObservation: MapObservationRecord | null
+  observationHistory: readonly MapObservationRecord[]
+  comparisons: readonly MapComparisonRecord[]
+  visualProposals: readonly VisualProposalRecord[]
+  visualChanges: readonly VisualChangeRecord[]
+}> = z.object({
   interaction: mapInteractionStateSchema,
   layers: z.array(z.object({
     id: z.string(),
     name: z.string(),
-    role: z.enum(['user-annotation', 'visual-proposal', 'visual-change']).optional(),
+    role: z.enum(['user-annotation', 'visual-proposal', 'visual-change']).exactOptional(),
     featureCount: z.number().int().nonnegative(),
     sourceCrs: z.string(),
     visible: z.boolean(),
     opacity: z.number(),
-    data: z.unknown().optional(),
+    data: z.unknown().exactOptional(),
     dataRef: z.object({
       kind: z.literal('catalog-artifact'),
       ref: z.string().min(1),
       digest: z.string().min(1),
       byteLength: z.number().int().nonnegative(),
       mediaType: z.literal('application/geo+json'),
-      bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
-      featureCount: z.number().int().nonnegative().optional(),
-    }).strict().optional(),
-    bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
-    displayDigest: z.string().optional(),
-    artifactRef: z.string().optional(),
-    resourceRef: z.string().optional(),
+      bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).readonly().exactOptional(),
+      featureCount: z.number().int().nonnegative().exactOptional(),
+    }).strict().readonly().exactOptional(),
+    bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).readonly().exactOptional(),
+    displayDigest: z.string().exactOptional(),
+    artifactRef: z.string().exactOptional(),
+    resourceRef: z.string().exactOptional(),
     legend: z.object({
       title: z.string(),
       symbol: z.object({ color: z.string(), outline: z.string() }).strict(),
-    }).strict().optional(),
-    style: z.unknown().optional(),
-    symbol: z.unknown().optional(),
-    overrides: z.unknown().optional(),
-    group: z.string().optional(),
-    imagery: z.unknown().optional(),
+    }).strict().exactOptional(),
+    style: z.custom<StyleSpec>().exactOptional(),
+    symbol: z.custom<SymbolStyle>().exactOptional(),
+    overrides: z.custom<FeatureOverrides>().exactOptional(),
+    group: z.string().exactOptional(),
+    imagery: z.custom<ImagerySpec>().exactOptional(),
     terrain: z.object({
       surfaceRef: z.string(),
       revision: z.string(),
@@ -201,24 +219,24 @@ const wireSchema = z.object({
       gridColumns: z.number().int().positive(),
       gridRows: z.number().int().positive(),
       sourcePointCount: z.number().int().positive(),
-    }).strict().optional(),
-    stream: z.unknown().optional(),
-  })).max(32),
+    }).strict().readonly().exactOptional(),
+    stream: z.custom<MapLayerStream>().exactOptional(),
+  }).readonly()).max(32),
   view: z.object({
     center: z.tuple([z.number(), z.number()]),
     zoom: z.number(),
-    scale: z.number().positive().optional(),
-    rotation: z.number().finite().optional(),
+    scale: z.number().positive().exactOptional(),
+    rotation: z.number().finite().exactOptional(),
     wkid: z.number().int().check((value) => {
       if (!isSupportedDisplayWkid(value.value)) value.issues.push({ code: 'custom', message: `unsupported display WKID ${value.value}`, input: value.value, path: [] })
     }),
   }),
   mode: z.union([z.literal('map'), z.literal('scene')]),
-  basemap: z.unknown().nullable(),
-  imageryDisplay: z.unknown(),
-  waybackComparison: z.unknown().nullable(),
+  basemap: z.custom<import('@map-harness/map-layers').BasemapSelection>().nullable(),
+  imageryDisplay: z.custom<import('./protocol.ts').ImageryDisplayState>(),
+  waybackComparison: z.custom<import('./wayback-comparison.ts').WaybackComparison>().nullable(),
   aoi: z.object({
-    name: z.string().optional(),
+    name: z.string().exactOptional(),
     ring: z.array(z.tuple([z.number(), z.number()])),
   }).nullable(),
   revision: z.number().int().nonnegative(),
@@ -226,10 +244,10 @@ const wireSchema = z.object({
   undoableAnnotation: wireOperationSummarySchema.nullable(),
   observationRequest: z.object({ callId: z.string().min(1), requestSeq: z.number().int().nonnegative(), revision: z.number().int().nonnegative(), expiresAtMs: z.number() }).nullable(),
   latestObservation: mapObservationRecordSchema.nullable(),
-  observationHistory: z.array(mapObservationRecordSchema).max(MAX_MAP_OBSERVATION_HISTORY),
-  comparisons: z.array(mapComparisonRecordSchema).max(MAX_VISUAL_COMPARISONS),
-  visualProposals: z.array(visualProposalRecordSchema).max(MAX_ACTIVE_VISUAL_PROPOSALS * 3),
-  visualChanges: z.array(visualChangeRecordSchema).max(MAX_VISUAL_CHANGE_CANDIDATES),
+  observationHistory: z.array(mapObservationRecordSchema).max(MAX_MAP_OBSERVATION_HISTORY).readonly(),
+  comparisons: z.array(mapComparisonRecordSchema).max(MAX_VISUAL_COMPARISONS).readonly(),
+  visualProposals: z.array(visualProposalRecordSchema).max(MAX_ACTIVE_VISUAL_PROPOSALS * 3).readonly(),
+  visualChanges: z.array(visualChangeRecordSchema).max(MAX_VISUAL_CHANGE_CANDIDATES).readonly(),
 })
 
 /**
@@ -600,28 +618,7 @@ export const mapContainerProjectionDefinition = {
     return foldMapToolResult(state, event.seq, event.time, callId, resultIsError, event.data.meta, event.data.turn, event.sourceEventSeqs, true)
   },
   wire: {
-    // The zod-inferred optional props read `T | undefined`; the wire type's
-    // exactOptionalPropertyTypes face does not, so the schema is cast to the
-    // declared view type (the runtime validation is unchanged).
-    viewSchema: wireSchema as unknown as z.ZodType<{
-      layers: ProjectedLayer[]
-      view: { center: [number, number]; zoom: number; wkid: number; scale?: number; rotation?: number }
-      interaction: MapInteractionState
-      mode: 'map' | 'scene'
-      basemap: import('@map-harness/map-layers').BasemapSelection | null
-      imageryDisplay: import('./protocol.ts').ImageryDisplayState
-      waybackComparison: import('./wayback-comparison.ts').WaybackComparison | null
-      aoi: { name?: string; ring: [number, number][] } | null
-      revision: number
-      operations: { index: number; operationId: string | null; undoOf: number | null; writerId: string | null; revision: number; summary: string }[]
-      undoableAnnotation: { index: number; operationId: string | null; undoOf: number | null; writerId: string | null; revision: number; summary: string } | null
-      observationRequest: { callId: string; requestSeq: number; revision: number; expiresAtMs: number } | null
-      latestObservation: MapObservationRecord | null
-      observationHistory: readonly MapObservationRecord[]
-      comparisons: readonly MapComparisonRecord[]
-      visualProposals: readonly VisualProposalRecord[]
-      visualChanges: readonly VisualChangeRecord[]
-    }>,
+    viewSchema: wireSchema,
     view: (state: MapProjectionState) => ({
       interaction: state.interaction,
       layers: state.layers.map(layer => ({

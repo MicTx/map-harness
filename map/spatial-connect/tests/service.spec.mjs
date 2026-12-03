@@ -9,6 +9,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
   Config,
   ConnectError,
@@ -72,6 +73,9 @@ test('a missing credential reference fails the load loud with the variable named
     () => resolveConnections({ postgis: [POSTGIS] }, {}),
     error => {
       assert.ok(error instanceof ConnectError)
+      assert.ok(error instanceof HarnessError)
+      assert.equal(error.name, 'ConnectError')
+      assert.equal(error.code, 'CONNECT_CREDENTIAL_MISSING')
       assert.match(error.message, /PG_PW/)
       assert.match(error.message, /db-main/)
       assert.match(error.message, /environment/)

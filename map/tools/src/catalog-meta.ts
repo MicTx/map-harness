@@ -48,15 +48,15 @@ const resourceSchema = z.object({
   nativeCrs: z.string(),
   featureCount: z.number().int().nonnegative(),
   authorization: z.string(),
-}).strict()
+}).strict().readonly()
 
 /** Durable catalog-result meta schema. */
-export const catalogResultMetaSchema = z.object({
+export const catalogResultMetaSchema: z.ZodType<CatalogResultMeta> = z.object({
   schemaVersion: z.literal(CATALOG_META_SCHEMA_VERSION),
   kind: z.literal(CATALOG_META_KIND),
   operation: z.enum(['register', 'resolve']),
-  resources: z.array(resourceSchema).max(16),
-}).strict() as unknown as z.ZodType<CatalogResultMeta>
+  resources: z.array(resourceSchema).max(16).readonly(),
+}).strict().readonly()
 
 /**
  * Build one durable catalog-result meta record and enforce its size bound.

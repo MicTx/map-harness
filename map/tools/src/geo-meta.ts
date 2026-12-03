@@ -79,36 +79,36 @@ const pathInputSchema = z.object({
   path: z.string(),
   crs: z.string(),
   featureIndex: z.number().int().nonnegative(),
-}).strict()
+}).strict().readonly()
 
 const refInputSchema = z.object({
   resourceRef: z.string().min(1),
   featureRef: z.string().min(1),
   crs: z.string(),
   featureIndex: z.number().int().nonnegative(),
-}).strict()
+}).strict().readonly()
 
 const metricSchema = z.object({
   name: z.string(),
   value: z.number().nullable(),
   unit: z.string(),
-}).strict()
+}).strict().readonly()
 
 /** Durable analysis-result meta schema: v2 accepts both input identities; v1 records decode through the same input union. */
-export const geoAnalysisMetaSchema = z.object({
+export const geoAnalysisMetaSchema: z.ZodType<GeoAnalysisMeta> = z.object({
   schemaVersion: z.union([z.literal(1), z.literal(GEO_META_SCHEMA_VERSION)]),
   kind: z.literal(GEO_META_KIND),
   tool: z.enum(['geo_buffer', 'geo_area', 'geo_intersect', 'geo_distance', 'geo_union', 'geo_difference', 'geo_perimeter', 'geo_point_line_distance', 'geo_nearest', 'geo_contour']),
   status: z.literal('succeeded'),
-  inputs: z.array(z.union([pathInputSchema, refInputSchema])),
+  inputs: z.array(z.union([pathInputSchema, refInputSchema])).readonly(),
   method: z.object({
     algorithm: z.enum(['turf-buffer', 'turf-area', 'turf-intersect', 'turf-distance', 'turf-union', 'turf-difference', 'turf-length-outer-ring', 'turf-nearest-point-on-line', 'turf-nearest-straight-line', 'turf-idw-isolines']),
     units: z.string(),
-    parameters: z.record(z.string(), z.union([z.number(), z.string()])),
-  }).strict(),
-  metrics: z.array(metricSchema),
-  limitations: z.array(z.string()),
-}).strict() as unknown as z.ZodType<GeoAnalysisMeta>
+    parameters: z.record(z.string(), z.union([z.number(), z.string()])).readonly(),
+  }).strict().readonly(),
+  metrics: z.array(metricSchema).readonly(),
+  limitations: z.array(z.string()).readonly(),
+}).strict().readonly()
 
 /**
  * Build one durable analysis meta record (schema version 2) and enforce its

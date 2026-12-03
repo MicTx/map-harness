@@ -27,6 +27,7 @@
     "test": "node --test --experimental-strip-types tests/*.spec.mjs"
   },
   "dependencies": {
+    "@deepseek-ai/dsh-error": "workspace:*",
     "@duckdb/node-api": "2.0.1-r.1"
   },
   "files": [

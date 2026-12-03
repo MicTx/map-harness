@@ -64,32 +64,32 @@ export interface DecisionChangeMeta {
 
 const methodSchema = z.object({
   name: z.string().min(1).max(200),
-  rationale: z.string().max(1000).optional(),
-}).strict()
+  rationale: z.string().max(1000).exactOptional(),
+}).strict().readonly()
 
 const gapSchema = z.object({
   id: z.string().min(1).max(120),
   description: z.string().max(1000),
   status: z.enum(['open', 'blocked', 'resolved']),
-}).strict()
+}).strict().readonly()
 
 const updateSchema = z.object({
-  interpretation: z.string().max(4000).optional(),
-  methods: z.array(methodSchema).max(MAX_PLAN_LIST_ENTRIES).optional(),
-  steps: z.array(z.string().max(1000)).max(MAX_PLAN_LIST_ENTRIES).optional(),
-  gaps: z.array(gapSchema).max(MAX_PLAN_LIST_ENTRIES).optional(),
-}).strict()
+  interpretation: z.string().max(4000).exactOptional(),
+  methods: z.array(methodSchema).max(MAX_PLAN_LIST_ENTRIES).readonly().exactOptional(),
+  steps: z.array(z.string().max(1000)).max(MAX_PLAN_LIST_ENTRIES).readonly().exactOptional(),
+  gaps: z.array(gapSchema).max(MAX_PLAN_LIST_ENTRIES).readonly().exactOptional(),
+}).strict().readonly()
 
 /** Durable decision-change meta schema. */
-export const decisionChangeMetaSchema = z.object({
+export const decisionChangeMetaSchema: z.ZodType<DecisionChangeMeta> = z.object({
   schemaVersion: z.literal(DECISION_META_SCHEMA_VERSION),
   kind: z.literal(DECISION_META_KIND),
   sourceCallSeq: z.number().int().nonnegative(),
   goalRevision: z.number().int().nonnegative(),
   expectedPlanRevision: z.number().int().nonnegative(),
-  evidenceRefs: z.array(z.number().int().nonnegative()).max(MAX_PLAN_LIST_ENTRIES),
+  evidenceRefs: z.array(z.number().int().nonnegative()).max(MAX_PLAN_LIST_ENTRIES).readonly(),
   update: updateSchema,
-}).strict() as unknown as z.ZodType<DecisionChangeMeta>
+}).strict().readonly()
 
 /** The stable model-facing failure codes a refused `decision_update` reports. */
 export type DecisionUpdateRefusalCode = 'goal-revision-stale' | 'plan-revision-conflict' | 'unknown-evidence-ref' | 'invalid-argument'

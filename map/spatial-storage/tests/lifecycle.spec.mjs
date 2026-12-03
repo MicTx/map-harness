@@ -7,6 +7,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { acquireLease, isLeaseLive, releaseLease, renewLease } from '../src/leases.ts'
@@ -127,7 +128,7 @@ test('execution requires the live cleanup lease and deletes through trash', () =
 
       assert.throws(
         () => executeCleanup(dir.path, db, plan, { leaseId: 'no-such-lease' }),
-        error => error instanceof StorageError && error.code === 'no-lease',
+        error => error instanceof StorageError && error instanceof HarnessError && error.name === 'StorageError' && error.code === 'no-lease',
       )
       const foreign = acquireLease(db, { scope: 'some-other-scope', owner: 'other', ttlMs: 60_000 })
       assert.throws(

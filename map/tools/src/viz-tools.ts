@@ -268,7 +268,7 @@ function requireSomeTime(data: GeoJsonFeatureCollection, binding: TimeBinding): 
 }
 
 /** The bounded style summary every viz tool reports beside its result. */
-function styleSummary(style: BuiltStyle, counts: ReturnType<typeof countClasses>): Record<string, unknown> {
+function styleSummary(style: BuiltStyle, counts: ReturnType<typeof countClasses>): { [key: string]: JsonValue } {
   return {
     style_version: style.styleVersion,
     method_version: VIZ_METHOD_VERSION,
@@ -281,16 +281,23 @@ function styleSummary(style: BuiltStyle, counts: ReturnType<typeof countClasses>
     classification: style.classification,
     ...(style.breaksSourceRef === undefined ? {} : { breaks_source_ref: style.breaksSourceRef }),
     ...(style.unifiedDomain === undefined ? {} : { unified_domain: style.unifiedDomain }),
-    domain: style.domain,
-    breaks: style.breaks,
-    class_counts: counts.counts,
+    domain: { min: style.domain.min, max: style.domain.max },
+    breaks: [...style.breaks],
+    class_counts: [...counts.counts],
     missing_count: counts.missing,
     overflow_count: counts.overflow,
     underflow_count: counts.underflow,
     legend_rows: legendOf(style).rows.map(row => row.kind === 'class'
       ? { kind: row.kind, from: row.from, to: row.to, to_inclusive: row.toInclusive }
       : { kind: row.kind }),
-    ...(style.timeBinding === undefined ? {} : { time_binding: style.timeBinding }),
+    ...(style.timeBinding === undefined ? {} : {
+      time_binding: {
+        timeField: style.timeBinding.timeField,
+        timezone: style.timeBinding.timezone,
+        granularity: style.timeBinding.granularity,
+        window: { from: style.timeBinding.window.from, to: style.timeBinding.window.to },
+      },
+    }),
   }
 }
 
@@ -429,9 +436,9 @@ export const vizCreateStyle = defineTool({
       value_count: values.filter(Number.isFinite).length,
       ...styleSummary(style, counts),
       artifact_ref: published.artifact.ref,
-      limitations: VIZ_LIMITATIONS,
+      limitations: [...VIZ_LIMITATIONS],
       meta,
-    } as unknown as JsonValue
+    }
   },
 })
 
@@ -467,9 +474,9 @@ function classifyResult(options: {
   return {
     layers: perLayer,
     map_revision_target: targetRevision,
-    limitations: VIZ_LIMITATIONS,
+    limitations: [...VIZ_LIMITATIONS],
     meta,
-  } as unknown as JsonValue
+  }
 }
 
 /**

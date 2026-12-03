@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
   BUILT_IN_MCP_APPS,
   MAP_MCP_APPS_ROUTE,
@@ -183,13 +184,13 @@ test('createReadOnlyMcpAppHost permits allowlisted read tools and rejects all mu
     assert.equal(isReadOnlyMcpAppTool(mutationTool), false)
     await assert.rejects(
       () => host.callReadOnlyTool(mutationTool, {}),
-      err => err instanceof McpAppError && err.code === 'MCP_APP_MUTATION_FORBIDDEN',
+      err => err instanceof McpAppError && err instanceof HarnessError && err.name === 'McpAppError' && err.code === 'MCP_APP_MUTATION_FORBIDDEN',
     )
   }
 
   await assert.rejects(
     () => host.callReadOnlyTool('totally_nonexistent_tool', {}),
-    err => err instanceof McpAppError && err.code === 'MCP_APP_UNKNOWN_TOOL',
+    err => err instanceof McpAppError && err instanceof HarnessError && err.name === 'McpAppError' && err.code === 'MCP_APP_UNKNOWN_TOOL',
   )
   // Verify rejected calls never reached the underlying invoker.
   assert.equal(seen.length, 1)

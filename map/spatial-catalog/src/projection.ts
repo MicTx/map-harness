@@ -78,8 +78,8 @@ const stateSchema = z.object({
     callId: z.string().min(1),
     callSeq: z.number().int().nonnegative(),
     name: z.string().min(1),
-  }).strict()),
-}).strict()
+  }).strict().readonly()).readonly(),
+}).strict().readonly()
 
 /**
  * The initial plain-JSON state for a fresh session.
@@ -151,7 +151,7 @@ function unwrapSpatialToolName(name: string, rawArguments: unknown): string {
 export const spatialCatalogProjectionDefinition = {
   key: 'spatialCatalog',
   stateVersion: SPATIAL_CATALOG_STATE_VERSION,
-  stateSchema: stateSchema as unknown as z.ZodType<SpatialCatalogProjectionState>,
+  stateSchema,
   init: () => initialSpatialCatalogState(),
   apply: (state: SpatialCatalogProjectionState, event: SessionEvent): SpatialCatalogProjectionState => {
     if (event.type === 'tool/call') {

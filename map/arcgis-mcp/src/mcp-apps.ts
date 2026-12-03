@@ -1,5 +1,6 @@
 /** Optional read-only external MCP Apps (SEP-1865 `ui://`) resource host and CSP-hardened HTTP route. */
 import { randomBytes } from 'node:crypto'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { McpServer } from '@modelcontextprotocol/server'
 import {
   ARCGIS_MAP_TOOL_NAMES,
@@ -94,9 +95,9 @@ export type McpAppErrorCode =
   | 'MCP_APP_DISABLED'
 
 /** Structured failure thrown when an MCP App attempts an unauthorized mutation or disabled call. */
-export class McpAppError extends Error {
+export class McpAppError extends HarnessError {
   /** Machine-readable refusal code. */
-  readonly code: McpAppErrorCode
+  override readonly code: McpAppErrorCode
 
   /**
    * Construct a coded `McpAppError`.
@@ -104,7 +105,7 @@ export class McpAppError extends Error {
    * @param message - explanation of why the MCP App request was refused.
    */
   constructor(code: McpAppErrorCode, message: string) {
-    super(`${code}: ${message}`)
+    super(`${code}: ${message}`, code)
     this.name = 'McpAppError'
     this.code = code
   }

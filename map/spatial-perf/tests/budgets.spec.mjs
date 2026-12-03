@@ -7,6 +7,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { PerfBudgetLedger, PerfBudgetRefusal, recordEstimatedCost } from '../src/budgets.ts'
 import { PERF_DEPLOYMENT_BUDGETS } from '../src/contract.ts'
 
@@ -142,5 +143,7 @@ test('NaN, Infinity, and negative spends are rejected without poisoning the ledg
     limit: 500,
     projected: 501,
   })
+  assert.ok(refusal instanceof HarnessError)
   assert.equal(refusal.name, 'PerfBudgetRefusal')
+  assert.equal(refusal.code, 'meta-bytes')
 })

@@ -58,7 +58,7 @@ import { admitCollection } from '@map-harness/spatial-catalog'
 import { catalogServiceOf, requirePendingPublish, sessionOf } from './catalog-tools.ts'
 import { buildSpatialStatMeta, type SpatialStatHeadline, type StatToolName } from './stat-meta.ts'
 import { SpatialError } from './spatial-errors.ts'
-import { renderJson } from './output.ts'
+import { pointCoordinatesOf, renderJson, toJsonRecord } from './output.ts'
 
 /** The bounded read cap for one resolved resource (same budget as registration). */
 const MAX_STAT_RESOURCE_BYTES = MAX_REGISTER_BYTES
@@ -106,15 +106,14 @@ function unitOfFeature(entry: {
   geometry?: { type?: string; coordinates?: unknown } | null
   properties?: Record<string, unknown>
 }, index: number, field: string, zoneField?: string, denominatorField?: string): StatUnit | null {
-  if (entry.geometry?.type !== 'Point') return null
-  const coordinates = entry.geometry.coordinates as unknown
-  if (!Array.isArray(coordinates) || typeof coordinates[0] !== 'number' || typeof coordinates[1] !== 'number') return null
+  const coordinates = pointCoordinatesOf(entry.geometry)
+  if (coordinates === undefined) return null
   const raw = entry.properties?.[field]
   const zone = zoneField === undefined ? undefined : entry.properties?.[zoneField]
   const denominator = denominatorField === undefined ? undefined : entry.properties?.[denominatorField]
   return {
     id: typeof entry.id === 'string' ? entry.id : `unit-${index + 1}`,
-    coordinates: [coordinates[0] as number, coordinates[1] as number],
+    coordinates,
     value: typeof raw === 'number' ? raw : Number.NaN,
     ...(typeof denominator === 'number' ? { denominator } : {}),
     ...(typeof zone === 'string' ? { zone } : {}),
@@ -149,16 +148,15 @@ async function readObservations(catalog: SessionSpatialCatalog, resourceRef: str
   const observations: Observation[] = []
   for (const [index, feature] of admitted.collection.features.entries()) {
     const entry = feature as Parameters<typeof unitOfFeature>[0]
-    if (entry.geometry?.type !== 'Point') continue
-    const coordinates = entry.geometry.coordinates as unknown
-    if (!Array.isArray(coordinates) || typeof coordinates[0] !== 'number' || typeof coordinates[1] !== 'number') continue
+    const coordinates = pointCoordinatesOf(entry.geometry)
+    if (coordinates === undefined) continue
     const rawTime = entry.properties?.[timeField]
     const timeMs = typeof rawTime === 'string' ? new Date(rawTime).getTime() : Number.NaN
     const rawValue = field === undefined ? 0 : entry.properties?.[field]
     const entityRaw = entityField === undefined ? undefined : entry.properties?.[entityField]
     observations.push({
       id: typeof entry.id === 'string' ? entry.id : `obs-${index + 1}`,
-      coordinates: [coordinates[0] as number, coordinates[1] as number],
+      coordinates,
       value: typeof rawValue === 'number' ? rawValue : Number.NaN,
       timeMs,
       ...(typeof entityRaw === 'string' ? { entity: entityRaw } : {}),
@@ -218,15 +216,15 @@ function statResult(options: {
     limitations: evidence.limitations,
   })
   return {
-    ...summary,
+    ...toJsonRecord(summary),
     status: evidence.status,
     ...(evidence.notApplicableReason === undefined ? {} : { not_applicable_reason: evidence.notApplicableReason }),
     method_version: STATS_METHOD_VERSION,
     spec_digest: statSpecDigestOf(spec),
     artifact_refs: evidence.artifacts.map(artifact => artifact.ref),
-    limitations: evidence.limitations,
+    limitations: [...evidence.limitations],
     meta,
-  } as unknown as JsonValue
+  }
 }
 
 /**

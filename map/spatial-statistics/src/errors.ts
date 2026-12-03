@@ -7,6 +7,7 @@
  * not errors — errors here mean the request could not be answered at all.
  * Codes are protocol constants, not configuration.
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** The failure families the statistics layer reports. */
 export type StatisticsErrorCode =
@@ -15,11 +16,11 @@ export type StatisticsErrorCode =
   | 'STATS_IO'
 
 /** One statistics failure with a stable code prefix in its model-visible text. */
-export class StatisticsError extends Error {
+export class StatisticsError extends HarnessError {
   /** Stable machine-readable failure code. */
-  readonly code: StatisticsErrorCode
+  override readonly code: StatisticsErrorCode
   constructor(code: StatisticsErrorCode, message: string) {
-    super(`${code}: ${message}`)
+    super(`${code}: ${message}`, code)
     this.name = 'StatisticsError'
     this.code = code
   }

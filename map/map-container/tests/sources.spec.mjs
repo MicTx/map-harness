@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
   BasemapSourceId,
   ESRI_WORLD_IMAGERY_ATTRIBUTION,
@@ -32,6 +33,8 @@ const custom = (overrides = {}) => ({
 const create = (config = {}, policy = 'unverified', env = {}) => createMapSourceCatalog(config, policy, env)
 const throwsCode = (operation, code) => assert.throws(operation, error => {
   assert.ok(error instanceof SourceCatalogError)
+  assert.ok(error instanceof HarnessError)
+  assert.equal(error.name, 'SourceCatalogError')
   return error.code === code
 })
 

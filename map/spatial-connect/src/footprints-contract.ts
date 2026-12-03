@@ -1,4 +1,5 @@
 /** Building-footprint retrieval: a bounded, deployment-configured source of WGS84 polygons for AOI refinement. */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { z } from 'zod'
 
 /** Cordis service name for footprint retrieval. */
@@ -18,15 +19,15 @@ export type FootprintErrorCode =
   | 'FOOTPRINTS_SOURCE_INVALID'
 
 /** A footprint retrieval refusal with a machine-readable code. */
-export class FootprintError extends Error {
+export class FootprintError extends HarnessError {
   /** Machine-readable footprint refusal code. */
-  readonly code: FootprintErrorCode
+  override readonly code: FootprintErrorCode
   /**
    * @param code - failure category.
    * @param detail - credential-free diagnostic.
    */
   constructor(code: FootprintErrorCode, detail: string) {
-    super(`${code}: ${detail}`)
+    super(`${code}: ${detail}`, code)
     this.name = 'FootprintError'
     this.code = code
   }
