@@ -27,7 +27,8 @@ const MAX_ECHO_CHARS = 80
 export function decodeJsonParam(value: unknown, name: string): unknown {
   if (typeof value !== 'string') return value
   try {
-    return JSON.parse(value) as unknown
+    const parsed: unknown = JSON.parse(value)
+    return parsed
   } catch (error: unknown) {
     // The parser's own message quotes the input, so it never reaches the model.
     void error

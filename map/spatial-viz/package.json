@@ -28,5 +28,8 @@
     "lib/browser.js",
     "lib/types/**/*.d.ts"
   ],
+  "devDependencies": {
+    "@deepseek-ai/dsh-error": "workspace:*"
+  },
   "license": "PolyForm-Noncommercial-1.0.0"
 }

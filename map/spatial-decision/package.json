@@ -26,5 +26,8 @@
   "dependencies": {
     "@map-harness/spatial-statistics": "workspace:*"
   },
+  "devDependencies": {
+    "@deepseek-ai/dsh-error": "workspace:*"
+  },
   "license": "PolyForm-Noncommercial-1.0.0"
 }

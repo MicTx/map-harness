@@ -21,6 +21,7 @@
  *
  * @module @map-harness/spatial-observability/faults
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
   assertInVocabulary,
   OBS_ERROR_CODE_LIST,
@@ -48,9 +49,9 @@ export interface ObsFaultInjection {
 export type ObsFaultListener = (injection: ObsFaultInjection) => void
 
 /** The coded error an armed injection throws; call sites catch, classify, and recover. */
-export class ObsFaultError extends Error {
+export class ObsFaultError extends HarnessError {
   /** The closed error code this injection carries. */
-  readonly code: ObsErrorCode
+  override readonly code: ObsErrorCode
   /** The fault point that injected the failure. */
   readonly point: ObsFaultPoint
   /** Whether the point is still armed after this injection. */
@@ -58,7 +59,7 @@ export class ObsFaultError extends Error {
 
   /** @internal built only by the fault matrix. */
   constructor(point: ObsFaultPoint, code: ObsErrorCode, message: string, stillArmed: boolean) {
-    super(message)
+    super(message, code)
     this.name = 'ObsFaultError'
     this.code = code
     this.point = point

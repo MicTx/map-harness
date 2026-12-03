@@ -19,6 +19,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
   MAX_INGEST_ROWS,
   SCALE_METHOD_VERSION,
@@ -49,11 +50,12 @@ export type ScaleStoreCode =
   | 'SCALE_IO'
 
 /** One store construction or read failure with a stable code. */
-export class ScaleStoreError extends Error {
+export class ScaleStoreError extends HarnessError {
   /** Machine-readable refusal code. */
-  readonly code: ScaleStoreCode
+  override readonly code: ScaleStoreCode
   constructor(code: ScaleStoreCode, message: string) {
-    super(`${code}: ${message}`)
+    super(`${code}: ${message}`, code)
+    this.name = 'ScaleStoreError'
     this.code = code
   }
 }

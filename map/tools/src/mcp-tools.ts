@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { withPresentation } from './presentation/index.ts'
-import { createMcpToolDefinition, type McpResult } from '@deepseek-ai/dsh-mcp-client'
+import { createMcpToolDefinition } from '@deepseek-ai/dsh-mcp-client'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
@@ -22,9 +22,8 @@ function isRecord(value: JsonValue | undefined): value is { [key: string]: JsonV
 
 /** Read durable map metadata from one canonical MCP structured result. */
 function presentationMeta(value: JsonValue): JsonValue | null {
-  const result = value as unknown as McpResult
-  if (!isRecord(result.structuredContent)) return null
-  return result.structuredContent.meta ?? null
+  if (!isRecord(value) || !isRecord(value.structuredContent)) return null
+  return value.structuredContent.meta ?? null
 }
 
 /**

@@ -7,6 +7,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { StatisticsError } from '../src/errors.ts'
 import {
   GRANULARITIES,
@@ -179,6 +180,7 @@ test('pattern validators reject omitted granularity, coverage, holdout, maxGapBi
   assert.equal(missingFlow.filter(code => code === 'flow-invalid').length, 2)
 
   const err = new StatisticsError('STATS_INVALID_INPUT', 'bad input')
+  assert.ok(err instanceof HarnessError)
   assert.equal(err.name, 'StatisticsError')
   assert.equal(err.code, 'STATS_INVALID_INPUT')
 })

@@ -12,6 +12,7 @@
  *
  * @module @map-harness/spatial-viz/stream
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** The scanner's refusal codes. */
 export type StreamScanError =
@@ -21,16 +22,16 @@ export type StreamScanError =
   | 'stream-byte-limit-exceeded'
 
 /** Named scan failure; `message` names the position family, never file contents. */
-export class StreamScanFailure extends Error {
+export class StreamScanFailure extends HarnessError {
   /** Machine-readable refusal code. */
-  readonly code: StreamScanError
+  override readonly code: StreamScanError
 
   /**
    * @param code - the refusal code callers branch on.
    * @param message - operator-facing position or cause description.
    */
   constructor(code: StreamScanError, message: string) {
-    super(message)
+    super(message, code)
     this.name = 'StreamScanFailure'
     this.code = code
   }

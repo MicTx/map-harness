@@ -15,7 +15,7 @@
  * bare number.
  */
 import { buffer, area as turfArea, intersect, distance as turfDistance, featureCollection, union, difference, length as turfLength, lineString, nearestPointOnLine, interpolate, isolines } from '@turf/turf'
-import type { Feature, Geometry, GeoJsonProperties } from 'geojson'
+import type { Feature, Geometry, GeoJsonProperties, MultiPolygon, Point, Polygon } from 'geojson'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -25,6 +25,7 @@ import { assertValidRetryOf, catalogServiceOf, requirePendingPublish } from './c
 import { decodeJsonParam } from './json-param.ts'
 import {
   FEATURE_REF_INPUT_SCHEMA,
+  parseFeatureRefInput,
   versionedFeatureOf,
   type FeatureRefInput,
   type VersionedFeature,
@@ -37,14 +38,14 @@ import {
   type GeoAnalysisMetric,
 } from './geo-meta.ts'
 import { SpatialError } from './spatial-errors.ts'
-import { bboxOf, renderJson, round6 } from './output.ts'
+import { bboxOf, renderJson, round6, toTurfFeature } from './output.ts'
 
 /** Extract the first geometry-bearing feature of a loaded collection with its index. */
 async function firstFeature(exec: ToolRunContext, source: GeoSource): Promise<{ feature: Feature<Geometry, GeoJsonProperties>; index: number; loaded: LoadedGeoData }> {
   const loaded = await loadGeoJson(source, exec)
   for (const [index, feature] of loaded.data.features.entries()) {
     if (feature.geometry !== null && feature.geometry !== undefined) {
-      return { feature: feature as unknown as Feature<Geometry, GeoJsonProperties>, index, loaded }
+      return { feature: toTurfFeature(feature, `"${source.path}"[${index}]`), index, loaded }
     }
   }
   throw new SpatialError('GEOMETRY_UNSUPPORTED', `"${source.path}" has no geometry features`)
@@ -135,14 +136,8 @@ export const geoBuffer = defineTool({
   },
   async execute(args, exec) {
     exec.signal.throwIfAborted()
-    const { path, ref, crs, distance_m, steps, retry_of: retryOf } = args as unknown as {
-      path?: string
-      ref?: FeatureRefInput
-      crs?: string
-      distance_m: number
-      steps?: number
-      retry_of?: number
-    }
+    const { path, ref: rawRef, crs, distance_m, steps, retry_of: retryOf } = args
+    const ref = parseFeatureRefInput(rawRef, 'ref')
     if (retryOf !== undefined) {
       const validatedRetryOf = assertValidRetryOf(retryOf)
       // retryOf returns the original published artifact as-is: the path is
@@ -206,7 +201,7 @@ export const geoBuffer = defineTool({
     const buffered = buffer(source, meters / 1000, { units: 'kilometers', steps: stepCount })
     if (buffered === undefined || buffered === null) throw new SpatialError('GEOMETRY_UNSUPPORTED', 'buffer produced no geometry for this feature')
     const areaM2 = turfArea(featureCollection([buffered]))
-    const box = bboxOf({ features: [buffered as unknown as { geometry: { coordinates?: unknown } }] })
+    const box = bboxOf({ features: [buffered] })
 
     if (end.kind === 'path') {
       const limitations = [
@@ -243,7 +238,7 @@ export const geoBuffer = defineTool({
     const catalog = catalogServiceOf(exec)
     const pending = requirePendingPublish(exec, catalog, session, 'geo_buffer')
     const consumed = end.consumed
-    const product = featureCollection([buffered as unknown as Feature<Geometry, GeoJsonProperties>])
+    const product = featureCollection([buffered])
     const resolved = await catalog.resolve({ ref: consumed.resourceRef, authorization: catalog.deploymentDomain() })
     const published = await catalog.publishArtifact({
       bytes: Buffer.from(JSON.stringify(product), 'utf8'),
@@ -317,12 +312,8 @@ export const geoArea = defineTool({
   },
   async execute(args, exec) {
     exec.signal.throwIfAborted()
-    const { path, ref, feature_index: featureIndex, crs } = args as unknown as {
-      path?: string
-      ref?: FeatureRefInput
-      feature_index?: number
-      crs?: string
-    }
+    const { path, ref: rawRef, feature_index: featureIndex, crs } = args
+    const ref = parseFeatureRefInput(rawRef, 'ref')
     if (ref !== undefined && (path !== undefined || featureIndex !== undefined || crs !== undefined)) {
       throw new SpatialError('INVALID_ARGUMENT', 'ref is mutually exclusive with path, feature_index, and crs')
     }
@@ -333,7 +324,7 @@ export const geoArea = defineTool({
     if (ref !== undefined) {
       const consumed = await versionedFeatureOf(catalogServiceOf(exec), ref)
       const areaM2 = turfArea(consumed.feature)
-      const box = bboxOf({ features: [consumed.feature as unknown as { geometry: { coordinates?: unknown } }] })
+      const box = bboxOf({ features: [consumed.feature] })
       const metrics: GeoAnalysisMetric[] = [
         { name: 'area', value: round6(areaM2), unit: 'm^2' },
       ]
@@ -364,9 +355,13 @@ export const geoArea = defineTool({
     if (!Number.isInteger(index) || index < 0 || index >= loaded.data.features.length) {
       throw new SpatialError('INVALID_ARGUMENT', `feature_index must be an integer in [0, ${loaded.data.features.length - 1}]`)
     }
-    const feature = loaded.data.features[index] as unknown as Feature<Geometry, GeoJsonProperties>
+    const rawFeature = loaded.data.features[index]
+    if (rawFeature === undefined) {
+      throw new SpatialError('INVALID_ARGUMENT', `feature_index ${index} out of bounds`)
+    }
+    const feature = toTurfFeature(rawFeature, `"${path}"[${index}]`)
     const areaM2 = turfArea(feature)
-    const box = bboxOf({ features: [loaded.data.features[index] as { geometry: { coordinates?: unknown } | null }] })
+    const box = bboxOf({ features: [feature] })
     const metrics: GeoAnalysisMetric[] = [
       { name: 'area', value: round6(areaM2), unit: 'm^2' },
     ]
@@ -411,21 +406,18 @@ export const geoIntersect = defineTool({
   },
   async execute(args, exec) {
     exec.signal.throwIfAborted()
-    const { path_a, path_b, ref_a, ref_b, crs_a, crs_b } = args as unknown as {
-      path_a?: string
-      path_b?: string
-      ref_a?: FeatureRefInput
-      ref_b?: FeatureRefInput
-      crs_a?: string
-      crs_b?: string
-    }
+    const { path_a, path_b, ref_a: rawRefA, ref_b: rawRefB, crs_a, crs_b } = args
+    const ref_a = parseFeatureRefInput(rawRefA, 'ref_a')
+    const ref_b = parseFeatureRefInput(rawRefB, 'ref_b')
     const [a, b] = await Promise.all([
       resolveEnd(exec, { path: path_a, ref: ref_a, crs: crs_a }, 'input A'),
       resolveEnd(exec, { path: path_b, ref: ref_b, crs: crs_b }, 'input B'),
     ])
     const featureA = a.kind === 'path' ? a.feature : a.consumed.feature
     const featureB = b.kind === 'path' ? b.feature : b.consumed.feature
-    const overlap = intersect(featureCollection([featureA, featureB]) as unknown as Parameters<typeof intersect>[0])
+    requirePolygonOverlay(featureA, 'input A')
+    requirePolygonOverlay(featureB, 'input B')
+    const overlap = intersect(featureCollection([featureA, featureB]))
     const limitations = [
       'each end consumes the single feature its path or ref selected',
       'polygon-overlay semantics: intersects=false means no positive-area overlap; boundary-touching polygons report no overlap',
@@ -463,7 +455,7 @@ export const geoIntersect = defineTool({
       }
     }
     const areaM2 = turfArea(overlap)
-    const box = bboxOf({ features: [overlap as unknown as { geometry: { coordinates?: unknown } }] })
+    const box = bboxOf({ features: [overlap] })
     const metrics: GeoAnalysisMetric[] = [
       { name: 'overlap_area', value: round6(areaM2), unit: 'm^2' },
     ]
@@ -509,21 +501,18 @@ export const geoDistance = defineTool({
   },
   async execute(args, exec) {
     exec.signal.throwIfAborted()
-    const { path_a, path_b, ref_a, ref_b, crs_a, crs_b } = args as unknown as {
-      path_a?: string
-      path_b?: string
-      ref_a?: FeatureRefInput
-      ref_b?: FeatureRefInput
-      crs_a?: string
-      crs_b?: string
-    }
+    const { path_a, path_b, ref_a: rawRefA, ref_b: rawRefB, crs_a, crs_b } = args
+    const ref_a = parseFeatureRefInput(rawRefA, 'ref_a')
+    const ref_b = parseFeatureRefInput(rawRefB, 'ref_b')
     const [a, b] = await Promise.all([
       resolveEnd(exec, { path: path_a, ref: ref_a, crs: crs_a }, 'input A'),
       resolveEnd(exec, { path: path_b, ref: ref_b, crs: crs_b }, 'input B'),
     ])
     const featureA = a.kind === 'path' ? a.feature : a.consumed.feature
     const featureB = b.kind === 'path' ? b.feature : b.consumed.feature
-    const km = turfDistance(featureA as unknown as Parameters<typeof turfDistance>[0], featureB as unknown as Parameters<typeof turfDistance>[1], { units: 'kilometers' })
+    requirePointFeature(featureA, 'input A')
+    requirePointFeature(featureB, 'input B')
+    const km = turfDistance(featureA, featureB, { units: 'kilometers' })
     const limitations = [
       'each end consumes the single feature its path or ref selected',
       'distance is the turf great-circle (spherical) approximation',
@@ -559,8 +548,22 @@ export const geoDistance = defineTool({
   },
 })
 
+/** Point helper narrowing a feature for point-only Turf operators. */
+function requirePointFeature(
+  feature: Feature<Geometry, GeoJsonProperties>,
+  label: string,
+): asserts feature is Feature<Point, GeoJsonProperties> {
+  const type = feature.geometry?.type
+  if (type !== 'Point') {
+    throw new SpatialError('GEOMETRY_UNSUPPORTED', `${label} must be a Point feature; got ${type ?? 'no geometry'}`)
+  }
+}
+
 /** Polygon-overlay helper shared by union and difference with honest null handling. */
-function requirePolygonOverlay(feature: Feature<Geometry, GeoJsonProperties>, label: string): void {
+function requirePolygonOverlay(
+  feature: Feature<Geometry, GeoJsonProperties>,
+  label: string,
+): asserts feature is Feature<Polygon | MultiPolygon, GeoJsonProperties> {
   const type = feature.geometry?.type
   if (type !== 'Polygon' && type !== 'MultiPolygon') {
     throw new SpatialError('GEOMETRY_UNSUPPORTED', `${label} must be a (Multi)Polygon feature; got ${type ?? 'no geometry'}`)
@@ -592,8 +595,8 @@ async function overlayPair(
   requirePolygonOverlay(featureB, 'input B')
   const toolName = op === 'union' ? 'geo_union' : 'geo_difference'
   const algorithm = op === 'union' ? 'turf-union' : 'turf-difference'
-  const pair = featureCollection([featureA, featureB]) as unknown as Parameters<typeof intersect>[0]
-  const product = op === 'union' ? union(pair as never) : difference(pair as never)
+  const pair = featureCollection([featureA, featureB])
+  const product = op === 'union' ? union(pair) : difference(pair)
   const limitations = [
     'each end consumes the single feature its path or ref selected',
     'overlay semantics follow the polygon clipper; boundary-touching inputs are handled by its rules, and an empty result for difference means B fully covers A',
@@ -630,7 +633,7 @@ async function overlayPair(
     }
   }
   const areaM2 = turfArea(featureCollection([product as Feature<Geometry, GeoJsonProperties>]))
-  const box = bboxOf({ features: [product as unknown as { geometry: { coordinates?: unknown } }] })
+  const box = bboxOf({ features: [product] })
   const metrics: GeoAnalysisMetric[] = [{ name: 'result_area', value: round6(areaM2), unit: 'm^2' }]
   const base = {
     empty: false,
@@ -758,7 +761,8 @@ export const geoPerimeter = defineTool({
   },
   async execute(args, exec) {
     exec.signal.throwIfAborted()
-    const { path, ref, crs } = args as unknown as { path?: string; ref?: FeatureRefInput; crs?: string }
+    const { path, ref: rawRef, crs } = args
+    const ref = parseFeatureRefInput(rawRef, 'ref')
     const end = await resolveEnd(exec, { path, ref, crs }, 'geo_perimeter input')
     const feature = end.kind === 'path' ? end.feature : end.consumed.feature
     const geometry = feature.geometry
@@ -770,7 +774,7 @@ export const geoPerimeter = defineTool({
     for (const polygon of rings) {
       const outer = polygon[0]
       if (outer === undefined || outer.length < 3) continue
-      meters += turfLength(lineString(outer as unknown as [number, number][]), { units: 'kilometers' }) * 1000
+      meters += turfLength(lineString(outer), { units: 'kilometers' }) * 1000
     }
     const limitations = [
       'perimeter covers outer rings only; interior holes are excluded by design',
@@ -821,14 +825,9 @@ export const geoPointLineDistance = defineTool({
   },
   async execute(args, exec) {
     exec.signal.throwIfAborted()
-    const { point_path, line_path, point_ref, line_ref, crs_point, crs_line } = args as unknown as {
-      point_path?: string
-      line_path?: string
-      point_ref?: FeatureRefInput
-      line_ref?: FeatureRefInput
-      crs_point?: string
-      crs_line?: string
-    }
+    const { point_path, line_path, point_ref: rawPointRef, line_ref: rawLineRef, crs_point, crs_line } = args
+    const point_ref = parseFeatureRefInput(rawPointRef, 'point_ref')
+    const line_ref = parseFeatureRefInput(rawLineRef, 'line_ref')
     const [point, line] = await Promise.all([
       resolveEnd(exec, { path: point_path, ref: point_ref, crs: crs_point }, 'point input'),
       resolveEnd(exec, { path: line_path, ref: line_ref, crs: crs_line }, 'line input'),
@@ -895,13 +894,8 @@ export const geoNearest = defineTool({
   },
   async execute(args, exec) {
     exec.signal.throwIfAborted()
-    const { point_path, point_ref, facilities_path, crs_point, crs_facilities } = args as unknown as {
-      point_path?: string
-      point_ref?: FeatureRefInput
-      facilities_path: string
-      crs_point?: string
-      crs_facilities?: string
-    }
+    const { point_path, point_ref: rawPointRef, facilities_path, crs_point, crs_facilities } = args
+    const point_ref = parseFeatureRefInput(rawPointRef, 'point_ref')
     if (facilities_path === undefined) throw new SpatialError('INVALID_ARGUMENT', 'facilities_path is required')
     const [demand, facilities] = await Promise.all([
       resolveEnd(exec, { path: point_path, ref: point_ref, crs: crs_point }, 'demand point'),

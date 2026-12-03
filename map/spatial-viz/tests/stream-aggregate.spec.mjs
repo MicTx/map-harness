@@ -1,6 +1,7 @@
 /** Streaming FeatureCollection scanner and grid aggregation: exactness, bounds, determinism. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
   aggregateGridFeatures,
   createFeatureCollectionScanner,
@@ -195,7 +196,7 @@ test('concurrent and error-aborted scanners isolate UTF-8 TextDecoder state and 
   )
   assert.throws(
     () => scanFeatureCollectionChunks([utf8('{"type":"FeatureCollection","features":[123]}')], () => {}, { maxBytes: 1 << 20 }),
-    error => error instanceof StreamScanFailure && error.code === 'invalid-feature-json',
+    error => error instanceof StreamScanFailure && error instanceof HarnessError && error.name === 'StreamScanFailure' && error.code === 'invalid-feature-json',
   )
 })
 
@@ -212,7 +213,7 @@ test('grid aggregation skips non-finite coordinates and rejects non-positive or 
   for (const badMax of [0, -1, 1.5, Number.NaN]) {
     assert.throws(
       () => createGridAggregator({ cellSizeDeg: 0.5, measure: 'count', maxCells: badMax }),
-      error => error instanceof GridAggregateFailure && error.code === 'grid-cell-limit-exceeded',
+      error => error instanceof GridAggregateFailure && error instanceof HarnessError && error.name === 'GridAggregateFailure' && error.code === 'grid-cell-limit-exceeded',
     )
   }
 })

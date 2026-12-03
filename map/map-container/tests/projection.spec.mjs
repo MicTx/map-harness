@@ -8,8 +8,10 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { snapshotJsonValue } from '../../../packages/util/values/lib/index.js'
 import {
+  MapChangeValidationError,
   MAX_CHANGE_META_BYTES,
   MAX_MAP_LAYERS,
   MAX_MAP_OPERATION_RECORDS,
@@ -310,7 +312,7 @@ test('fold rejects forged map_undo targets and inverse changes', () => {
 test('absent removal refuses without a revision and the operation ledger stays bounded', () => {
   assert.throws(
     () => validateMapChangeCandidate(state0, { op: 'remove-layer', layerId: 'missing' }),
-    (error) => error.code === 'layer-unknown',
+    (error) => error instanceof MapChangeValidationError && error instanceof HarnessError && error.name === 'MapChangeValidationError' && error.code === 'layer-unknown',
   )
   let state = state0
   for (let seq = 0; seq < MAX_MAP_OPERATION_RECORDS + 8; seq += 1) {

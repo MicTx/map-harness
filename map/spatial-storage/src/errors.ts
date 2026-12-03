@@ -6,6 +6,7 @@
  *
  * @module @map-harness/spatial-storage/errors
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** Machine-readable failure codes the storage layer reports. */
 export type StorageErrorCode =
@@ -49,16 +50,16 @@ export type StorageErrorCode =
   | 'invalid-mvt'
 
 /** The one error class every storage refusal uses. */
-export class StorageError extends Error {
+export class StorageError extends HarnessError {
   /** Machine-readable refusal code. */
-  readonly code: StorageErrorCode
+  override readonly code: StorageErrorCode
 
   /**
    * @param code - the refusal code callers branch on.
    * @param message - the affected path, entry, or versions, for operators.
    */
   constructor(code: StorageErrorCode, message: string) {
-    super(message)
+    super(message, code)
     this.name = 'StorageError'
     this.code = code
   }

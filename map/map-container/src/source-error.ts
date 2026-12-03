@@ -3,6 +3,7 @@
  * Raw upstream errors, addresses and credentials never become error causes.
  * @module @map-harness/map-container/source-error
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SourceFailureCode } from '@map-harness/map-layers'
 
 /** Fixed source failures suitable for wire codes and localized presentation. */
@@ -32,16 +33,16 @@ const messages: Readonly<Record<SourceCatalogFailureCode, string>> = {
 }
 
 /** A source failure that never retains raw upstream/configuration details. */
-export class SourceCatalogError extends Error {
+export class SourceCatalogError extends HarnessError {
   /** Machine-readable source failure code suitable for wire responses. */
-  readonly code: SourceCatalogFailureCode
+  override readonly code: SourceCatalogFailureCode
 
   /**
    * Create one safe failure.
    * @param code - fixed source code; messages are owned here, not by upstreams.
    */
   constructor(code: SourceCatalogFailureCode) {
-    super(messages[code])
+    super(messages[code], code)
     this.name = 'SourceCatalogError'
     this.code = code
   }

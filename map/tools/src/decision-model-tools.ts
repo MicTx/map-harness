@@ -61,7 +61,7 @@ import { MAX_REGISTER_BYTES, admitCollection, type PendingPublishCall, type Sess
 import { catalogServiceOf, requirePendingPublish, sessionOf } from './catalog-tools.ts'
 import { buildSpatialDecisionMeta, type DecisionToolName, type SpatialDecisionHeadline } from './decision-meta.ts'
 import { SpatialError } from './spatial-errors.ts'
-import { renderJson } from './output.ts'
+import { pointCoordinatesOf, renderJson, toJsonRecord } from './output.ts'
 
 /** The bounded read cap for one resolved resource (same budget as registration). */
 const MAX_DECISION_RESOURCE_BYTES = MAX_REGISTER_BYTES
@@ -138,14 +138,13 @@ async function readAnalysisRows(catalog: SessionSpatialCatalog, resourceRef: str
   const rows: AnalysisRow[] = []
   for (const [index, feature] of admitted.collection.features.entries()) {
     const entry = feature as { id?: unknown; geometry?: { type?: string; coordinates?: unknown } | null; properties?: Record<string, unknown> }
-    if (entry.geometry?.type !== 'Point') continue
-    const coordinates = entry.geometry.coordinates as unknown
-    if (!Array.isArray(coordinates) || typeof coordinates[0] !== 'number' || typeof coordinates[1] !== 'number') continue
+    const coordinates = pointCoordinatesOf(entry.geometry)
+    if (coordinates === undefined) continue
     const marks: Record<string, unknown> = {}
     for (const field of markFields) marks[field] = entry.properties?.[field]
     rows.push({
       id: typeof entry.id === 'string' ? entry.id : `row-${index + 1}`,
-      coordinates: [coordinates[0] as number, coordinates[1] as number],
+      coordinates,
       values: valuesOf(entry.properties, fields),
       ...(markFields.length > 0 ? { marks } : {}),
     })
@@ -163,14 +162,13 @@ async function readForecastRows(catalog: SessionSpatialCatalog, resourceRef: str
   const rows: ForecastRow[] = []
   for (const [index, feature] of admitted.collection.features.entries()) {
     const entry = feature as { id?: unknown; geometry?: { type?: string; coordinates?: unknown } | null; properties?: Record<string, unknown> }
-    if (entry.geometry?.type !== 'Point') continue
-    const coordinates = entry.geometry.coordinates as unknown
-    if (!Array.isArray(coordinates) || typeof coordinates[0] !== 'number' || typeof coordinates[1] !== 'number') continue
+    const coordinates = pointCoordinatesOf(entry.geometry)
+    if (coordinates === undefined) continue
     const rawTime = entry.properties?.[timeField]
     const timeMs = typeof rawTime === 'string' ? new Date(rawTime).getTime() : Number.NaN
     rows.push({
       id: typeof entry.id === 'string' ? entry.id : `obs-${index + 1}`,
-      coordinates: [coordinates[0] as number, coordinates[1] as number],
+      coordinates,
       timeMs,
       values: valuesOf(entry.properties, fields),
     })
@@ -188,14 +186,13 @@ async function readDemandRows(catalog: SessionSpatialCatalog, resourceRef: strin
   const rows: AllocateDemandRow[] = []
   for (const [index, feature] of admitted.collection.features.entries()) {
     const entry = feature as { id?: unknown; geometry?: { type?: string; coordinates?: unknown } | null; properties?: Record<string, unknown> }
-    if (entry.geometry?.type !== 'Point') continue
-    const coordinates = entry.geometry.coordinates as unknown
-    if (!Array.isArray(coordinates) || typeof coordinates[0] !== 'number' || typeof coordinates[1] !== 'number') continue
+    const coordinates = pointCoordinatesOf(entry.geometry)
+    if (coordinates === undefined) continue
     const rawDemand = entry.properties?.[demandField]
     const rawGroup = groupField === undefined ? undefined : entry.properties?.[groupField]
     rows.push({
       id: typeof entry.id === 'string' ? entry.id : `demand-${index + 1}`,
-      coordinates: [coordinates[0] as number, coordinates[1] as number],
+      coordinates,
       demand: typeof rawDemand === 'number' ? rawDemand : Number.NaN,
       group: typeof rawGroup === 'string' ? rawGroup : 'all',
     })
@@ -296,16 +293,16 @@ function decisionResult(options: {
     limitations,
   })
   return {
-    ...summary,
+    ...toJsonRecord(summary),
     status,
     ...(notApplicableReason === undefined ? {} : { not_applicable_reason: notApplicableReason }),
     ...(claimLevel === undefined ? {} : { claim_level: claimLevel }),
     method_version: DECISION_METHOD_VERSION,
     spec_digest: decisionSpecDigestOf(spec),
     artifact_refs: artifacts.map(artifact => artifact.ref),
-    limitations,
+    limitations: [...limitations],
     meta,
-  } as unknown as JsonValue
+  }
 }
 
 /** The evidence head every attribution result projects into the shared result shape. */

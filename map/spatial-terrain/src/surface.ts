@@ -215,7 +215,7 @@ function gridPointOf(
   if (feature.geometry?.type !== 'Point') {
     return { issue: { field: `features[${index}]`, code: 'grid-point-invalid', message: `surface features must be Points; feature ${index} is ${feature.geometry?.type ?? 'geometry-less'}` } }
   }
-  const coordinates = feature.geometry.coordinates as unknown
+  const coordinates: unknown = feature.geometry.coordinates
   if (!Array.isArray(coordinates) || typeof coordinates[0] !== 'number' || typeof coordinates[1] !== 'number'
     || !Number.isFinite(coordinates[0]) || !Number.isFinite(coordinates[1])) {
     return { issue: { field: `features[${index}]`, code: 'grid-point-invalid', message: `feature ${index} lacks finite lon/lat coordinates` } }
@@ -351,7 +351,7 @@ function buildingOf(
   if (feature.geometry?.type !== 'Polygon') {
     return { issue: { field: `buildings[${index}]`, code: 'footprint-invalid', message: `building features must be Polygons; feature ${index} is ${feature.geometry?.type ?? 'geometry-less'}` } }
   }
-  const rings = feature.geometry.coordinates as unknown
+  const rings: unknown = feature.geometry.coordinates
   const outer = Array.isArray(rings) ? rings[0] : undefined
   if (!Array.isArray(outer) || outer.length < 3) {
     return { issue: { field: `buildings[${index}]`, code: 'footprint-invalid', message: `building ${index} has no outer ring of at least 3 points` } }
@@ -400,7 +400,7 @@ function voxelOf(
   if (feature.geometry?.type !== 'Point') {
     return { issue: { field: `voxels[${index}]`, code: 'voxel-invalid', message: `voxel features must be Points at cell centers; feature ${index} is ${feature.geometry?.type ?? 'geometry-less'}` } }
   }
-  const coordinates = feature.geometry.coordinates as unknown
+  const coordinates: unknown = feature.geometry.coordinates
   if (!Array.isArray(coordinates) || typeof coordinates[0] !== 'number' || typeof coordinates[1] !== 'number'
     || !Number.isFinite(coordinates[0]) || !Number.isFinite(coordinates[1])) {
     return { issue: { field: `voxels[${index}]`, code: 'voxel-invalid', message: `voxel ${index} lacks finite lon/lat coordinates` } }

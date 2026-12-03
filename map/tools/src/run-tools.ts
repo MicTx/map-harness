@@ -331,6 +331,17 @@ function metricsOfResult(result: unknown): AccessibilityRunMetrics | null {
   }
 }
 
+function metricsJsonOf(metrics: AccessibilityRunMetrics | null): JsonValue {
+  if (metrics === null) return null
+  return {
+    outcome: metrics.outcome,
+    populationDenominator: metrics.populationDenominator,
+    coveredPopulation: metrics.coveredPopulation,
+    uncoveredPopulation: metrics.uncoveredPopulation,
+    coverageRatio: metrics.coverageRatio,
+  }
+}
+
 /** One computation diagnostic the model-facing summary may name. */
 interface ComputationDiagnostic {
   readonly code: string
@@ -359,7 +370,7 @@ function modelDiagnostics(record: ReturnType<SpatialAccessibilityService['get']>
 }
 
 /** The model-facing summary of one run record. */
-function runSummary(record: ReturnType<SpatialAccessibilityService['get']>, extra: { deduplicated?: boolean; retry_of?: number } = {}): Record<string, unknown> {
+function runSummary(record: ReturnType<SpatialAccessibilityService['get']>, extra: { deduplicated?: boolean; retry_of?: number } = {}): { [key: string]: JsonValue } {
   const evidence = (record.result as { evidence?: { artifacts?: { ref: string }[]; limitations?: string[]; diagnostics?: ComputationDiagnostic[] } | null; comparison?: { comparisonDigest?: string } | null }) ?? {}
   const artifacts = evidence.evidence?.artifacts ?? []
   const comparisonDigest = evidence.comparison?.comparisonDigest ?? null
@@ -373,7 +384,7 @@ function runSummary(record: ReturnType<SpatialAccessibilityService['get']>, extr
     ...(extra.deduplicated === true ? { deduplicated: true } : {}),
     ...(extra.retry_of !== undefined ? { retry_of: extra.retry_of } : {}),
     ...(diagnostics.length > 0 ? { diagnostics } : {}),
-    metrics: metricsOfResult(record.result),
+    metrics: metricsJsonOf(metricsOfResult(record.result)),
     artifact_refs: artifacts.map(artifact => artifact.ref),
     ...(comparisonDigest !== null ? { comparison_digest: comparisonDigest } : {}),
     limitations: evidence.evidence?.limitations ?? (isTerminalStatus(record.status)
@@ -506,7 +517,7 @@ export const runSubmit = defineTool({
         comparisonDigest: comparisonDigestOf(existing.result),
         limitations: ['returned from the original submission; inputs were not re-resolved'],
       })
-      return { ...runSummary(existing, { deduplicated: true, retry_of: retryOf }), meta } as unknown as JsonValue
+      return { ...runSummary(existing, { deduplicated: true, retry_of: retryOf }), meta }
     }
 
     const pending = requirePendingRunSubmit(exec, service, session)
@@ -558,10 +569,14 @@ export const runSubmit = defineTool({
     return {
       ...runSummary(record),
       status: 'submitted',
-      estimate: submitted.estimate,
+      estimate: {
+        latticeNodesUpperBound: submitted.estimate.latticeNodesUpperBound,
+        slices: submitted.estimate.slices,
+        maxNodeExpansions: submitted.estimate.maxNodeExpansions,
+      },
       deduplicated: submitted.deduplicated,
       meta,
-    } as unknown as JsonValue
+    }
   },
 })
 
@@ -614,7 +629,7 @@ export const runGet = defineTool({
       comparisonDigest: comparisonDigestOf(record.result),
       limitations: ['run_get never re-executes; the durable state is the answer'],
     })
-    return { ...runSummary(record), meta } as unknown as JsonValue
+    return { ...runSummary(record), meta }
   },
 })
 
@@ -658,6 +673,6 @@ export const runCancel = defineTool({
       comparisonDigest: comparisonDigestOf(record.result),
       limitations: ['cancellation is a request; the service terminal state adjudicates the outcome'],
     })
-    return { ...runSummary(record), meta } as unknown as JsonValue
+    return { ...runSummary(record), meta }
   },
 })

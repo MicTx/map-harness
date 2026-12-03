@@ -137,7 +137,7 @@ export function decodeTerrainLosMeta(meta: unknown): DecodedTerrainLosMeta {
   }
   const parsed = terrainMetaSchema.safeParse(record)
   if (!parsed.success) return { status: 'refused', code: 'invalid-meta' }
-  return { status: 'ok', meta: parsed.data as unknown as TerrainLosMeta }
+  return { status: 'ok', meta: parsed.data }
 }
 
 /** The slope tool whose record shares the terrain kind and schema version. */

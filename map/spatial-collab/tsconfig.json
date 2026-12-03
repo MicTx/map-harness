@@ -10,6 +10,7 @@
   "references": [
     { "path": "../spatial-catalog" },
     { "path": "../../vendor/cordis" },
+    { "path": "../../packages/util/error" },
     { "path": "../../packages/core/session" }
   ]
 }

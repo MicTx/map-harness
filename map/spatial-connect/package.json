@@ -30,6 +30,7 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-credentials": "workspace:*",
+    "@deepseek-ai/dsh-error": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "@map-harness/lbs-keyring": "workspace:*",
     "zod": "^4.4.3"

@@ -10,6 +10,7 @@
  * unknown outcomes stay distinguishable end to end. Codes are protocol
  * constants, not configuration.
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** The failure families the accessibility layer reports. */
 export type AccessibilityErrorCode =
@@ -31,11 +32,11 @@ export type AccessibilityErrorCode =
  * text. The text is `<code>: <diagnostics>` and never contains a host
  * absolute path.
  */
-export class AccessibilityError extends Error {
+export class AccessibilityError extends HarnessError {
   /** Stable machine-readable failure code. */
-  readonly code: AccessibilityErrorCode
+  override readonly code: AccessibilityErrorCode
   constructor(code: AccessibilityErrorCode, message: string) {
-    super(`${code}: ${message}`)
+    super(`${code}: ${message}`, code)
     this.name = 'AccessibilityError'
     this.code = code
   }

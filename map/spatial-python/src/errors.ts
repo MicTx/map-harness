@@ -1,4 +1,5 @@
 /** Typed machine-readable failure codes and error class for `@map-harness/spatial-python`. */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** Stable machine-readable error codes emitted by `SpatialPythonService`. */
 export type SpatialPythonErrorCode =
@@ -10,9 +11,9 @@ export type SpatialPythonErrorCode =
   | 'PYTHON_INVALID_OUTPUT'
 
 /** Structured failure thrown when Python worker execution is disabled, oversized, timed out, or malformed. */
-export class SpatialPythonError extends Error {
+export class SpatialPythonError extends HarnessError {
   /** Machine-readable failure code. */
-  readonly code: SpatialPythonErrorCode
+  override readonly code: SpatialPythonErrorCode
 
   /**
    * Construct a coded `SpatialPythonError`.
@@ -20,7 +21,7 @@ export class SpatialPythonError extends Error {
    * @param message - sanitized human-readable failure explanation.
    */
   constructor(code: SpatialPythonErrorCode, message: string) {
-    super(`${code}: ${message}`)
+    super(`${code}: ${message}`, code)
     this.name = 'SpatialPythonError'
     this.code = code
   }

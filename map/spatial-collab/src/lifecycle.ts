@@ -19,6 +19,7 @@
  *
  * @module @map-harness/spatial-collab/lifecycle
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** Why a gate or lifecycle call failed. */
 export type CollabLifecycleCode =
@@ -30,11 +31,11 @@ export type CollabLifecycleCode =
   | 'service-disposed'
 
 /** The named failure every lifecycle call surfaces (never a silent skip). */
-export class CollabLifecycleError extends Error {
+export class CollabLifecycleError extends HarnessError {
   /** Machine-readable lifecycle refusal code. */
-  readonly code: CollabLifecycleCode
+  override readonly code: CollabLifecycleCode
   constructor(code: CollabLifecycleCode, message: string) {
-    super(message)
+    super(message, code)
     this.name = 'CollabLifecycleError'
     this.code = code
   }

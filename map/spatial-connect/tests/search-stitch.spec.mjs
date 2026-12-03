@@ -8,9 +8,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { Context } from '@deepseek-ai/cordis'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { LBS_KEYRING_SERVICE } from '../../lbs-keyring/src/contract.ts'
 import * as connectPlugin from '../src/plugin.ts'
 import {
+  SearchError,
   createSpatialSearch,
   poiFeatureIdentity,
   resolveSearchConfig,
@@ -378,6 +380,6 @@ test('non-primitive vendor status.infocode rejects cleanly as SEARCH_UNAVAILABLE
   })
   await assert.rejects(
     service.search({ kind: 'search', query: '广场', bbox: [87.5, 43.7, 87.7, 43.9], limit: 1, stitch: false }),
-    /SEARCH_UNAVAILABLE/,
+    error => error instanceof SearchError && error instanceof HarnessError && error.name === 'SearchError' && error.code === 'SEARCH_UNAVAILABLE',
   )
 })

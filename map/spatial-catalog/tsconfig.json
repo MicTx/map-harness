@@ -11,6 +11,7 @@
     { "path": "../../vendor/cordis" },
     { "path": "../../vendor/schemastery" },
     { "path": "../../packages/util/brand" },
+    { "path": "../../packages/util/error" },
     { "path": "../../packages/core/session" },
     { "path": "../../packages/session/session-projection" },
     { "path": "../spatial-storage" }

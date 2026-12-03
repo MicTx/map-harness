@@ -4,6 +4,7 @@
  *
  * @module @map-harness/map-container/protocol/types
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { StyleSpec } from '@map-harness/spatial-viz'
 import type {
   BasemapSelection,
@@ -339,15 +340,16 @@ export type MapChangeErrorCode =
   | 'visual-proposal-limit' | 'visual-proposal-unknown' | 'visual-proposal-protected'
 
 /** Refusal raised when a map change candidate violates the current state bounds. */
-export class MapChangeValidationError extends Error {
+export class MapChangeValidationError extends HarnessError {
   /** Machine-readable refusal code for the model-facing error path. */
-  readonly code: MapChangeErrorCode
+  override readonly code: MapChangeErrorCode
   /**
    * @param code - closed validation refusal code.
    * @param message - human-readable explanation.
    */
   constructor(code: MapChangeErrorCode, message: string) {
-    super(message)
+    super(message, code)
+    this.name = 'MapChangeValidationError'
     this.code = code
   }
 }

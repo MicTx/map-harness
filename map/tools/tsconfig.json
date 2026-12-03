@@ -51,6 +51,9 @@
       "path": "../../packages/util/values"
     },
     {
+      "path": "../../packages/util/error"
+    },
+    {
       "path": "../../map/map-container"
     },
     {

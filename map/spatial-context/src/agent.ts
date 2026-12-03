@@ -50,7 +50,7 @@ export const Config: z<SpatialContextAgentConfig> = z.object({
     maxScanFeatures: z.number(),
     maxElapsedMs: z.number(),
     maxGapRetries: z.number(),
-  }) as unknown as z<Partial<BudgetConfig>>,
+  }),
   observationPruning: z.object({
     enabled: z.boolean(),
     maxRetainedObservations: z.number().min(1).step(1),

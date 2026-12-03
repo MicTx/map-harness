@@ -111,5 +111,5 @@ export function decodeSpatialScaleMeta(meta: unknown): DecodedSpatialScaleMeta {
   }
   const parsed = scaleMetaSchema.safeParse(record)
   if (!parsed.success) return { status: 'refused', code: 'invalid-meta' }
-  return { status: 'ok', meta: parsed.data as unknown as SpatialScaleMeta }
+  return { status: 'ok', meta: parsed.data }
 }

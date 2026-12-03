@@ -48,6 +48,10 @@ export function unpinTarget(db: DatabaseSync, pinId: string): void {
   db.prepare('DELETE FROM backup_pins WHERE pin_id = ?').run(pinId)
 }
 
+function isPinTargetKind(value: unknown): value is PinTargetKind {
+  return value === 'resource' || value === 'artifact' || value === 'stream' || value === 'intent' || value === 'staging'
+}
+
 /**
  * List every live pin.
  * @param db - the open store handle.
@@ -56,6 +60,18 @@ export function unpinTarget(db: DatabaseSync, pinId: string): void {
 export function listPins(db: DatabaseSync): readonly StorePin[] {
   const rows = db.prepare(
     'SELECT pin_id AS pinId, target_kind AS targetKind, target_id AS targetId, reason, created_at AS createdAt FROM backup_pins ORDER BY created_at, pin_id',
-  ).all() as unknown as Array<StorePin>
-  return rows
+  ).all()
+  return rows.map((row): StorePin => {
+    if (typeof row.pinId !== 'string' || !isPinTargetKind(row.targetKind) || typeof row.targetId !== 'string'
+      || typeof row.reason !== 'string' || typeof row.createdAt !== 'string') {
+      throw new TypeError('backup_pins row has unexpected column types')
+    }
+    return {
+      pinId: row.pinId,
+      targetKind: row.targetKind,
+      targetId: row.targetId,
+      reason: row.reason,
+      createdAt: row.createdAt,
+    }
+  })
 }

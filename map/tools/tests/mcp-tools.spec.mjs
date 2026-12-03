@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import SystemPrompt from '../../../packages/core/system-prompt/lib/index.js'
 import ToolRuntime from '../../../packages/core/tools/lib/index.js'
 import * as nativeToolExecutor from '../../../packages/core/tool-executor-native/lib/index.js'
@@ -392,6 +393,7 @@ test('MCP map adapter refuses task-required tools at definition time', () => {
 
 test('SpatialError sets name, resolveMapReadSession throws SpatialError, and MCP wrapper preserves error codes', async () => {
   const err = new SpatialError('CRS_UNKNOWN', 'bad crs')
+  assert.ok(err instanceof HarnessError)
   assert.equal(err.name, 'SpatialError')
   assert.equal(err.code, 'CRS_UNKNOWN')
 

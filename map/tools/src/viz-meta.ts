@@ -118,5 +118,5 @@ export function decodeVizStyleMeta(meta: unknown): DecodedVizStyleMeta {
   }
   const parsed = vizMetaSchema.safeParse(record)
   if (!parsed.success) return { status: 'refused', code: 'invalid-meta' }
-  return { status: 'ok', meta: parsed.data as unknown as VizStyleMeta }
+  return { status: 'ok', meta: parsed.data }
 }

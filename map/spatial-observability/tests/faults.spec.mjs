@@ -8,7 +8,8 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ObservabilityRuntime, OBS_FAULT_POINTS, OBS_FAULT_POINT_CODES, OBS_FAULT_POINT_PLANES } from '../src/index.ts'
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import { ObsFaultError, ObservabilityRuntime, OBS_FAULT_POINTS, OBS_FAULT_POINT_CODES, OBS_FAULT_POINT_PLANES } from '../src/index.ts'
 
 function tickClock() {
   let now = 1_000
@@ -24,6 +25,8 @@ test('each armed point injects its default coded failure without invoking the re
     assert.throws(
       () => runtime.faults.hit(point, () => { realRan = true }),
       error => {
+        assert.ok(error instanceof ObsFaultError)
+        assert.ok(error instanceof HarnessError)
         assert.equal(error.name, 'ObsFaultError')
         assert.equal(error.code, OBS_FAULT_POINT_CODES[point])
         assert.equal(error.point, point)

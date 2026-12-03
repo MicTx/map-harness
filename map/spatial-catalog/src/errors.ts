@@ -5,6 +5,7 @@
  * and the text after it is diagnostics. Codes are protocol constants, not
  * configuration.
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** The failure families the catalog reports. */
 export type CatalogErrorCode =
@@ -23,11 +24,12 @@ export type CatalogErrorCode =
  * The text is `<code>: <diagnostics>` and never contains a host absolute
  * path — stored identities are catalog refs and store-relative paths.
  */
-export class CatalogError extends Error {
+export class CatalogError extends HarnessError {
   /** Stable machine-readable failure code. */
-  readonly code: CatalogErrorCode
+  override readonly code: CatalogErrorCode
   constructor(code: CatalogErrorCode, message: string) {
-    super(`${code}: ${message}`)
+    super(`${code}: ${message}`, code)
+    this.name = 'CatalogError'
     this.code = code
   }
 }

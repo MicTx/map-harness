@@ -169,14 +169,32 @@ export const decisionUpdate = defineTool({
       evidenceRefs: evidenceRefsParsed,
       update,
     })
+    const metaJson: JsonValue = {
+      schemaVersion: meta.schemaVersion,
+      kind: meta.kind,
+      sourceCallSeq: meta.sourceCallSeq,
+      goalRevision: meta.goalRevision,
+      expectedPlanRevision: meta.expectedPlanRevision,
+      evidenceRefs: [...meta.evidenceRefs],
+      update: {
+        ...(meta.update.interpretation === undefined ? {} : { interpretation: meta.update.interpretation }),
+        ...(meta.update.methods === undefined
+          ? {}
+          : { methods: meta.update.methods.map(method => ({ name: method.name, ...(method.rationale === undefined ? {} : { rationale: method.rationale }) })) }),
+        ...(meta.update.steps === undefined ? {} : { steps: [...meta.update.steps] }),
+        ...(meta.update.gaps === undefined
+          ? {}
+          : { gaps: meta.update.gaps.map(gap => ({ id: gap.id, description: gap.description, status: gap.status })) }),
+      },
+    }
     const nextPlanRevision = (frame.plan?.planRevision ?? 0) + 1
     return {
       status: 'succeeded',
       applied_plan_revision: nextPlanRevision,
       plan_writes: 'plan state only; goal, acceptance criteria, and evidence ledger unchanged',
       ...(update.interpretation === undefined ? {} : { tentative: true }),
-      meta,
-    } as unknown as JsonValue
+      meta: metaJson,
+    }
   },
 })
 

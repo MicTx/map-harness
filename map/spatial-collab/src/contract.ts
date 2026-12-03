@@ -58,14 +58,14 @@ export const lonLatSchema = z.tuple([z.number(), z.number()]).check((value) => {
 export const collabViewSchema = z.object({
   center: lonLatSchema,
   zoom: z.number().min(0).max(24),
-  scale: z.number().finite().positive().optional(),
-  rotation: z.number().finite().optional(),
+  scale: z.number().finite().positive().exactOptional(),
+  rotation: z.number().finite().exactOptional(),
   wkid: z.number().int().check((value) => {
     if (!isSupportedDisplayWkid(value.value)) {
       value.issues.push({ code: 'custom', message: `unsupported display WKID ${value.value}`, input: value.value, path: [] })
     }
   }),
-}).strict()
+}).strict().readonly()
 
 /** The display mode the collab plane can set. */
 export const collabModeSchema = z.enum(['map', 'scene'])
@@ -80,10 +80,10 @@ export interface CollabAoi {
 }
 
 /** Zod schema validating one named WGS84 AOI ring. */
-export const collabAoiSchema = z.object({
-  name: z.string().min(1).max(200).optional(),
-  ring: z.array(z.tuple([z.number(), z.number()])).min(3).max(MAX_AOI_POINTS),
-}).strict().check((value) => {
+export const collabAoiSchema: z.ZodType<CollabAoi> = z.object({
+  name: z.string().min(1).max(200).exactOptional(),
+  ring: z.array(z.tuple([z.number(), z.number()]).readonly()).min(3).max(MAX_AOI_POINTS).readonly(),
+}).strict().readonly().check((value) => {
   for (const [index, [lon, lat]] of value.value.ring.entries()) {
     if (!Number.isFinite(lon) || lon < -180 || lon > 180 || !Number.isFinite(lat) || lat < -90 || lat > 90) {
       value.issues.push({
@@ -95,7 +95,7 @@ export const collabAoiSchema = z.object({
       break
     }
   }
-}) as unknown as z.ZodType<CollabAoi>
+})
 
 /**
  * One layer as the collab plane carries it: identity (`id` + content
@@ -120,21 +120,21 @@ export interface CollabLayerInput {
 }
 
 /** Zod schema validating one opaque layer input carried on a patch. */
-export const collabLayerInputSchema = z.object({
+export const collabLayerInputSchema: z.ZodType<CollabLayerInput> = z.object({
   id: collabIdSchema,
   name: z.string().min(1).max(200),
-  digest: collabDigestSchema.optional(),
+  digest: collabDigestSchema.exactOptional(),
   sourceCrs: z.string().min(1).max(64),
   opacity: z.number().min(0).max(1),
   visible: z.boolean(),
   data: z.unknown(),
   legend: z.object({
     title: z.string().min(1).max(200),
-    symbol: z.object({ color: z.string().min(1), outline: z.string().min(1) }).strict(),
-  }).strict().optional(),
-  resourceRef: collabIdSchema.optional(),
-  artifactRef: collabIdSchema.optional(),
-}).strict()
+    symbol: z.object({ color: z.string().min(1), outline: z.string().min(1) }).strict().readonly(),
+  }).strict().readonly().exactOptional(),
+  resourceRef: collabIdSchema.exactOptional(),
+  artifactRef: collabIdSchema.exactOptional(),
+}).strict().readonly()
 
 /** Per-op expectation: what the patch assumes the CURRENT document looks like. */
 export interface CollabExpectation {
@@ -153,14 +153,14 @@ export interface CollabExpectation {
 }
 
 /** Zod schema validating per-op document expectations. */
-export const collabExpectationSchema = z.object({
-  digest: collabDigestSchema.optional(),
-  absent: z.literal(true).optional(),
-  order: z.array(collabIdSchema).optional(),
-  viewDigest: collabDigestSchema.optional(),
-  mode: collabModeSchema.optional(),
-  aoiDigest: collabDigestSchema.nullable().optional(),
-}).strict()
+export const collabExpectationSchema: z.ZodType<CollabExpectation> = z.object({
+  digest: collabDigestSchema.exactOptional(),
+  absent: z.literal(true).exactOptional(),
+  order: z.array(collabIdSchema).readonly().exactOptional(),
+  viewDigest: collabDigestSchema.exactOptional(),
+  mode: collabModeSchema.exactOptional(),
+  aoiDigest: collabDigestSchema.nullable().exactOptional(),
+}).strict().readonly()
 
 /** One conditional patch operation. Payloads ride opaquely; expectations guard staleness. */
 export type CollabPatchOp =
@@ -174,57 +174,57 @@ export type CollabPatchOp =
   | { readonly kind: 'set-aoi'; readonly aoi: CollabAoi | null; readonly expect?: CollabExpectation }
 
 /** Zod schema validating one conditional collaboration patch operation. */
-export const collabPatchOpSchema = z.discriminatedUnion('kind', [
+export const collabPatchOpSchema: z.ZodType<CollabPatchOp> = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('upsert-layer'),
     layer: collabLayerInputSchema,
-    expect: collabExpectationSchema.optional(),
-  }).strict(),
+    expect: collabExpectationSchema.exactOptional(),
+  }).strict().readonly(),
   z.object({
     kind: z.literal('update-layer'),
     layerId: collabIdSchema,
-    name: z.string().min(1).max(200).optional(),
-    visible: z.boolean().optional(),
-    opacity: z.number().min(0).max(1).optional(),
-    expect: collabExpectationSchema.optional(),
-  }).strict().refine(value => value.name !== undefined || value.visible !== undefined || value.opacity !== undefined, {
+    name: z.string().min(1).max(200).exactOptional(),
+    visible: z.boolean().exactOptional(),
+    opacity: z.number().min(0).max(1).exactOptional(),
+    expect: collabExpectationSchema.exactOptional(),
+  }).strict().readonly().refine(value => value.name !== undefined || value.visible !== undefined || value.opacity !== undefined, {
     message: 'update-layer needs at least one of name, visible, or opacity',
   }),
   z.object({
     kind: z.literal('remove-layer'),
     layerId: collabIdSchema,
-    expect: collabExpectationSchema.optional(),
-  }).strict(),
+    expect: collabExpectationSchema.exactOptional(),
+  }).strict().readonly(),
   z.object({
     kind: z.literal('reorder-layers'),
-    layerIds: z.array(collabIdSchema).min(1).max(MAX_PATCH_OPS * 8),
-    expect: collabExpectationSchema.optional(),
-  }).strict(),
+    layerIds: z.array(collabIdSchema).min(1).max(MAX_PATCH_OPS * 8).readonly(),
+    expect: collabExpectationSchema.exactOptional(),
+  }).strict().readonly(),
   z.object({
     kind: z.literal('set-view'),
     view: collabViewSchema,
-    expect: collabExpectationSchema.optional(),
-  }).strict(),
+    expect: collabExpectationSchema.exactOptional(),
+  }).strict().readonly(),
   z.object({
     kind: z.literal('set-mode'),
     mode: collabModeSchema,
-    expect: collabExpectationSchema.optional(),
-  }).strict(),
+    expect: collabExpectationSchema.exactOptional(),
+  }).strict().readonly(),
   z.object({
     kind: z.literal('set-style'),
     entries: z.array(z.object({
       layerId: collabIdSchema,
-      style: z.unknown().optional(),
-      expect: collabExpectationSchema.optional(),
-    }).strict()).min(1).max(MAX_PATCH_OPS),
-    expect: collabExpectationSchema.optional(),
-  }).strict(),
+      style: z.unknown().exactOptional(),
+      expect: collabExpectationSchema.exactOptional(),
+    }).strict().readonly()).min(1).max(MAX_PATCH_OPS).readonly(),
+    expect: collabExpectationSchema.exactOptional(),
+  }).strict().readonly(),
   z.object({
     kind: z.literal('set-aoi'),
     aoi: collabAoiSchema.nullable(),
-    expect: collabExpectationSchema.optional(),
-  }).strict(),
-]) as unknown as z.ZodType<CollabPatchOp>
+    expect: collabExpectationSchema.exactOptional(),
+  }).strict().readonly(),
+])
 
 /** One submitted patch: ordered conditional ops plus its optimistic base. */
 export interface CollabPatch {

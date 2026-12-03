@@ -7,6 +7,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
   ACCESSIBILITY_METHOD_VERSION,
   AccessibilityError,
@@ -162,5 +163,5 @@ test('newRunId uses UUIDs and AccessibilityError keeps typed name and code', () 
   const err = new AccessibilityError('ACCESS_INVALID_INPUT', 'bad spec')
   assert.equal(err.name, 'AccessibilityError')
   assert.equal(err.code, 'ACCESS_INVALID_INPUT')
-  assert.ok(err instanceof Error)
+  assert.ok(err instanceof HarnessError)
 })

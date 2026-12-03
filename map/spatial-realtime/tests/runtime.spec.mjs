@@ -11,6 +11,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { REALTIME_METHOD_VERSION, WINDOW_EVENT_FIXTURES } from '../src/contract.ts'
 import { StreamRuntime, StreamRuntimeError } from '../src/runtime.ts'
 import { encodeCheckpoint, decodeCheckpoint, resumeCheckpoint } from '../src/checkpoint.ts'
@@ -408,6 +409,7 @@ test('live events survive a checkpoint round-trip in the buffer they already occ
 
 test('O(1)-per-window gap counting completes 100-year 1ms gaps immediately, evicted windows reject late arrivals, and StreamRuntimeError sets name', () => {
   const err = new StreamRuntimeError('spec-invalid', 'bad spec')
+  assert.ok(err instanceof HarnessError)
   assert.equal(err.name, 'StreamRuntimeError')
   assert.equal(err.code, 'spec-invalid')
 

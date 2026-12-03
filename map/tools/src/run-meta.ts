@@ -63,10 +63,10 @@ const metricsSchema = z.object({
   coveredPopulation: z.number(),
   uncoveredPopulation: z.number(),
   coverageRatio: z.number(),
-}).strict()
+}).strict().readonly()
 
 /** Durable accessibility-run meta schema (version 1). */
-export const accessibilityRunMetaSchema = z.object({
+export const accessibilityRunMetaSchema: z.ZodType<AccessibilityRunMeta> = z.object({
   schemaVersion: z.literal(RUN_META_SCHEMA_VERSION),
   kind: z.literal(RUN_META_KIND),
   tool: z.enum(['run_submit', 'run_get', 'run_cancel']),
@@ -76,10 +76,10 @@ export const accessibilityRunMetaSchema = z.object({
   goalRevision: z.number().int().nonnegative(),
   requestDigest: z.string().nullable(),
   metrics: metricsSchema.nullable(),
-  artifactRefs: z.array(z.string()),
+  artifactRefs: z.array(z.string()).readonly(),
   comparisonDigest: z.string().nullable(),
-  limitations: z.array(z.string()),
-}).strict() as unknown as z.ZodType<AccessibilityRunMeta>
+  limitations: z.array(z.string()).readonly(),
+}).strict().readonly()
 
 /**
  * Build one durable run meta record and enforce its size bound.

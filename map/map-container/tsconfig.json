@@ -17,6 +17,7 @@
     { "path": "../../packages/api/session-controller/tsconfig.client.json" },
     { "path": "../../packages/attachment/attachment" },
     { "path": "../../packages/util/brand" },
+    { "path": "../../packages/util/error" },
     { "path": "../../packages/credentials/credentials" },
     { "path": "../../packages/session/session-projection" },
     { "path": "../../packages/core/session" },

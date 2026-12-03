@@ -85,12 +85,13 @@ export default defineConfig([
       // late-loading ESM module concurrently with the loader graph.
       alwaysBundle: (specifier: string) =>
         specifier === 'zod' || specifier === '@map-harness/spatial-viz'
-        || specifier === '@deepseek-ai/dsh-brand' || specifier === '@deepseek-ai/dsh-util-values'
+        || specifier === '@deepseek-ai/dsh-brand' || specifier === '@deepseek-ai/dsh-error'
+        || specifier === '@deepseek-ai/dsh-util-values'
         || specifier === '@deepseek-ai/dsh-session/types' || specifier === '@deepseek-ai/dsh-credentials',
       neverBundle: (specifier: string) =>
         specifier.startsWith('@deepseek-ai/')
-        && !['@deepseek-ai/dsh-brand', '@deepseek-ai/dsh-util-values', '@deepseek-ai/dsh-session/types',
-          '@deepseek-ai/dsh-credentials'].includes(specifier),
+        && !['@deepseek-ai/dsh-brand', '@deepseek-ai/dsh-error', '@deepseek-ai/dsh-util-values',
+          '@deepseek-ai/dsh-session/types', '@deepseek-ai/dsh-credentials'].includes(specifier),
     },
   },
   {

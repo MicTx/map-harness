@@ -7,6 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { CollabLifecycleError, WriterRegistry } from '../src/lifecycle.ts'
 import { createSpatialCollabService, SPATIAL_COLLAB_SERVICE } from '../src/service.ts'
 import * as spatialCollabPlugin from '../src/plugin.ts'
@@ -121,7 +122,8 @@ test('a released writer still quiesces before dispose resolves', async () => {
 test('CollabLifecycleError sets name, join clears releasedIds, and disposing registry blocks active writers', async () => {
   const err = new CollabLifecycleError('writer-offline', 'offline')
   assert.equal(err.name, 'CollabLifecycleError')
-  assert.equal(err instanceof Error, true)
+  assert.equal(err.code, 'writer-offline')
+  assert.equal(err instanceof HarnessError, true)
 
   const registry = new WriterRegistry()
   registry.join({ id: 'client-a' })

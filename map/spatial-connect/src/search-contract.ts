@@ -1,4 +1,5 @@
 /** Validated requests and deployment configuration for online spatial search. */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { z } from 'zod'
 import type { StitchStats } from './stitch.ts'
 
@@ -12,15 +13,15 @@ export type SearchErrorCode = 'SEARCH_INVALID_INPUT' | 'SEARCH_NOT_CONFIGURED' |
 export type SearchKeyOutcome = 'success' | 'rate-limited' | 'permission-denied' | 'unavailable'
 
 /** An online search refusal with a machine-readable code. */
-export class SearchError extends Error {
+export class SearchError extends HarnessError {
   /** Machine-readable search refusal code. */
-  readonly code: SearchErrorCode
+  override readonly code: SearchErrorCode
   /**
    * @param code - failure category.
    * @param detail - credential-free diagnostic.
    */
   constructor(code: SearchErrorCode, detail: string) {
-    super(`${code}: ${detail}`)
+    super(`${code}: ${detail}`, code)
     this.name = 'SearchError'
     this.code = code
   }

@@ -194,7 +194,7 @@ export const catalogRegister = defineTool({
         `authorization "${authorization}" is not this deployment's domain ("${publishDomain}"); the publish domain comes from the deployment, not from model parameters`,
       )
     }
-    const pending = requirePendingPublish(exec, catalog, session as unknown as Session, 'catalog_register')
+    const pending = requirePendingPublish(exec, catalog, session, 'catalog_register')
     if (retryOf !== undefined) {
       const validatedRetryOf = assertValidRetryOf(retryOf)
       // retryOf returns the original publication as-is: the source path is

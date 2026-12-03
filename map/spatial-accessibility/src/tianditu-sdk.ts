@@ -227,7 +227,7 @@ export async function createPlaywrightSdkBridge(): Promise<SdkBrowserBridge> {
   }
   let chromium: Launchable
   try {
-    const module = await import('playwright') as unknown as { chromium: Launchable }
+    const module = await import('playwright')
     chromium = module.chromium
   } catch {
     throw new AccessibilityError('ACCESS_INVALID_INPUT', 'the tianditu-sdk provider needs the optional peer dependency "playwright" installed (npm/pnpm add playwright, browsers via `playwright install chromium`); it never mimics the SDK over plain HTTP')
