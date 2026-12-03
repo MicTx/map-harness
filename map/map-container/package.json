@@ -64,32 +64,31 @@
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "@deepseek-ai/dsh-client-ui-tool": "workspace:*",
     "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-attachment": "workspace:*",
+    "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-session-projection": "workspace:*",
     "@deepseek-ai/dsh-tool-executor-ptc": "workspace:*",
     "@map-harness/lbs-keyring": "workspace:*",
     "@tsdown/css": "0.22.2",
     "@types/http-cache-semantics": "4.2.0",
-    "@types/react": "~18.3.1",
-    "react": "^18.2.0",
-    "zod": "^4.4.3"
+    "react": "^18.2.0"
   },
   "dependencies": {
     "@deepseek-ai/dsh-api-session-controller": "workspace:*",
-    "@deepseek-ai/dsh-attachment": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
-    "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*",
     "@esri/wayback-core": "1.2.0",
-    "@map-harness/map-layers": "workspace:^",
-    "@map-harness/spatial-catalog": "workspace:^",
-    "@map-harness/spatial-realtime": "workspace:^",
-    "@map-harness/spatial-viz": "workspace:^",
+    "@map-harness/map-layers": "workspace:*",
+    "@map-harness/spatial-catalog": "workspace:*",
+    "@map-harness/spatial-realtime": "workspace:*",
+    "@map-harness/spatial-viz": "workspace:*",
     "fast-xml-parser": "5.11.1",
     "http-cache-semantics": "4.2.0",
     "ipaddr.js": "2.5.0",
     "sharp": "0.35.5",
-    "@deepseek-ai/dsh-brand": "workspace:*"
+    "@deepseek-ai/dsh-brand": "workspace:*",
+    "zod": "^4.4.3"
   }
 }

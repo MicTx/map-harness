@@ -29,6 +29,18 @@ interface AclRow {
   readonly updated_at: string
 }
 
+function readString(value: unknown, column: string): string {
+  if (typeof value !== 'string') {
+    throw new CatalogError('CATALOG_IO', `expected string in column ${column}`)
+  }
+  return value
+}
+
+function readNullableString(value: unknown, column: string): string | null {
+  if (value === null || value === undefined) return null
+  return readString(value, column)
+}
+
 function rowToGrant(row: AclRow): AclGrantRecord {
   return {
     tenant: row.tenant,
@@ -249,18 +261,18 @@ export function listAudit(db: DatabaseSync, filter: AuditFilter = {}): readonly 
     + `FROM governance_audit ${where} ORDER BY audit_seq DESC LIMIT ?`,
   ).all(...params, limit) as Array<Record<string, unknown>>
   return rows.map(row => ({
-    tenant: String(row.tenant),
-    auditId: String(row.audit_id),
-    at: String(row.at),
-    subjectId: String(row.subject_id),
-    sessionId: row.session_id === null ? null : String(row.session_id),
+    tenant: readString(row.tenant, 'tenant'),
+    auditId: readString(row.audit_id, 'audit_id'),
+    at: readString(row.at, 'at'),
+    subjectId: readString(row.subject_id, 'subject_id'),
+    sessionId: readNullableString(row.session_id, 'session_id'),
     objectKind: row.object_kind as GovernanceObjectKind,
-    ref: String(row.ref),
+    ref: readString(row.ref, 'ref'),
     resourceVersion: row.resource_version === null ? null : Number(row.resource_version),
     operation: row.operation as AuditRecord['operation'],
     decision: row.decision as AuditRecord['decision'],
-    reasonCode: String(row.reason_code),
-    domain: String(row.domain),
+    reasonCode: readString(row.reason_code, 'reason_code'),
+    domain: readString(row.domain, 'domain'),
     grantVersion: row.grant_version === null ? null : Number(row.grant_version),
   }))
 }
@@ -282,6 +294,8 @@ export interface CopyFilter {
   readonly ref?: string
   readonly channel?: GovernanceCopyChannel
   readonly holder?: string
+  /** Exclusive cursor (`copy_seq > afterCopySeq`) for iterating past {@link MAX_COPY_TRAIL}. */
+  readonly afterCopySeq?: number
   /** Maximum records returned; the oldest are kept. Defaults to 100. */
   readonly limit?: number
 }
@@ -383,6 +397,10 @@ export function listCopies(db: DatabaseSync, tenant: string, filter: CopyFilter 
   if (filter.holder !== undefined) {
     clauses.push('holder = ?')
     params.push(filter.holder)
+  }
+  if (filter.afterCopySeq !== undefined) {
+    clauses.push('copy_seq > ?')
+    params.push(filter.afterCopySeq)
   }
   const limit = Math.min(filter.limit ?? 100, MAX_COPY_TRAIL)
   const rows = db.prepare(
@@ -513,14 +531,14 @@ export function listRecalls(db: DatabaseSync, tenant: string, filter: RecallFilt
     + `WHERE ${clauses.join(' AND ')} ORDER BY recalled_at DESC, rowid DESC LIMIT ?`,
   ).all(...params, limit) as Array<Record<string, unknown>>
   return rows.map(row => ({
-    recallId: String(row.recall_id),
-    tenant: String(row.tenant),
+    recallId: readString(row.recall_id, 'recall_id'),
+    tenant: readString(row.tenant, 'tenant'),
     scope: row.scope as 'object' | 'tenant',
     objectKind: row.object_kind === null ? null : row.object_kind as GovernanceObjectKind,
-    ref: row.ref === null ? null : String(row.ref),
-    origin: String(row.origin),
-    subjectId: String(row.subject_id),
-    recalledAt: String(row.recalled_at),
+    ref: readNullableString(row.ref, 'ref'),
+    origin: readString(row.origin, 'origin'),
+    subjectId: readString(row.subject_id, 'subject_id'),
+    recalledAt: readString(row.recalled_at, 'recalled_at'),
   }))
 }
 

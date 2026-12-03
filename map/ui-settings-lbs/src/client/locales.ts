@@ -1,5 +1,6 @@
 /** LBS key pool settings section copy; zh and en ship with this plugin. */
 
+/** Chinese copy for the LBS key pool settings section. */
 const zh = {
   'nav': 'LBS 服务',
   'title': 'LBS 服务密钥',
@@ -90,6 +91,7 @@ const zh = {
 /** Keys the LBS section translates. */
 export type LbsSettingsLocaleKey = keyof typeof zh
 
+/** English copy for the LBS key pool settings section. */
 const en: Record<LbsSettingsLocaleKey, string> = {
   'nav': 'LBS services',
   'title': 'LBS service keys',
@@ -180,22 +182,38 @@ const en: Record<LbsSettingsLocaleKey, string> = {
 /** Localized copy for one key status. */
 export { zh, en }
 
-/** Typed locale key for one usage mode. */
+/**
+ * Typed locale key for one usage mode.
+ * @param mode - LBS selection strategy.
+ * @returns the matching locale dictionary key.
+ */
 export function modeLabelKey(mode: 'round-robin' | 'priority' | 'random'): LbsSettingsLocaleKey {
   return `mode.${mode}`
 }
 
-/** Typed locale key for one usage mode's hint. */
+/**
+ * Typed locale key for one usage mode's hint.
+ * @param mode - LBS selection strategy.
+ * @returns the matching hint dictionary key.
+ */
 export function modeHintKey(mode: 'round-robin' | 'priority' | 'random'): LbsSettingsLocaleKey {
   return `mode.hint.${mode}`
 }
 
-/** Typed locale key for one vendor's label. */
+/**
+ * Typed locale key for one vendor's label.
+ * @param vendorId - stable LBS vendor identifier.
+ * @returns the matching vendor label dictionary key.
+ */
 export function vendorLabelKey(vendorId: 'tianditu' | 'tiandituSdk' | 'amap' | 'baidu' | 'tencent' | 'mapbox'): LbsSettingsLocaleKey {
   return `vendor.${vendorId}`
 }
 
-/** Typed locale key for one vendor's hint. */
+/**
+ * Typed locale key for one vendor's hint.
+ * @param vendorId - stable LBS vendor identifier.
+ * @returns the matching vendor hint dictionary key.
+ */
 export function vendorHintKey(vendorId: 'tianditu' | 'tiandituSdk' | 'amap' | 'baidu' | 'tencent' | 'mapbox'): LbsSettingsLocaleKey {
   return `apiKeyHint.${vendorId}`
 }

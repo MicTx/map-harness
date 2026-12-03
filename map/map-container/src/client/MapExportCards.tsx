@@ -1,5 +1,5 @@
 /** Download actions for the exported artifact versions of one completed turn. */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -36,7 +36,7 @@ function ExportCard({ artifact, sessionId, t, useProjection }: Pick<TailProps, '
  * @param props - turn data, session projection reader, and localized copy.
  * @returns download cards, or null when the turn published no exports.
  */
-export function MapExportCards({ turn, sessionId, useProjection, t }: TailProps) {
+export function MapExportCards({ turn, sessionId, useProjection, t }: TailProps): ReactNode {
   const artifacts = turn.data.get('mapExports')
   if (artifacts === undefined) return null
   return <div data-map-export-cards="">

@@ -58,6 +58,7 @@ const OBSERVATION_ERROR_KEYS = {
   BUDGET_EXHAUSTED: 'card.observe.error.budget',
   INVALID_IMAGE: 'card.observe.error.invalidImage',
   SPATIAL_SERVICE_UNAVAILABLE: 'card.observe.error.unavailable',
+  STORAGE_FAILED: 'card.observe.error.storage',
   CANCELLED: 'card.observe.error.cancelled',
   CAPTURE_FAILED: 'card.observe.error.capture',
 } as const

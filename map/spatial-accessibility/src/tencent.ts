@@ -5,7 +5,7 @@
  *
  * @module @map-harness/spatial-accessibility/tencent
  */
-import { AccessibilityError, type AccessibilityErrorCode } from './errors.ts'
+import { AccessibilityError, redactCredentialText, rethrowSanitizedTransportError, type AccessibilityErrorCode } from './errors.ts'
 import { sha256Hex, type ExtentBox, type LonLat, type TravelMode } from './contract.ts'
 import type { NetworkNode, NetworkProvider, PoiPage } from './network.ts'
 
@@ -88,7 +88,12 @@ export const TENCENT_PROVIDER_LIMITATIONS: readonly string[] = [
   `tencent place reads are bounded to ${TENCENT_PAGE_WINDOW_ROWS} rows per identical query`,
 ]
 
-/** Classify a Tencent status/message into the existing error vocabulary. */
+/**
+ * Classify a Tencent status/message into the existing error vocabulary.
+ * @param status - the vendor status code from the response body.
+ * @param message - the optional vendor diagnostic message.
+ * @returns the mapped accessibility error code.
+ */
 export function classifyTencentFailure(status: unknown, message: unknown = undefined): AccessibilityErrorCode {
   const code = Number(status)
   const text = typeof message === 'string' ? message.toLowerCase() : ''
@@ -112,7 +117,11 @@ export interface TencentRouteResult {
   readonly path: readonly LonLat[]
 }
 
-/** Decode Tencent's delta-encoded 1e-6 latitude/longitude polyline. */
+/**
+ * Decode Tencent's delta-encoded 1e-6 latitude/longitude polyline.
+ * @param value - the raw polyline coordinate array from the vendor route.
+ * @returns the decoded `[lon, lat]` coordinate pairs, or an empty array if invalid.
+ */
 export function decodeTencentPolyline(value: unknown): readonly LonLat[] {
   if (!Array.isArray(value) || value.length < 2) return []
   const numbers = value.map(Number)
@@ -141,7 +150,11 @@ export function decodeTencentPolyline(value: unknown): readonly LonLat[] {
   return decoded
 }
 
-/** Parse a Tencent Directions body without trusting arbitrary nested values. */
+/**
+ * Parse a Tencent Directions body without trusting arbitrary nested values.
+ * @param body - the parsed vendor JSON body.
+ * @returns the parsed route result, or `undefined` when no usable route is present.
+ */
 export function parseTencentRoute(body: TencentBody): TencentRouteResult | undefined {
   const result = body.result as { readonly routes?: unknown } | undefined
   const routes = result?.routes
@@ -168,13 +181,21 @@ function distanceKm(a: LonLat, b: LonLat): number {
   return Math.sqrt(x * x + y * y) * 6371
 }
 
-/** Stable provider identity for one support extent and sampling spacing. */
+/**
+ * Stable provider identity for one support extent and sampling spacing.
+ * @param config - the sampling extent and optional spacing in degrees.
+ * @returns `tencent-road-network-<16 hex>@1`.
+ */
 export function tencentNetworkRefFor(config: { readonly bbox: ExtentBox; readonly spacingDeg?: number }): string {
   const digest = sha256Hex(JSON.stringify({ id: TENCENT_NETWORK_ID, bbox: config.bbox, spacing: config.spacingDeg ?? 0.01 })).slice(0, 16)
   return `${TENCENT_NETWORK_ID}-${digest}@1`
 }
 
-/** Create a Tencent NetworkProvider. */
+/**
+ * Create a Tencent NetworkProvider.
+ * @param config - resolved API key, env reference, support bbox, spacing, timeout, and transport options.
+ * @returns the configured Tencent network provider.
+ */
 export function createTencentNetworkProvider(config: TencentProviderConfig): NetworkProvider {
   if (typeof config.apiKey !== 'string' || config.apiKey.length === 0) {
     throw new AccessibilityError('ACCESS_INVALID_INPUT', `the tencent provider requires the credential environment variable ${config.apiKeyEnv} to hold a non-empty key at construction`)
@@ -203,15 +224,24 @@ export function createTencentNetworkProvider(config: TencentProviderConfig): Net
     params.set('key', config.apiKey)
     params.set('output', 'json')
     const requestSignal = signal === undefined ? AbortSignal.timeout(timeoutMs) : AbortSignal.any([AbortSignal.timeout(timeoutMs), signal])
-    const response = await doFetch(`${baseUrl}${path}?${params.toString()}`, { signal: requestSignal })
-    const text = await response.text()
-    if (!response.ok) throw new AccessibilityError('TEMPORARILY_UNAVAILABLE', `tencent transport answered http ${response.status} without a vendor body`)
+    let responseOk: boolean
+    let responseStatus: number
+    let text: string
+    try {
+      const response = await doFetch(`${baseUrl}${path}?${params.toString()}`, { signal: requestSignal })
+      responseOk = response.ok
+      responseStatus = response.status
+      text = await response.text()
+    } catch (error: unknown) {
+      rethrowSanitizedTransportError('tencent', error, config.apiKey, signal)
+    }
+    if (!responseOk) throw new AccessibilityError('TEMPORARILY_UNAVAILABLE', `tencent transport answered http ${responseStatus} without a vendor body`)
     let body: unknown
     try { body = JSON.parse(text) } catch { throw new AccessibilityError('TEMPORARILY_UNAVAILABLE', 'tencent transport answered a non-JSON body') }
     const record = body as TencentBody
     if (Number(record.status) !== 0) {
       const code = classifyTencentFailure(record.status, record.message)
-      const detail = typeof record.message === 'string' ? record.message.replaceAll(config.apiKey, '[redacted]').slice(0, 120) : 'vendor request failed'
+      const detail = typeof record.message === 'string' ? redactCredentialText(record.message, config.apiKey).slice(0, 120) : 'vendor request failed'
       throw new AccessibilityError(code, `tencent refused the request (status ${String(record.status)}: ${detail})`)
     }
     return record

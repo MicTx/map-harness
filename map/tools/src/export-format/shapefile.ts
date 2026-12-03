@@ -169,7 +169,7 @@ function dbfCellOf(field: DbfField, value: unknown): Buffer {
     // Numbers were sized to their maximum; a breach here is a writer bug.
     throw new SpatialError('INVALID_ARGUMENT', `property value "${text.slice(0, 32)}" exceeds its computed dBASE width`)
   }
-  const padded = Buffer.alloc(field.length, field.type === 'N' ? 0x20 : 0x20)
+  const padded = Buffer.alloc(field.length, 0x20)
   if (field.type === 'N') {
     encoded.copy(padded, field.length - encoded.length)
   } else {

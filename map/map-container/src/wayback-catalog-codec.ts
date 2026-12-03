@@ -27,6 +27,7 @@ export type WaybackCatalogDecodeReason =
 
 /** Strict decoder refusal with a fixed reason and no upstream cause. */
 export class WaybackCatalogDecodeError extends Error {
+  /** Machine-readable refusal reason explaining why the catalog batch was rejected. */
   readonly reason: WaybackCatalogDecodeReason
   constructor(reason: WaybackCatalogDecodeReason) {
     super(`Wayback catalog refused: ${reason}`)

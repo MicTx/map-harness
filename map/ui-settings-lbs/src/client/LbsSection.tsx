@@ -11,7 +11,7 @@
 import { useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  IconPlusOutlineRegular, Modal, SegmentedControl, Switch, Tag,
+  Button, IconPlusOutlineRegular, Modal, SegmentedControl, Switch, Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { LbsKeyMode, LbsVendorId } from '@map-harness/lbs-keyring/contract'
@@ -31,6 +31,9 @@ export type LbsSectionProps =
 
 /** Translate function type for this namespace. */
 type Translate = (key: LbsSettingsLocaleKey) => string
+
+/** Action subset passed from `LbsSection` into child cards and dialogs. */
+type LbsSectionActions = Pick<LbsPoolFace, 'clear' | 'edit' | 'applyCard' | 'removeSlot'>
 
 const EYE_CONTOUR = 'M1.5 8C2.9 5.25 5.25 3.5 8 3.5C10.75 3.5 13.1 5.25 14.5 8C13.1 10.75 10.75 12.5 8 12.5C5.25 12.5 2.9 10.75 1.5 8Z'
 const EYE_PATH = `${EYE_CONTOUR}M10 8C10 9.1 9.1 10 8 10C6.9 10 6 9.1 6 8C6 6.9 6.9 6 8 6C9.1 6 10 6.9 10 8Z`
@@ -108,13 +111,15 @@ function KeyField(props: {
   total: number
   draft: string
   t: Translate
-  disabled: boolean
+  poolDisabled: boolean
+  keysDisabled: boolean
   onDraft: (value: string) => void
   onRemove: (vendorId: LbsVendorId, slotId: string, ref: string) => void
-  face: LbsPoolFace
+  actions: LbsSectionActions
 }): ReactNode {
-  const { vendor, row, index, total, draft, t, disabled, onDraft, face } = props
+  const { vendor, row, index, total, draft, t, poolDisabled, keysDisabled, onDraft, actions } = props
   const inputId = `lbs-key-${vendor.id}-${row.slot.id}`
+  const keyDisabled = keysDisabled || !row.writable
   return (
     <div className={styles['field']} data-lbs-row={row.slot.id} data-lbs-ref={row.slot.ref}>
       <label className={styles['fieldLabel']} htmlFor={inputId}>
@@ -124,7 +129,7 @@ function KeyField(props: {
         id={inputId}
         value={draft}
         configured={row.configured}
-        disabled={disabled}
+        disabled={keyDisabled}
         t={t}
         onChange={onDraft}
       />
@@ -134,41 +139,42 @@ function KeyField(props: {
         <Switch
           checked={row.enabled}
           label={t('enableLabel')}
-          disabled={disabled}
-          onChange={(enabled) => { void face.edit({ kind: 'enable', vendorId: vendor.id, slotId: row.slot.id, enabled }) }}
+          disabled={poolDisabled}
+          onChange={(enabled) => { void actions.edit({ kind: 'enable', vendorId: vendor.id, slotId: row.slot.id, enabled }) }}
         />
-        <button
-          type="button"
-          className={styles['secondaryButton']}
-          disabled={disabled || index === 0}
-          onClick={() => { void face.edit({ kind: 'move', vendorId: vendor.id, slotId: row.slot.id, delta: -1 }) }}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={poolDisabled || index === 0}
+          onClick={() => { void actions.edit({ kind: 'move', vendorId: vendor.id, slotId: row.slot.id, delta: -1 }) }}
         >
           {t('moveUp')}
-        </button>
-        <button
-          type="button"
-          className={styles['secondaryButton']}
-          disabled={disabled || index === total - 1}
-          onClick={() => { void face.edit({ kind: 'move', vendorId: vendor.id, slotId: row.slot.id, delta: 1 }) }}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={poolDisabled || index === total - 1}
+          onClick={() => { void actions.edit({ kind: 'move', vendorId: vendor.id, slotId: row.slot.id, delta: 1 }) }}
         >
           {t('moveDown')}
-        </button>
-        <button
-          type="button"
-          className={styles['secondaryButton']}
-          disabled={disabled || !row.configured}
-          onClick={() => { void face.clear(vendor.id, row.slot.ref) }}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={keyDisabled || !row.configured}
+          onClick={() => { void actions.clear(vendor.id, row.slot.ref) }}
         >
           {t('clear')}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           className={styles['dangerButton']}
-          disabled={disabled || !vendor.canRemove}
+          disabled={poolDisabled || !vendor.canRemove}
           onClick={() => { props.onRemove(vendor.id, row.slot.id, row.slot.ref) }}
         >
           {t('remove')}
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -178,9 +184,10 @@ function KeyField(props: {
 interface EditorProps {
   vendor: LbsPoolVendor
   state: LbsPoolState
-  face: LbsPoolFace
+  actions: LbsSectionActions
   t: Translate
-  disabled: boolean
+  poolDisabled: boolean
+  keysDisabled: boolean
   onClose: () => void
   onSaved: (vendorId: LbsVendorId) => void
   onRemove: (vendorId: LbsVendorId, slotId: string, ref: string) => void
@@ -190,7 +197,7 @@ interface EditorProps {
 
 /** One vendor's editor card: keys, mode, add-button and Apply/Cancel. */
 function VendorCard(props: EditorProps): ReactNode {
-  const { vendor, state, face, t, disabled, onClose, onSaved, onRemove, setup } = props
+  const { vendor, state, actions, t, poolDisabled, keysDisabled, onClose, onSaved, onRemove, setup } = props
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [newKey, setNewKey] = useState('')
   const [addOpen, setAddOpen] = useState(false)
@@ -198,11 +205,16 @@ function VendorCard(props: EditorProps): ReactNode {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | undefined>()
   const idPrefix = useId()
+  useEffect(() => {
+    setMode(vendor.mode)
+  }, [vendor.mode])
+  const canWriteAnyKey = !keysDisabled && vendor.rows.some(row => row.writable)
+  const applyDisabled = busy || (poolDisabled && !canWriteAnyKey)
   const apply = async (): Promise<void> => {
     if (busy) return
     setBusy(true)
     setFailure(undefined)
-    const result = await face.applyCard({
+    const result = await actions.applyCard({
       vendorId: vendor.id,
       keys: drafts,
       ...newKey.trim().length > 0 ? { newKey } : {},
@@ -210,7 +222,7 @@ function VendorCard(props: EditorProps): ReactNode {
     })
     setBusy(false)
     if (result.failed.length > 0) {
-      setFailure(t('deleteFailure'))
+      setFailure(t('saveFailed'))
       return
     }
     setDrafts({})
@@ -240,7 +252,7 @@ function VendorCard(props: EditorProps): ReactNode {
             value={mode}
             options={state.modes.map(value => ({ value, label: t(modeLabelKey(value)) }))}
             onChange={setMode}
-            disabled={disabled || busy}
+            disabled={poolDisabled || busy}
           />
           <p className={styles['hint']} data-lbs-mode-hint={vendor.id}>{t(modeHintKey(mode))}</p>
         </div>
@@ -253,9 +265,10 @@ function VendorCard(props: EditorProps): ReactNode {
             total={vendor.rows.length}
             draft={drafts[row.slot.id] ?? ''}
             t={t}
-            disabled={disabled || busy}
+            poolDisabled={poolDisabled || busy}
+            keysDisabled={keysDisabled || busy}
             onDraft={(value) => { setDrafts(previous => ({ ...previous, [row.slot.id]: value })) }}
-            face={face}
+            actions={actions}
             onRemove={onRemove}
           />
         ))}
@@ -267,20 +280,20 @@ function VendorCard(props: EditorProps): ReactNode {
                 id={`${idPrefix}-new-${vendor.id}`}
                 value={newKey}
                 configured={false}
-                disabled={disabled || busy}
+                disabled={poolDisabled || keysDisabled || busy}
                 t={t}
                 onChange={setNewKey}
               />
               <p className={styles['hint']}>{t('addHint')}</p>
-              <button type="button" className={styles['secondaryButton']} onClick={() => { setNewKey(''); setAddOpen(false) }}>
+              <Button variant="outline" size="sm" onClick={() => { setNewKey(''); setAddOpen(false) }}>
                 {t('cancel')}
-              </button>
+              </Button>
             </div>
           ) : (
             <button
               type="button"
               className={styles['addButton']}
-              disabled={!vendor.canAdd || busy}
+              disabled={poolDisabled || !vendor.canAdd || busy}
               title={vendor.canAdd ? undefined : t('maxKeys')}
               onClick={() => { setAddOpen(true) }}
             >
@@ -291,10 +304,10 @@ function VendorCard(props: EditorProps): ReactNode {
         </div>
         {failure === undefined ? null : <p className={styles['error']} role="status">{failure}</p>}
         <div className={styles['editorActions']}>
-          <button type="button" className={styles['secondaryButton']} disabled={busy} onClick={onClose}>{t('cancel')}</button>
-          <button type="button" className={styles['primaryButton']} disabled={disabled || busy} onClick={() => { void apply() }}>
+          <Button variant="outline" size="sm" disabled={busy} onClick={onClose}>{t('cancel')}</Button>
+          <Button variant="primary" size="sm" disabled={applyDisabled} onClick={() => { void apply() }}>
             {busy ? t('applying') : t('apply')}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -303,22 +316,21 @@ function VendorCard(props: EditorProps): ReactNode {
 
 /** Destructive-removal confirmation, as on the Models page. */
 function RemoveDialog(props: {
-  target: { vendorId: LbsVendorId; slotId: string; ref: string; configured: boolean } | undefined
+  target: { vendorId: LbsVendorId; slotId: string; ref: string; configured: boolean }
   t: Translate
-  face: LbsPoolFace
+  removeSlot: LbsPoolFace['removeSlot']
   busy: boolean
   setBusy: (busy: boolean) => void
   onClose: () => void
   onRemoved: (vendorId: LbsVendorId) => void
 }): ReactNode {
-  const { target, t, face, busy, setBusy, onClose, onRemoved } = props
+  const { target, t, removeSlot, busy, setBusy, onClose, onRemoved } = props
   const [failure, setFailure] = useState<string | undefined>()
-  if (target === undefined) return null
   const confirm = async (): Promise<void> => {
     setBusy(true)
     setFailure(undefined)
     try {
-      await face.removeSlot(target.vendorId, target.slotId)
+      await removeSlot(target.vendorId, target.slotId)
       onRemoved(target.vendorId)
       onClose()
     } catch {
@@ -335,10 +347,10 @@ function RemoveDialog(props: {
       title={t('deleteTitle')}
       footer={(
         <div className={styles['modalFooter']}>
-          <button type="button" className={styles['secondaryButton']} disabled={busy} onClick={onClose}>{t('cancel')}</button>
-          <button type="button" className={styles['dangerButton']} disabled={busy} onClick={() => { void confirm() }}>
+          <Button variant="outline" size="sm" disabled={busy} onClick={onClose}>{t('cancel')}</Button>
+          <Button variant="outline" size="sm" className={styles['dangerButton']} disabled={busy} onClick={() => { void confirm() }}>
             {busy ? t('deleting') : t('deleteConfirm')}
-          </button>
+          </Button>
         </div>
       )}
     >
@@ -364,16 +376,15 @@ export function LbsSection(props: LbsSectionProps): ReactNode {
   const [savedVendor, setSavedVendor] = useState<LbsVendorId | undefined>()
   const [removeTarget, setRemoveTarget] = useState<{ vendorId: LbsVendorId; slotId: string; ref: string; configured: boolean } | undefined>()
   const [removing, setRemoving] = useState(false)
-  const face: LbsPoolFace = {
-    hooks: { lbs: { getSnapshot: () => state, subscribe: () => () => {}, set: () => {}, update: () => {} } },
-    load: props.load,
-    actions: props.actions,
+  const actions: LbsSectionActions = {
     clear: props.clear,
     edit: props.edit,
     applyCard: props.applyCard,
     removeSlot: props.removeSlot,
   }
-  const readOnly = !state.shell.writable
+  const poolReadOnly = !state.shell.writable
+  const keysDisabled = !state.shell.available
+  const anyRowWritable = state.vendors.some(vendor => vendor.rows.some(row => row.writable))
   const anyConfigured = state.vendors.some(vendor => vendor.configuredCount > 0)
   const firstUnconfigured = state.vendors.find(vendor => vendor.configuredCount === 0)
   const setupVendor = !anyConfigured && editing === undefined ? firstUnconfigured : undefined
@@ -381,12 +392,18 @@ export function LbsSection(props: LbsSectionProps): ReactNode {
     setSavedVendor(undefined)
     setEditing(vendorId)
   }
+  const handleRemove = (vendor: LbsPoolVendor) => (vendorId: LbsVendorId, slotId: string, ref: string): void => {
+    const row = vendor.rows.find(entry => entry.slot.id === slotId)
+    setRemoveTarget({ vendorId, slotId, ref, configured: row?.configured ?? false })
+  }
   return (
     <div className={styles['section']}>
       <h2 className={styles['title']}>{t('title')}</h2>
       <p className={styles['intro']}>{t('intro')}</p>
       {!state.shell.available ? <p className={styles['error']} role="status">{t('loadFailed')}</p> : null}
-      {readOnly ? <p className={styles['notice']} role="status">{t('readOnlyNotice')}</p> : null}
+      {state.shell.available && poolReadOnly ? (
+        <p className={styles['notice']} role="status">{anyRowWritable ? t('poolReadOnly') : t('readOnlyNotice')}</p>
+      ) : null}
       {savedVendor === undefined ? null : (
         <p className={styles['savedNotice']} role="status" aria-live="polite" data-lbs-saved={savedVendor}>
           {t('savedVendor')}
@@ -394,19 +411,22 @@ export function LbsSection(props: LbsSectionProps): ReactNode {
       )}
       <ul className={styles['rows']}>
         {state.vendors.map(vendor => {
-          if (vendor.id === setupVendor?.id) {
+          if (vendor.id === setupVendor?.id || editing === vendor.id) {
+            const isSetup = vendor.id === setupVendor?.id
             return (
-              <li key={vendor.id}>
+              <li key={vendor.id} data-lbs-vendor={vendor.id}>
                 <VendorCard
+                  key={vendor.id}
                   vendor={vendor}
                   state={state}
-                  face={face}
+                  actions={actions}
                   t={t}
-                  disabled={readOnly || state.shell.saving}
-                  setup
+                  poolDisabled={poolReadOnly || state.shell.saving}
+                  keysDisabled={keysDisabled || state.shell.saving}
+                  setup={isSetup}
                   onClose={() => { setEditing(undefined) }}
                   onSaved={(vendorId) => { setSavedVendor(vendorId) }}
-                  onRemove={(vendorId, slotId, ref) => { setRemoveTarget({ vendorId, slotId, ref, configured: false }) }}
+                  onRemove={handleRemove(vendor)}
                 />
               </li>
             )
@@ -434,18 +454,18 @@ export function LbsSection(props: LbsSectionProps): ReactNode {
                   </span>
                 </span>
                 <span className={styles['rowActions']} data-lbs-row-actions={vendor.id}>
-                  <button
-                    type="button"
-                    className={styles['secondaryButton']}
+                  <Button
+                    variant="outline"
+                    size="sm"
                     disabled={state.shell.saving}
                     onClick={() => { openCard(vendor.id) }}
                   >
                     {t('edit')}
-                  </button>
+                  </Button>
                   <button
                     type="button"
                     className={`${styles['addButton']} ${styles['compactAddButton']}`}
-                    disabled={state.shell.saving || !vendor.canAdd}
+                    disabled={poolReadOnly || state.shell.saving || !vendor.canAdd}
                     onClick={() => { openCard(vendor.id) }}
                   >
                     <IconPlusOutlineRegular />
@@ -453,34 +473,22 @@ export function LbsSection(props: LbsSectionProps): ReactNode {
                   </button>
                 </span>
               </div>
-              {editing === vendor.id ? (
-                <VendorCard
-                  vendor={vendor}
-                  state={state}
-                  face={face}
-                  t={t}
-                  disabled={readOnly || state.shell.saving}
-                  onClose={() => { setEditing(undefined) }}
-                  onSaved={(vendorId) => { setSavedVendor(vendorId) }}
-                  onRemove={(vendorId, slotId, ref) => {
-                    const row = vendor.rows.find(entry => entry.slot.id === slotId)
-                    setRemoveTarget({ vendorId, slotId, ref, configured: row?.configured ?? false })
-                  }}
-                />
-              ) : null}
             </li>
           )
         })}
       </ul>
-      <RemoveDialog
-        target={removeTarget}
-        t={t}
-        face={face}
-        busy={removing}
-        setBusy={setRemoving}
-        onClose={() => { setRemoveTarget(undefined) }}
-        onRemoved={(vendorId) => { setSavedVendor(vendorId) }}
-      />
+      {removeTarget === undefined ? null : (
+        <RemoveDialog
+          key={`${removeTarget.vendorId}:${removeTarget.slotId}`}
+          target={removeTarget}
+          t={t}
+          removeSlot={props.removeSlot}
+          busy={removing}
+          setBusy={setRemoving}
+          onClose={() => { setRemoveTarget(undefined) }}
+          onRemoved={(vendorId) => { setSavedVendor(vendorId) }}
+        />
+      )}
     </div>
   )
 }

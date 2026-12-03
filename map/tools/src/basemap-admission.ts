@@ -7,7 +7,11 @@ import { resolveMapSourceSelection, viewEngineKey, type MapChange, type MapProje
 import { SpatialError } from './spatial-errors.ts'
 import type { MapSourceService } from '@map-harness/map-container'
 
-/** Verify current rendered source identities without treating their policy as an operation grant. */
+/**
+ * Verify current rendered source identities without treating their policy as an operation grant.
+ * @param state - accepted map projection state whose active layers are verified.
+ * @param service - host map source service used to verify each active descriptor.
+ */
 export function assertAutomatedMapUseAllowed(state: MapProjectionState, service: MapSourceService | undefined): void {
   if (service === undefined) throw new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', 'The map source service is unavailable.')
   const selection = resolveMapSourceSelection(service.catalog, state.basemap)

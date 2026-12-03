@@ -1,6 +1,23 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { Context } from '@deepseek-ai/cordis'
+import { JSDOM } from 'jsdom'
+import React from 'react'
+import { tsImport } from 'tsx/esm/api'
 import { createMapSessionBinding } from '../src/client/default-open.ts'
+
+const { createElement, act } = React
+globalThis.React = React
+const uiPrimitivesRequire = createRequire(new URL('../../../packages/client/ui-primitives/package.json', import.meta.url))
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+let createRootFn
+const createRoot = (...args) => (createRootFn ??= uiPrimitivesRequire('react-dom/client').createRoot)(...args)
+const importClient = specifier => tsImport(specifier, { parentURL: import.meta.url, tsconfig: new URL('../tsconfig.json', import.meta.url).pathname })
+const { MapSessionAction } = await importClient('../src/client/MapSessionAction.tsx')
+const clientPlugin = await importClient('../src/client/index.ts')
+const { MAP_THEME_TAG } = await importClient('../src/client/map-theme.ts')
+const { en } = await importClient('../src/client/locales.ts')
 
 function source(initial) {
   let value = initial
@@ -131,4 +148,103 @@ test('dispose removes subscriptions and makes old callbacks inert', () => {
   r.adopt('a'); r.sidebar.mounted.set('a'); r.binding.ensure('a')
   assert.equal(r.binding.open('a'), false)
   assert.deepEqual(r.calls, [])
+})
+
+test('MapSessionAction skips ensure for blank sessions, ensures non-blank sessions, and opens on click', async tContext => {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true })
+  const saved = new Map()
+  for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLButtonElement', 'Element', 'Node', 'Text', 'Comment', 'DocumentFragment', 'Document', 'Event', 'MouseEvent', 'getComputedStyle']) {
+    saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: dom.window[name] })
+  }
+  tContext.after(() => {
+    for (const [name, descriptor] of saved) {
+      if (descriptor === undefined) delete globalThis[name]
+      else Object.defineProperty(globalThis, name, descriptor)
+    }
+    dom.window.close()
+  })
+  const calls = []
+  const binding = {
+    tabs: source([]),
+    owns: () => true,
+    ensure: id => calls.push(['ensure', id]),
+    open: id => { calls.push(['open', id]); return true },
+    dispose: () => {},
+  }
+  const container = dom.window.document.createElement('div')
+  dom.window.document.body.append(container)
+  const root = createRoot(container)
+  const t = key => en[key] ?? key
+  act(() => {
+    root.render(createElement(MapSessionAction, {
+      sessionId: 's-blank',
+      binding,
+      useSession: selector => selector({ blank: true }),
+      t,
+    }))
+  })
+  assert.deepEqual(calls, [])
+  act(() => {
+    root.render(createElement(MapSessionAction, {
+      sessionId: 's-live',
+      binding,
+      useSession: selector => selector({ blank: false }),
+      t,
+    }))
+  })
+  assert.deepEqual(calls, [['ensure', 's-live']])
+  await act(async () => {
+    container.querySelector('button').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }))
+  })
+  assert.deepEqual(calls, [['ensure', 's-live'], ['open', 's-live']])
+  act(() => root.unmount())
+})
+
+test('client plugin apply disposes theme stylesheet, binding, and resources cleanly', async tContext => {
+  const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>')
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: dom.window.document })
+  tContext.after(() => {
+    if (savedDocument === undefined) delete globalThis.document
+    else Object.defineProperty(globalThis, 'document', savedDocument)
+    dom.window.close()
+  })
+
+  const r = rig()
+  const registeredTabs = []
+  const cordis = new Context()
+  cordis.provide('slots', {
+    inject: (_name, factory) => { const d = factory(); return typeof d === 'function' ? d : () => {} },
+    register: () => () => {},
+  })
+  cordis.provide('sidebarRightTabs', {
+    register: def => { registeredTabs.push(def); return () => {} },
+  })
+  cordis.provide('sidebarRight', r.sidebar)
+  cordis.provide('locale', {
+    register: () => () => {},
+    bind: () => key => en[key] ?? key,
+  })
+  cordis.provide('sessions', {})
+  cordis.provide('resources', { register: () => () => {} })
+  cordis.provide('uiConversation', {
+    events: { register: () => () => {} },
+    imageUrl: async () => 'blob:x',
+    send: async () => ({ ok: true }),
+  })
+  cordis.provide('browserStorage', {
+    get: async () => null,
+    set: async () => {},
+    remove: async () => {},
+  })
+
+  const fiber = await cordis.plugin(clientPlugin)
+  assert.equal(registeredTabs.length, 1)
+  assert.equal(registeredTabs[0].title(), en['view.map'])
+  assert.ok(dom.window.document.head.querySelector(`style[data-plugin-css="${MAP_THEME_TAG}"]`))
+  await fiber.dispose()
+  await cordis.fiber.dispose()
+  assert.equal(dom.window.document.head.querySelector(`style[data-plugin-css="${MAP_THEME_TAG}"]`), null,
+    'disposing the client plugin removes its refcounted stylesheet')
 })

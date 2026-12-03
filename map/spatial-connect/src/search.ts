@@ -46,9 +46,14 @@ function totalOf(value: unknown): number {
 function vendorStatus(body: Record<string, unknown>): void {
   const status = body.status
   const code = body.returncode ?? body.code ?? (typeof status === 'object' && status !== null ? object(status).infocode : status)
-  if (code === undefined || ['0', '100', '200', '1000', '10000'].includes(String(code))) return
-  const category = ['401', '403', '1003', '1004', '1005', '1006', '1008', '301012', '308011'].includes(String(code))
-    ? 'SEARCH_AUTH_DENIED' : String(code) === '429' ? 'SEARCH_RATE_LIMITED' : 'SEARCH_UNAVAILABLE'
+  if (code === undefined) return
+  if (typeof code !== 'string' && typeof code !== 'number') {
+    throw new SearchError('SEARCH_UNAVAILABLE', 'the spatial data provider refused the request')
+  }
+  const codeText = String(code)
+  if (['0', '100', '200', '1000', '10000'].includes(codeText)) return
+  const category = ['401', '403', '1003', '1004', '1005', '1006', '1008', '301012', '308011'].includes(codeText)
+    ? 'SEARCH_AUTH_DENIED' : codeText === '429' ? 'SEARCH_RATE_LIMITED' : 'SEARCH_UNAVAILABLE'
   throw new SearchError(category, 'the spatial data provider refused the request')
 }
 
@@ -291,6 +296,7 @@ export function createSpatialSearch(
 ): SpatialSearchService {
   const shutdown = new AbortController()
   const active = new Set<Promise<SpatialSearchResult>>()
+  const pending = new Set<Promise<SpatialSearchResult>>()
   let closed = false
 
   const resolveSpec = async (): Promise<SpatialSearchSpec | undefined> => typeof spec === 'function' ? await spec() : spec
@@ -338,6 +344,7 @@ export function createSpatialSearch(
         return reused
       }
       const resolved = await resolveSpec()
+      if (closed || shutdown.signal.aborted) throw new SearchError('SEARCH_DISPOSED', 'spatial search is closed')
       if (resolved === undefined) throw new SearchError('SEARCH_NOT_CONFIGURED', 'declare the Tianditu search credential in the spatial-connect configuration')
       return resolved
     }
@@ -402,21 +409,32 @@ export function createSpatialSearch(
 
   return {
     async search(input, signal) {
-      if (closed) throw new SearchError('SEARCH_DISPOSED', 'spatial search is closed')
-      const config = await resolveSpec()
-      if (config === undefined) throw new SearchError('SEARCH_NOT_CONFIGURED', 'declare the Tianditu search credential in the spatial-connect configuration')
-      const request = resolveSearchRequest(input)
-      if (active.size >= config.maxConcurrent) throw new SearchError('SEARCH_RATE_LIMITED', 'spatial search concurrency limit reached')
-      const work = request.kind === 'search' && request.stitch
-        ? executeStitched(config, request, signal)
-        : executeSingle(config, request, signal)
-      active.add(work)
-      try { return await work } finally { active.delete(work) }
+      const workPromise = (async (): Promise<SpatialSearchResult> => {
+        if (closed) throw new SearchError('SEARCH_DISPOSED', 'spatial search is closed')
+        const config = await resolveSpec()
+        if (closed || shutdown.signal.aborted) throw new SearchError('SEARCH_DISPOSED', 'spatial search is closed')
+        if (config === undefined) throw new SearchError('SEARCH_NOT_CONFIGURED', 'declare the Tianditu search credential in the spatial-connect configuration')
+        const request = resolveSearchRequest(input)
+        if (active.size >= config.maxConcurrent) throw new SearchError('SEARCH_RATE_LIMITED', 'spatial search concurrency limit reached')
+        const work = request.kind === 'search' && request.stitch
+          ? executeStitched(config, request, signal)
+          : executeSingle(config, request, signal)
+        active.add(work)
+        try { return await work } finally { active.delete(work) }
+      })()
+      pending.add(workPromise)
+      try {
+        return await workPromise
+      } finally {
+        pending.delete(workPromise)
+      }
     },
     async close() {
       closed = true
       shutdown.abort()
-      await Promise.allSettled([...active])
+      while (pending.size > 0 || active.size > 0) {
+        await Promise.allSettled([...pending, ...active])
+      }
     },
   }
 }

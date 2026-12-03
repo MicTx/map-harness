@@ -32,6 +32,11 @@ import { classifyValue } from './display.ts'
 
 export { classifyValue, measureValueOf, SIZE_MIN_PX, SIZE_MAX_PX, sizeForClass, type ClassifiedValue } from './display.ts'
 
+/** Assert a closed classification method union is exhaustive. */
+function assertNeverMethod(value: never): never {
+  throw new Error(`unknown classification method: ${String(value)}`)
+}
+
 /**
  * Compute classification breaks over one frozen value set. Quantile breaks
  * sit at even distinct-value ranks, always between two distinct values
@@ -53,28 +58,38 @@ export function computeBreaks(
   if (!Number.isInteger(classCount) || classCount < MIN_VIZ_CLASSES || classCount > MAX_VIZ_CLASSES) {
     throw new Error(`class_count must be an integer in [${MIN_VIZ_CLASSES}, ${MAX_VIZ_CLASSES}], got ${String(classCount)}`)
   }
+  if (method !== 'quantile' && method !== 'equal-interval') {
+    return assertNeverMethod(method)
+  }
   const finite = values.filter(value => Number.isFinite(value))
   const distinct = Array.from(new Set(finite)).toSorted((a, b) => a - b)
   if (distinct.length <= 1) return { breaks: [], effectiveClassCount: 1 }
   const breaks: number[] = []
-  if (method === 'quantile') {
-    const count = Math.min(classCount - 1, distinct.length - 1)
-    for (let at = 1; at <= count; at += 1) {
-      // The rank the at-th break splits at, never before the first or after
-      // the last distinct value; the boundary sits between its neighbors.
-      const rank = Math.min(Math.max(at, Math.floor((at * distinct.length) / classCount)), distinct.length - 1)
-      const lower = distinct[rank - 1]
-      const upper = distinct[rank]
-      if (lower === undefined || upper === undefined) break
-      breaks.push((lower + upper) / 2)
+  switch (method) {
+    case 'quantile': {
+      const count = Math.min(classCount - 1, distinct.length - 1)
+      for (let at = 1; at <= count; at += 1) {
+        // The rank the at-th break splits at, never before the first or after
+        // the last distinct value; the boundary sits between its neighbors.
+        const rank = Math.min(Math.max(at, Math.floor((at * distinct.length) / classCount)), distinct.length - 1)
+        const lower = distinct[rank - 1]
+        const upper = distinct[rank]
+        if (lower === undefined || upper === undefined) break
+        breaks.push((lower + upper) / 2)
+      }
+      break
     }
-  } else {
-    const min = distinct[0] as number
-    const max = distinct[distinct.length - 1] as number
-    for (let at = 1; at < classCount; at += 1) {
-      const boundary = min + ((max - min) * at) / classCount
-      if (boundary > min && boundary < max) breaks.push(boundary)
+    case 'equal-interval': {
+      const min = distinct[0] as number
+      const max = distinct[distinct.length - 1] as number
+      for (let at = 1; at < classCount; at += 1) {
+        const boundary = min + ((max - min) * at) / classCount
+        if (boundary > min && boundary < max) breaks.push(boundary)
+      }
+      break
     }
+    default:
+      return assertNeverMethod(method)
   }
   const effectiveClassCount = breaks.length === 0 ? 1 : breaks.length + 1
   return { breaks, effectiveClassCount }
@@ -170,7 +185,6 @@ export function buildStyle(parts: {
     measure: parts.measure,
     seriesIdentity: parts.seriesIdentity ?? 'observed',
     ...(parts.denominatorField === undefined ? {} : { denominatorField: parts.denominatorField }),
-    ...(parts.denominatorField === undefined ? {} : { denominatorField: parts.denominatorField }),
     encoding: parts.encoding,
     classification: parts.classification,
     breaks: parts.breaks,
@@ -195,7 +209,11 @@ export function buildStyle(parts: {
  * comparison mistake this refuses.
  * @param left - the resolved inputs for layer A (breaks recomputed from `valuesLeft`).
  * @param right - the resolved inputs for layer B.
+ * @param classification - `quantile` or `equal-interval`.
+ * @param classCount - requested class count in `[2, 12]`.
  * @returns both styles carrying `unifiedDomain: true` and the shared breaks.
+ * @throws {Error} when `classCount` is out of range, `classification` is unknown,
+ *   or the union contains no classification breaks (constant or empty data).
  */
 export function unifyDomains(left: {
   readonly field: string
@@ -218,11 +236,14 @@ export function unifyDomains(left: {
 }, classification: Exclude<VizClassification, 'manual'>, classCount: number): { styleLeft: BuiltStyle; styleRight: BuiltStyle; breaks: number[] } {
   const union = [...left.values, ...right.values]
   const { breaks } = computeBreaks(union, classification, classCount)
-  const finite = union.filter(value => Number.isFinite(value))
-  const domain = {
-    min: finite.length === 0 ? 0 : Math.min(...finite),
-    max: finite.length === 0 ? 1 : Math.max(...finite),
+  let min = Number.POSITIVE_INFINITY
+  let max = Number.NEGATIVE_INFINITY
+  for (const value of union) {
+    if (!Number.isFinite(value)) continue
+    if (value < min) min = value
+    if (value > max) max = value
   }
+  const domain = min <= max ? { min, max } : { min: 0, max: 1 }
   const styleLeft = buildStyle({
     field: left.field,
     unit: left.unit,

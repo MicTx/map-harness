@@ -526,3 +526,31 @@ try {
   assert.equal(trapHits, 1)
   assert.equal(sourceHits, 1)
 })
+
+test('aborting during DNS retry backoff settles immediately without waiting for retry timer', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let resolverCalls = 0
+  let cancelCalls = 0
+  const retryEntered = deferred()
+  const owner = network(t, { requestTimeoutMs: 5_000 }, {
+    createResolver: () => {
+      resolverCalls += 1
+      return {
+        resolve4: async () => { throw Object.assign(new Error('transient'), { code: 'SERVFAIL' }) },
+        resolve6: async () => [],
+        cancel() {
+          cancelCalls += 1
+          retryEntered.resolve()
+        },
+      }
+    },
+  })
+  const controller = new AbortController()
+  const pending = request(owner, source(1, { hostname: 'retry.example.test' }), '', { signal: controller.signal })
+  const rejected = assert.rejects(pending, code('SOURCE_CANCELLED'))
+  await retryEntered.promise
+  controller.abort()
+  await rejected
+  assert.equal(resolverCalls, 1)
+  assert.ok(cancelCalls >= 1)
+})

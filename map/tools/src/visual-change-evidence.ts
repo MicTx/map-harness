@@ -6,8 +6,31 @@
 import { createHash } from 'node:crypto'
 import { AttachmentId, type AttachmentStore, type ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { MapObservationRecord } from '@map-harness/map-container'
+import { z } from 'zod'
 import { SpatialError } from './spatial-errors.ts'
 import { serviceOf } from './service-context.ts'
+
+/** Strictly rebuild one existing attachment reference from JSON without inspecting its opaque id. */
+export const imageAttachmentReferenceSchema = z.object({
+  attachmentId: z.string().min(1).max(256).transform(AttachmentId),
+  mediaType: z.literal('image/png'),
+  bytes: z.number().int().positive(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  name: z.string().max(512).optional(),
+  originalDimensions: z.object({
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+  }).strict().optional(),
+}).strict().transform((ref): ImageAttachmentRef => ({
+  attachmentId: ref.attachmentId,
+  mediaType: ref.mediaType,
+  bytes: ref.bytes,
+  width: ref.width,
+  height: ref.height,
+  ...(ref.name === undefined ? {} : { name: ref.name }),
+  ...(ref.originalDimensions === undefined ? {} : { originalDimensions: ref.originalDimensions }),
+}))
 
 /** One exact stored PNG with its re-admitted bytes. */
 export interface StoredObservationImage {
@@ -15,7 +38,11 @@ export interface StoredObservationImage {
   readonly data: Uint8Array
 }
 
-/** Rebuild a durable attachment reference without accepting a model-supplied id. */
+/**
+ * Rebuild a durable attachment reference without accepting a model-supplied id.
+ * @param observation - persisted map observation record.
+ * @returns validated image attachment reference.
+ */
 export function attachmentRefOf(observation: MapObservationRecord): ImageAttachmentRef {
   return {
     attachmentId: AttachmentId(observation.attachment.attachmentId),
@@ -27,7 +54,14 @@ export function attachmentRefOf(observation: MapObservationRecord): ImageAttachm
   }
 }
 
-/** Read one observation's PNG and prove it still matches the persisted digest. */
+/**
+ * Read one observation's PNG and prove it still matches the persisted digest.
+ * @param observation - persisted observation metadata record.
+ * @param serviceName - caller tool name for diagnostics.
+ * @param attachments - session attachment store handle.
+ * @param signal - cancellation signal.
+ * @returns verified attachment reference and raw PNG bytes.
+ */
 export async function readObservationImage(
   observation: MapObservationRecord,
   serviceName: string,
@@ -50,7 +84,11 @@ export async function readObservationImage(
   return stored
 }
 
-/** Resolve the session attachment store through the shared Cordis service helper. */
+/**
+ * Resolve the session attachment store through the shared Cordis service helper.
+ * @param exec - tool execution metadata carrying the calling agent.
+ * @returns attachment store image-reading face, or `undefined` when unavailable.
+ */
 export function attachmentStoreOf(exec: Parameters<typeof serviceOf>[0]): Pick<AttachmentStore, 'readImage'> | undefined {
   return serviceOf<Pick<AttachmentStore, 'readImage'>>(exec, 'attachments')
 }

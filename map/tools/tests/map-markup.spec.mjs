@@ -247,3 +247,13 @@ test('unknown proposal meta versions stay read-only and old state versions refus
   const row = registry.checkpoint(session).mapContainer
   assert.deepEqual(registry.viewCheckpoint({ mapContainer: { ver: 14, seq: row.seq, val: row.val } }), {})
 })
+
+test('map_markup decodes JSON-stringified items', async t => {
+  const { rig, session } = await rigWithObservation()
+  t.after(async () => { await rig.dispose() })
+  const stringArgs = args({ items: JSON.stringify([item()]) })
+  rig.call(session, 'markup-json-str', 'map_markup', stringArgs)
+  const value = await mapMarkup.execute(stringArgs, execWithModel(rig, session, 'markup-json-str'))
+  assert.equal(value.candidates, 1)
+  assert.deepEqual(value.proposals[0].geometry, { type: 'Point', coordinates: [102, 39.8] })
+})

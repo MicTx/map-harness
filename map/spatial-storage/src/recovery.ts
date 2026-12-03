@@ -8,7 +8,7 @@
  *
  * @module @map-harness/spatial-storage/recovery
  */
-import { existsSync, lstatSync } from 'node:fs'
+import { lstatSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { sha256File } from './checksum.ts'
@@ -49,17 +49,17 @@ export interface StoreVerification {
 /** Verify one catalog/artifact row's file bytes without mutating anything. */
 function verifyEntryFile(root: string, relativePath: string, expectedSha256: string): StoreEntryStatus {
   const absolute = join(root, relativePath)
-  if (!existsSync(absolute)) return 'missing-file'
-  // lstat, never stat: a link-shaped entry at a recorded path is itself the
-  // damage report — reading through it would follow an unverified target.
+  // lstat, never stat or existsSync: a dangling or live link-shaped entry at
+  // a recorded path is itself the damage report, never missing-file.
   let stats
   try {
     stats = lstatSync(absolute)
   } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'missing-file'
     if (isPermissionError(error)) return 'permission-denied'
     throw error
   }
-  if (!stats.isFile()) return 'not-regular-file'
+  if (stats.isSymbolicLink() || !stats.isFile()) return 'not-regular-file'
   try {
     return sha256File(absolute) === expectedSha256 ? 'ok' : 'digest-mismatch'
   } catch (error) {

@@ -1,4 +1,5 @@
 /** Session-owned map navigation and singleton tab reconciliation over the Sidebar's layout store. */
+import { useSyncExternalStore } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -102,4 +103,19 @@ export function createMapSessionBinding(sidebar: Sidebar): MapSessionBinding {
       eligible.clear()
     },
   }
+}
+
+/**
+ * Subscribe a React tab body to the Sidebar layout store and check whether this tab owns the Session map.
+ * @param binding - plugin-owned session map binding.
+ * @param sessionId - owning Session.
+ * @param tabId - candidate map tab.
+ * @returns whether this tab is currently the canonical map tab for that Session.
+ */
+export function useMapTabOwnership(binding: MapSessionBinding, sessionId: SessionId, tabId: TabId): boolean {
+  useSyncExternalStore(
+    listener => binding.tabs.subscribe(listener),
+    () => binding.tabs.getSnapshot(),
+  )
+  return binding.owns(sessionId, tabId)
 }

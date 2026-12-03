@@ -37,10 +37,10 @@ const FACILITIES = {
 }
 
 /** Mount the full rig: map projection + catalog + accessibility run store. */
-async function runRig(label) {
+async function runRig(label, catalogOptions = {}) {
   const dir = mkdtempSync(join(tmpdir(), `map-run-${label}-`))
   const rig = await mapRig({ cwd: dir })
-  await rig.ctx.plugin(spatialCatalogPlugin, { root: join(dir, 'catalog') })
+  await rig.ctx.plugin(spatialCatalogPlugin, { root: join(dir, 'catalog'), ...catalogOptions })
   await rig.ctx.plugin(spatialAccessibilityPlugin, { root: join(dir, 'runs') })
   return {
     dir,
@@ -448,6 +448,40 @@ test('an explicit id claimed by two resources is refused by name', async () => {
       (error) => error instanceof Error
         && error.message === `INVALID_ARGUMENT: id clinic-a is claimed by ${left} and ${right}`,
       'the refusal names the conflicting id and both resource refs',
+    )
+  } finally {
+    await rig.dispose()
+  }
+})
+
+test('run_submit reads population and facilities using catalog.deploymentDomain() for non-local domains', async () => {
+  const rig = await runRig('sensitive-domain', { authorizationDomain: 'sensitive' })
+  try {
+    const registrations = await registerFixtures(rig, 'run-sensitive')
+    const args = submitArgs(registrations)
+    rig.rig.call(registrations.session, 'r-sensitive', 'run_submit', args)
+    const submitted = await runSubmit.execute(args, rig.rig.exec(registrations.session, { callId: 'r-sensitive' }))
+    const settled = await settleRun(rig, registrations.session, submitted.run_id)
+    assert.equal(settled.status, 'succeeded')
+    assert.equal(settled.metrics.coveredPopulation, 150)
+
+    // A resource published under a foreign domain ('local') is refused when the deployment domain is 'sensitive'.
+    const foreignSession = rig.rig.session('run-foreign')
+    const catalog = rig.rig.ctx.get('spatialCatalog').forSession(foreignSession.id)
+    const foreignPop = await catalog.register({
+      bytes: new TextEncoder().encode(JSON.stringify(POPULATION)),
+      sourceLabel: 'foreign-pop.geojson',
+      nativeCrs: 'EPSG:4326',
+      enforceWgs84Range: true,
+      sessionId: foreignSession.id,
+      sourceCallSeq: 1,
+      authorization: 'local',
+    })
+    const foreignArgs = { ...args, population_ref: foreignPop.resource.ref }
+    rig.rig.call(foreignSession, 'r-foreign', 'run_submit', foreignArgs)
+    await assert.rejects(
+      () => runSubmit.execute(foreignArgs, rig.rig.exec(foreignSession, { callId: 'r-foreign' })),
+      /SPATIAL_SERVICE_UNAVAILABLE|GOVERNANCE_DENIED|authorization/i,
     )
   } finally {
     await rig.dispose()

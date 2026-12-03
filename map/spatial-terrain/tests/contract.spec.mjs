@@ -13,9 +13,10 @@ import {
   RESOURCE_REF_PATTERN,
   TERRAIN_METHOD_VERSION,
   revisionsMatch,
+  terrainSpecDigestOf,
   validateTerrainSpec,
 } from '../src/contract.ts'
-import { buildTerrainSurface, checkControlPoints, elevationAt, surfaceDisplayPoints } from '../src/surface.ts'
+import { buildTerrainObstacles, buildTerrainSurface, checkControlPoints, elevationAt, surfaceDisplayPoints } from '../src/surface.ts'
 
 /** A minimal valid surface binding to mutate per fixture. */
 const validSurface = {
@@ -230,3 +231,52 @@ function point(lon, lat, elevation, field = 'elev') {
     properties: { [field]: elevation },
   }
 }
+
+test('building and voxel admission reject NaN coordinates, controlPoints collect all issues, and digest is key-order invariant', () => {
+  const surface = buildTerrainSurface(validSurface, gridOf([
+    [0, 0, 0], [100, 0, 0],
+    [0, 100, 0], [100, 100, 0],
+  ]).features).surface
+  const badBld = buildTerrainObstacles(
+    { ref: 'res-bld@v1', revision: 'r1', heightField: 'h', base: 'terrain' },
+    [{
+      type: 'Feature',
+      geometry: { type: 'Polygon', coordinates: [[[0, 0], [Number.NaN, 0], [10, 10]]] },
+      properties: { h: 5 },
+    }],
+    undefined,
+    undefined,
+    surface,
+  )
+  assert.equal(badBld.obstacles, undefined)
+  assert.equal(badBld.issues[0].code, 'footprint-invalid')
+
+  const badVox = buildTerrainObstacles(
+    undefined,
+    undefined,
+    { ref: 'res-vox@v1', revision: 'r1', zField: 'z', cellMeters: 10 },
+    [{ type: 'Feature', geometry: { type: 'Point', coordinates: [Number.POSITIVE_INFINITY, 0] }, properties: { z: 5 } }],
+    surface,
+  )
+  assert.equal(badVox.obstacles, undefined)
+  assert.equal(badVox.issues[0].code, 'voxel-invalid')
+
+  const multiCtrl = validateTerrainSpec(validSpec({
+    controlPoints: [
+      { id: 'cp1', lon: 200, lat: 0, elevationM: 1 },
+      { id: 'cp2', lon: 0, lat: 95, elevationM: 1 },
+    ],
+    controlToleranceM: 1,
+  }))
+  assert.equal(multiCtrl.filter(i => i.code === 'control-point-invalid').length, 2)
+
+  const a = validSpec()
+  const b = {
+    sampling: { maxSamples: 4096, intervalMeters: 25 },
+    accuracy: { targetMeters: 0.1, observerMeters: 0.1, surfaceMeters: 0.5 },
+    curvature: { refractionK: DEFAULT_REFRACTION_K, kind: 'refraction-corrected' },
+    surface: { ...validSurface, vertical: { epoch: 'none', units: 'm', datum: 'EGM96' } },
+    methodVersion: TERRAIN_METHOD_VERSION,
+  }
+  assert.equal(terrainSpecDigestOf(a), terrainSpecDigestOf(b))
+})

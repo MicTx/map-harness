@@ -18,18 +18,45 @@ import { fileURLToPath } from 'node:url'
 
 const mapRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-/** Node-plane plugin entries the wrapper's MAP_BUILD_ARTIFACTS links. */
-const nodeEntries = [
-  ['@map-harness/map-container', 'map-container/lib/index.js'],
-  ['@map-harness/map-tools', 'tools/lib/index.js'],
-  ['@map-harness/map-tools/mcp', 'tools/lib/mcp.js'],
-  ['@map-harness/arcgis-mcp', 'arcgis-mcp/lib/index.js'],
-  ['@map-harness/client-ui-brand', 'client-ui-brand/lib/index.js'],
-  ['@map-harness/lbs-keyring', 'lbs-keyring/lib/index.js'],
-  ['@map-harness/ui-settings-lbs', 'ui-settings-lbs/lib/index.js'],
-  ['@map-harness/spatial-context', 'spatial-context/lib/index.js'],
-  ['@map-harness/spatial-context/agent', 'spatial-context/lib/agent.js'],
-]
+const runtimePackages = readdirSync(mapRoot, { withFileTypes: true })
+  .filter(entry => entry.isDirectory() && entry.name !== 'application-runtime' && entry.name !== 'profiles'
+    && existsSync(join(mapRoot, entry.name, 'package.json')))
+  .map(entry => entry.name)
+  .sort()
+
+const hostStubs = new Set(['@map-harness/client-ui-brand', '@map-harness/ui-settings-lbs'])
+const noInjectPlugins = new Set(['@map-harness/spatial-collab'])
+const libraryPackages = new Set([
+  '@map-harness/map-layers',
+  '@map-harness/spatial-storage',
+  '@map-harness/spatial-statistics',
+  '@map-harness/spatial-decision',
+  '@map-harness/spatial-viz',
+  '@map-harness/spatial-terrain',
+  '@map-harness/spatial-realtime',
+  '@map-harness/spatial-scale',
+])
+const librarySubpaths = new Set([
+  '@map-harness/lbs-keyring/contract',
+  '@map-harness/lbs-keyring/policy',
+])
+const skippedNodeSubpaths = new Set(['./src/*', './package.json', './client', './parquet', './wayback-worker'])
+
+const pluginEntries = []
+const libraryEntries = []
+for (const dir of runtimePackages) {
+  const manifest = JSON.parse(readFileSync(join(mapRoot, dir, 'package.json'), 'utf8'))
+  for (const [subpath, entry] of Object.entries(manifest.exports ?? {})) {
+    if (skippedNodeSubpaths.has(subpath)) continue
+    const target = typeof entry === 'string' ? entry : entry?.default
+    if (typeof target !== 'string') continue
+    const id = subpath === '.' ? manifest.name : `${manifest.name}/${subpath.slice(2)}`
+    const relPath = `${dir}/${target.replace(/^\.\//, '')}`
+    const row = [id, relPath, dir]
+    if (libraryPackages.has(manifest.name) || librarySubpaths.has(id)) libraryEntries.push(row)
+    else pluginEntries.push(row)
+  }
+}
 
 /** Browser-plane closure artifacts consumed by the Web module loader. */
 const clientEntries = [
@@ -45,19 +72,29 @@ function assertBuilt(path) {
   )
 }
 
-test('every built Node entry loads under plain Node with named plugin exports', async () => {
-  // client-ui-brand's host half is a browser-only stub: it carries just the
-  // empty apply that keeps the Loader row alive; name/inject live on the row.
-  const hostStubs = new Set(['@map-harness/client-ui-brand', '@map-harness/ui-settings-lbs'])
-  for (const [id, path] of nodeEntries) {
+test('every built Node entry loads under plain Node with named plugin or library exports', async () => {
+  assert.equal(runtimePackages.length, 22, 'must cover all 22 runtime map packages')
+  const coveredDirs = new Set([...pluginEntries, ...libraryEntries].map(([, , dir]) => dir))
+  assert.deepEqual([...coveredDirs].sort(), runtimePackages, 'every runtime package must expose a tested Node entry')
+
+  for (const [id, path] of pluginEntries) {
     assertBuilt(path)
     const namespace = await import(join(mapRoot, path))
     assert.equal('default' in namespace, false, `${id} must not grow a default export (Loader would mount it instead of the named plugin face)`)
     assert.equal(typeof namespace.apply, 'function', `${id} must export apply()`)
     if (hostStubs.has(id)) continue
     assert.equal(typeof namespace.name, 'string', `${id} must export its plugin name`)
-    assert.ok(Array.isArray(namespace.inject), `${id} must export its inject array`)
     assert.equal(namespace.name, id, `${id} name export must equal the package id`)
+    if (noInjectPlugins.has(id)) continue
+    assert.ok(Array.isArray(namespace.inject), `${id} must export its inject array`)
+  }
+
+  for (const [id, path] of libraryEntries) {
+    assertBuilt(path)
+    const namespace = await import(join(mapRoot, path))
+    assert.equal('default' in namespace, false, `${id} library entry must not grow a default export`)
+    assert.equal('apply' in namespace, false, `${id} pure library must not expose a plugin apply()`)
+    assert.ok(Object.keys(namespace).length > 0, `${id} library entry must export public symbols`)
   }
 })
 
@@ -89,15 +126,7 @@ test('browser halves stay closure-factory artifacts for the Web module loader', 
 })
 
 test('generated declarations document every map-layer export', () => {
-  const typeRoots = [
-    'map-container/lib/types',
-    'tools/lib/types',
-    'arcgis-mcp/lib/types',
-    'client-ui-brand/lib/types',
-    'ui-settings-lbs/lib/types',
-    'spatial-context/lib/types',
-    'spatial-perf/lib/types',
-  ]
+  const typeRoots = runtimePackages.map(dir => `${dir}/lib/types`)
   const missing = []
   for (const root of typeRoots) {
     const abs = join(mapRoot, root)
@@ -107,6 +136,7 @@ test('generated declarations document every map-layer export', () => {
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]
         if (!/^export (declare )?(function|const|class|interface|type|enum)\b/.test(line)) continue
+        if (/^export type \{/.test(line)) continue
         // typedef one-liners like `export type X = ...` keep their doc above.
         let j = i - 1
         while (j >= 0 && lines[j].trim() === '') j--

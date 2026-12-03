@@ -14,27 +14,11 @@ import { fileURLToPath } from 'node:url'
 
 const mapRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-const runtimePackages = [
-  'client-ui-brand',
-  'lbs-keyring',
-  'ui-settings-lbs',
-  'layers',
-  'map-container',
-  'tools',
-  'arcgis-mcp',
-  'spatial-storage',
-  'spatial-catalog',
-  'spatial-context',
-  'spatial-accessibility',
-  'spatial-statistics',
-  'spatial-decision',
-  'spatial-viz',
-  'spatial-collab',
-  'spatial-realtime',
-  'spatial-scale',
-  'spatial-perf',
-  'spatial-observability',
-]
+const runtimePackages = readdirSync(mapRoot, { withFileTypes: true })
+  .filter(entry => entry.isDirectory() && entry.name !== 'application-runtime' && entry.name !== 'profiles'
+    && existsSync(join(mapRoot, entry.name, 'package.json')))
+  .map(entry => entry.name)
+  .sort()
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, 'utf8'))

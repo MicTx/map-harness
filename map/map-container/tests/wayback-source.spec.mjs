@@ -643,14 +643,20 @@ test('coverage aborts its samples at the request deadline without reading the up
   }
 })
 
-test('Wayback route deadline follows its own request timeout, not source tile timeout', async () => {
+test('Wayback route deadline follows its own request timeout, not source tile timeout', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const entered = Promise.withResolvers()
   let finish
   const delayed = new Promise(resolve => { finish = resolve })
   const history = wayback({
     requestTimeoutMs: 500,
     core: {
       async getWaybackItems() { return releases },
-      async getWaybackItemsWithLocalChanges() { await delayed; return [] },
+      async getWaybackItemsWithLocalChanges() {
+        entered.resolve()
+        await delayed
+        return []
+      },
       async getMetadata() { return null },
     },
   })
@@ -660,7 +666,8 @@ test('Wayback route deadline follows its own request timeout, not source tile ti
   try {
     await history.refreshCatalog()
     const pending = route.fetch(new Request('http://owner.test/api/map/wayback?sessionId=known&operation=local&lon=0&lat=0&zoom=12'))
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await entered.promise
+    t.mock.timers.tick(20)
     finish()
     assert.equal((await pending).status, 200)
   } finally {
@@ -882,5 +889,38 @@ test('fixed Wayback release descriptors retain release-specific identity across 
     assert.deepEqual(binding.source, release)
   } finally {
     await service.dispose()
+  }
+})
+
+test('waybackResource records failed transport health on upstream tile errors and recovers on 200', async () => {
+  const history = wayback()
+  await history.refreshCatalog()
+  const catalog = createMapSourceCatalog(undefined, 'allow', {}, history)
+  const validTile = await sharp({ create: { width: 256, height: 256, channels: 3, background: '#112233' } }).jpeg().toBuffer()
+  const cache = { etag: null, lastModified: null, cacheControl: 'no-store', date: null, age: null, expires: null, vary: null }
+  let failTile = true
+  const network = {
+    async request(input) {
+      if (input.payload === 'xml') return { status: 200, body: officialCapabilities, contentType: 'application/xml', cache }
+      if (failTile) return { status: 503, body: Buffer.alloc(0), contentType: 'text/plain', cache }
+      return { status: 200, body: validTile, contentType: 'image/jpeg', cache }
+    },
+    dispose() {},
+  }
+  const service = createMapSourceService(catalog, { network }, history)
+  try {
+    const release = await service.waybackRelease(10)
+    const binding = await service.prepare(release)
+    const query = new URLSearchParams({ resource: 'wmts', service: 'WMTS', version: '1.0.0', request: 'GetTile', layer: 'source', style: 'default', format: 'image/jpeg', tilematrixset: 'grid', tilematrix: '0', tilerow: '0', tilecol: '0' })
+    await assert.rejects(service.resource(release, binding.nativeEpoch, { wkid: 3857 }, query), { code: 'SOURCE_UNAVAILABLE' })
+    assert.deepEqual(service.healthOf(release.id), { kind: 'failed', code: 'SOURCE_UNAVAILABLE' })
+
+    failTile = false
+    const recovered = await service.resource(release, binding.nativeEpoch, { wkid: 3857 }, query)
+    assert.equal(recovered.kind, 'image')
+    assert.deepEqual(service.healthOf(release.id), { kind: 'reachable' })
+  } finally {
+    await service.dispose()
+    await history.dispose()
   }
 })

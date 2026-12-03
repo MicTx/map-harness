@@ -265,3 +265,54 @@ test('candidate panel exposes source, status, edit, accept, reject and keyboard'
   assert.ok(container.querySelector('[data-map-panel-proposal]'))
   act(() => root.unmount())
 })
+
+test('ProposalSource clears failure state and retries image resolution on click', async tContext => {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true })
+  const saved = new Map()
+  for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'HTMLButtonElement', 'HTMLAnchorElement', 'Element', 'Node', 'Text', 'Comment', 'DocumentFragment', 'Document', 'Event', 'CustomEvent', 'KeyboardEvent', 'MouseEvent', 'PointerEvent', 'FocusEvent', 'InputEvent', 'UIEvent', 'MutationObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame']) {
+    saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: dom.window[name] })
+  }
+  tContext.after(() => {
+    for (const [name, descriptor] of saved) {
+      if (descriptor === undefined) delete globalThis[name]
+      else Object.defineProperty(globalThis, name, descriptor)
+    }
+    dom.window.close()
+  })
+  const container = dom.window.document.createElement('div')
+  dom.window.document.body.append(container)
+  const t = (key, params) => {
+    const template = en[key] ?? key
+    return params === undefined ? template : template.replace(/\{(\w+)\}/gu, (_whole, name) => params[name] ?? '')
+  }
+  let calls = 0
+  const root = createRoot(container)
+  act(() => root.render(createElement(LayerPanel, {
+    wire: wire(),
+    sessionId: 'session-1',
+    occurrenceKey: 'occ-1',
+    occurrence: () => null,
+    t,
+    useResource: () => ({ status: 'loading', value: undefined, failure: undefined }),
+    panelSubmit: undefined,
+    imageUrl: async () => {
+      calls += 1
+      if (calls === 1) throw new Error('transient failure')
+      return 'blob:proposal-retried'
+    },
+    changeSubmit: async input => ({ ok: true, revision: input.revision + 1 }),
+  })))
+  const click = async node => { await act(async () => { node.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })) }) }
+  await click(container.querySelector('[data-map-panel-proposal-select]'))
+  const sourceBtn = () => dom.window.document.querySelector('[data-map-panel-proposal-source]')
+  await click(sourceBtn())
+  await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve() })
+  assert.ok(dom.window.document.querySelector('[data-map-panel-proposal-evidence] [role="alert"]'))
+  await click(sourceBtn())
+  await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve() })
+  assert.equal(calls, 2)
+  assert.equal(dom.window.document.querySelector('[data-map-panel-proposal-evidence] [role="alert"]'), null)
+  assert.equal(dom.window.document.querySelector('[data-map-panel-proposal-preview] img')?.getAttribute('src'), 'blob:proposal-retried')
+  act(() => root.unmount())
+})

@@ -8,7 +8,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   bindResource,
@@ -21,6 +21,7 @@ import {
   publishArtifact,
   readArtifactBytes,
   readResourceBytes,
+  readVersionRow,
   registerResource,
   registerSemanticDefinition,
   resolveResource,
@@ -557,6 +558,43 @@ test('a session store that cannot be opened reports its code without the host pa
       () => openCatalogStore(join(blocked, 'session')),
       error => error instanceof CatalogError && error.code === 'CATALOG_IO' && !error.message.includes(dir.path),
     )
+  } finally {
+    dir.dispose()
+  }
+})
+
+test('readResourceBytes, confirmDurability, and readVersionRow reject symlinks, malformed refs, and corrupt validTime', () => {
+  const dir = trackedTmpDir('catalog-hardening')
+  try {
+    const store = openCatalogStore(dir.path)
+    try {
+      const published = registerTwoPoints(store, 'hardened', 's-hard', 1)
+      const filePath = join(store.root, published.resource.storageRef)
+      const externalFile = join(dir.path, 'external.geojson')
+      writeFileSync(externalFile, readFileSync(filePath))
+      rmSync(filePath)
+      symlinkSync(externalFile, filePath)
+
+      assert.throws(
+        () => readResourceBytes(store.db, store.root, published.resource.ref, 'local', MAX_REGISTER_BYTES),
+        error => error instanceof CatalogError && error.code === 'CATALOG_IO',
+      )
+      assert.deepEqual(confirmDurability(store.db, store.root, [published.resource.ref]), [
+        { ref: published.resource.ref, kind: 'resource', status: 'missing-file' },
+      ])
+      assert.deepEqual(confirmDurability(store.db, store.root, ['not-a-ref']), [
+        { ref: 'not-a-ref', kind: 'resource', status: 'unpublished' },
+      ])
+
+      store.db.prepare('UPDATE catalog_resources SET valid_time = ? WHERE resource_id = ?')
+        .run('{"unexpected":123}', rowIdOfRef(published.resource.ref))
+      assert.throws(
+        () => readVersionRow(store.db, published.resource.ref),
+        error => error instanceof CatalogError && error.code === 'CATALOG_IO',
+      )
+    } finally {
+      store.close()
+    }
   } finally {
     dir.dispose()
   }

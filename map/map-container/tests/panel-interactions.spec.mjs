@@ -75,6 +75,7 @@ registerHooks({
   },
 })
 const { MapTabBody } = await importClient('../src/client/MapTabBody.tsx')
+const { createLayerDataCache } = await importClient('../src/client/layer-data-cache.ts')
 
 const t = (key, params) => {
   const template = en[key] ?? key
@@ -886,7 +887,8 @@ test('the workbench export waits for a live rendered receipt and reports failure
   assert.equal(statusText(), t('workbench.export.failed', { revision: '7' }))
   URL.createObjectURL = blob => { order.push('create'); const url = `blob:fake-${created.length}`; created.push(url); return url }
   await click(exportButton())
-  assert.deepEqual(order.slice(-3), ['create', 'click', 'revoke'], 'the blob is created, clicked, then revoked')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(order.slice(-3), ['create', 'click', 'revoke'], 'the blob is created, clicked, then deferred-revoked')
   assert.ok(statusText().includes('7') && statusText() !== t('workbench.export.failed', { revision: '7' }) && statusText() !== t('workbench.export.renderBlocked'), 'success is reported only after the download fires')
 
   const failureBefore = statusText()
@@ -937,4 +939,341 @@ test('unmounting the workbench releases the pinned frame and the selection on th
   act(() => root.unmount())
   assert.equal(occ.calls.timeFrame.at(-1), null, 'unmount releases the pinned frame')
   assert.ok(occ.calls.highlight.slice(beforeUnmount).some(([id, ids]) => id === 'zones' && ids.size === 0), 'unmount clears the map selection')
+})
+
+test('MapTabBody externalized layer hydration Retry re-fetches failed layer data and clears the banner', async tContext => {
+  const dom = installDom(tContext)
+  const savedResizeObserver = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  }
+  globalThis.HTMLDivElement = dom.window.HTMLDivElement
+  const savedFetch = globalThis.fetch
+  const catalog = createMapSourceCatalog(undefined, 'allow', {})
+  const basemapSelection = catalog.selection('esri-world-imagery').value
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    schemaVersion: 1,
+    sessionId: 'map-retry-session',
+    runtimeEpoch: '66666666-5555-4444-8333-222222222222',
+    mode: 'map',
+    engineWkid: 3857,
+    basemap: {
+      source: basemapSelection.basemap,
+      nativeEpoch: '77777777-6666-4555-8444-333333333333',
+      layerKind: 'arcgis-tile',
+      transport: 'public-preset',
+      presetId: basemapSelection.basemap.id,
+    },
+    labels: null,
+    earlyImagery: null,
+    display: { labelsVisible: false, recentVisible: true, recentOpacity: 1, earlyVisible: false },
+  }), { status: 200, headers: { 'content-type': 'application/json' } })
+  tContext.after(() => {
+    globalThis.fetch = savedFetch
+    if (savedResizeObserver === undefined) delete globalThis.ResizeObserver
+    else globalThis.ResizeObserver = savedResizeObserver
+  })
+  let attempts = 0
+  const featureCollection = {
+    type: 'FeatureCollection',
+    features: [{ type: 'Feature', id: 'f1', geometry: { type: 'Point', coordinates: [116.4, 39.9] }, properties: {} }],
+  }
+  const cache = createLayerDataCache({
+    fetchImpl: async () => {
+      attempts += 1
+      if (attempts === 1) return new Response('boom', { status: 500 })
+      return new Response(JSON.stringify(featureCollection), { status: 200, headers: { 'content-type': 'application/geo+json' } })
+    },
+  })
+  const wire = {
+    ...wireOf([{
+      id: 'ext-layer',
+      name: 'External Layer',
+      visible: true,
+      opacity: 1,
+      sourceCrs: 'EPSG:4326',
+      dataRef: { kind: 'catalog-artifact', ref: 'res-ext@v1', digest: 'sha256:ext', byteLength: 2048, mediaType: 'application/geo+json' },
+    }], 7),
+    basemap: basemapSelection,
+  }
+  const root = createRoot(dom.container)
+  dom.roots.push(root)
+  act(() => {
+    root.render(createElement(MapTabBody, {
+      sessionId: 'map-retry-session',
+      useTabInfo: () => ({ tab: { id: 'tab-retry' } }),
+      useProjection: () => wire,
+      useResource: () => ({ status: 'loading', value: undefined, failure: undefined }),
+      t,
+      layerDataCache: cache,
+    }))
+  })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  assert.equal(attempts, 1)
+  const retryButton = dom.container.querySelector('[data-map-source-error] button')
+  assert.ok(retryButton, 'failed externalized hydration renders the source error retry button')
+  await click(retryButton)
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  assert.equal(attempts, 2, 'clicking Retry triggers a fresh hydration load')
+  assert.equal(dom.container.querySelector('[data-map-source-error]'), null, 'successful Retry clears the hydration error banner')
+  act(() => root.unmount())
+  dom.roots.splice(dom.roots.indexOf(root), 1)
+})
+
+test('MapTabBody preserves hydration error banner when sibling externalized layers succeed or hit cache', async tContext => {
+  const dom = installDom(tContext)
+  const savedResizeObserver = globalThis.ResizeObserver
+  const savedHtmlDivElement = Object.getOwnPropertyDescriptor(globalThis, 'HTMLDivElement')
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  }
+  globalThis.HTMLDivElement = dom.window.HTMLDivElement
+  const savedFetch = globalThis.fetch
+  const catalog = createMapSourceCatalog(undefined, 'allow', {})
+  const basemapSelection = catalog.selection('esri-world-imagery').value
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    schemaVersion: 1,
+    sessionId: 'map-sibling-session',
+    runtimeEpoch: '66666666-5555-4444-8333-222222222222',
+    mode: 'map',
+    engineWkid: 3857,
+    basemap: {
+      source: basemapSelection.basemap,
+      nativeEpoch: '77777777-6666-4555-8444-333333333333',
+      layerKind: 'arcgis-tile',
+      transport: 'public-preset',
+      presetId: basemapSelection.basemap.id,
+    },
+    labels: null,
+    earlyImagery: null,
+    display: { labelsVisible: false, recentVisible: true, recentOpacity: 1, earlyVisible: false },
+  }), { status: 200, headers: { 'content-type': 'application/json' } })
+  tContext.after(() => {
+    globalThis.fetch = savedFetch
+    if (savedResizeObserver === undefined) delete globalThis.ResizeObserver
+    else globalThis.ResizeObserver = savedResizeObserver
+    if (savedHtmlDivElement === undefined) delete globalThis.HTMLDivElement
+    else Object.defineProperty(globalThis, 'HTMLDivElement', savedHtmlDivElement)
+  })
+  const collectionOf = id => ({
+    type: 'FeatureCollection',
+    features: [{ type: 'Feature', id, geometry: { type: 'Point', coordinates: [116.4, 39.9] }, properties: {} }],
+  })
+  const failRef = { kind: 'catalog-artifact', ref: 'res-fail@v1', digest: 'sha256:fail', byteLength: 1024, mediaType: 'application/geo+json' }
+  const okRef = { kind: 'catalog-artifact', ref: 'res-ok@v1', digest: 'sha256:ok', byteLength: 1024, mediaType: 'application/geo+json' }
+  const cachedRef = { kind: 'catalog-artifact', ref: 'res-cached@v1', digest: 'sha256:cached', byteLength: 1024, mediaType: 'application/geo+json' }
+  let failAttempts = 0
+  let okAttempts = 0
+  const cache = createLayerDataCache({
+    fetchImpl: async url => {
+      if (String(url).includes('res-cached%40v1')) {
+        return new Response(JSON.stringify(collectionOf('f-cached')), { status: 200, headers: { 'content-type': 'application/geo+json' } })
+      }
+      if (String(url).includes('res-fail%40v1')) {
+        failAttempts += 1
+        if (failAttempts === 1) return new Response('boom', { status: 500 })
+        return new Response(JSON.stringify(collectionOf('f-fail')), { status: 200, headers: { 'content-type': 'application/geo+json' } })
+      }
+      if (String(url).includes('res-ok%40v1')) {
+        okAttempts += 1
+        await new Promise(resolve => setTimeout(resolve, 25))
+        return new Response(JSON.stringify(collectionOf('f-ok')), { status: 200, headers: { 'content-type': 'application/geo+json' } })
+      }
+      return new Response('not found', { status: 404 })
+    },
+  })
+  await cache.load('map-sibling-session', cachedRef)
+  assert.notEqual(cache.getCached(cachedRef), undefined)
+
+  const wire = {
+    ...wireOf([
+      { id: 'art-fail', name: 'Fail Layer', visible: true, opacity: 1, sourceCrs: 'EPSG:4326', dataRef: failRef },
+      { id: 'art-ok', name: 'Ok Layer', visible: true, opacity: 1, sourceCrs: 'EPSG:4326', dataRef: okRef },
+      { id: 'art-cached', name: 'Cached Layer', visible: true, opacity: 1, sourceCrs: 'EPSG:4326', dataRef: cachedRef },
+    ], 7),
+    basemap: basemapSelection,
+  }
+  const root = createRoot(dom.container)
+  dom.roots.push(root)
+  act(() => {
+    root.render(createElement(MapTabBody, {
+      sessionId: 'map-sibling-session',
+      useTabInfo: () => ({ tab: { id: 'tab-sibling' } }),
+      useProjection: () => wire,
+      useResource: () => ({ status: 'loading', value: undefined, failure: undefined }),
+      t,
+      layerDataCache: cache,
+    }))
+  })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+  assert.equal(failAttempts, 1)
+  assert.equal(okAttempts, 1)
+  assert.notEqual(cache.getCached(okRef), undefined, 'sibling ok layer still hydrates into cache')
+  assert.equal(cache.getCached(failRef), undefined, 'failed layer remains un-hydrated')
+  const retryButton = dom.container.querySelector('[data-map-source-error] button')
+  assert.ok(retryButton, 'sibling cache-hit and late success do not clear failed layer banner')
+  await click(retryButton)
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)) })
+  assert.equal(failAttempts, 2, 'clicking Retry re-fetches the failed layer')
+  assert.notEqual(cache.getCached(failRef), undefined)
+  assert.equal(dom.container.querySelector('[data-map-source-error]'), null, 'banner clears once every failed active key succeeds')
+  act(() => root.unmount())
+  dom.roots.splice(dom.roots.indexOf(root), 1)
+})
+
+test('MapTabBody clears hydration error banner when the failed externalized layer is removed', async tContext => {
+  const dom = installDom(tContext)
+  const savedResizeObserver = globalThis.ResizeObserver
+  const savedHtmlDivElement = Object.getOwnPropertyDescriptor(globalThis, 'HTMLDivElement')
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  }
+  globalThis.HTMLDivElement = dom.window.HTMLDivElement
+  const savedFetch = globalThis.fetch
+  const catalog = createMapSourceCatalog(undefined, 'allow', {})
+  const basemapSelection = catalog.selection('esri-world-imagery').value
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    schemaVersion: 1,
+    sessionId: 'map-remove-session',
+    runtimeEpoch: '66666666-5555-4444-8333-222222222222',
+    mode: 'map',
+    engineWkid: 3857,
+    basemap: {
+      source: basemapSelection.basemap,
+      nativeEpoch: '77777777-6666-4555-8444-333333333333',
+      layerKind: 'arcgis-tile',
+      transport: 'public-preset',
+      presetId: basemapSelection.basemap.id,
+    },
+    labels: null,
+    earlyImagery: null,
+    display: { labelsVisible: false, recentVisible: true, recentOpacity: 1, earlyVisible: false },
+  }), { status: 200, headers: { 'content-type': 'application/json' } })
+  tContext.after(() => {
+    globalThis.fetch = savedFetch
+    if (savedResizeObserver === undefined) delete globalThis.ResizeObserver
+    else globalThis.ResizeObserver = savedResizeObserver
+    if (savedHtmlDivElement === undefined) delete globalThis.HTMLDivElement
+    else Object.defineProperty(globalThis, 'HTMLDivElement', savedHtmlDivElement)
+  })
+  const failRef = { kind: 'catalog-artifact', ref: 'res-fail-rm@v1', digest: 'sha256:failrm', byteLength: 1024, mediaType: 'application/geo+json' }
+  const okRef = { kind: 'catalog-artifact', ref: 'res-ok-rm@v1', digest: 'sha256:okrm', byteLength: 1024, mediaType: 'application/geo+json' }
+  const cache = createLayerDataCache({
+    fetchImpl: async url => {
+      if (String(url).includes('res-fail-rm%40v1')) return new Response('boom', { status: 500 })
+      return new Response(JSON.stringify({
+        type: 'FeatureCollection',
+        features: [{ type: 'Feature', id: 'f-ok', geometry: { type: 'Point', coordinates: [116.4, 39.9] }, properties: {} }],
+      }), { status: 200, headers: { 'content-type': 'application/geo+json' } })
+    },
+  })
+  let currentWire = {
+    ...wireOf([
+      { id: 'art-fail', name: 'Fail Layer', visible: true, opacity: 1, sourceCrs: 'EPSG:4326', dataRef: failRef },
+      { id: 'art-ok', name: 'Ok Layer', visible: true, opacity: 1, sourceCrs: 'EPSG:4326', dataRef: okRef },
+    ], 7),
+    basemap: basemapSelection,
+  }
+  const renderProps = () => ({
+    sessionId: 'map-remove-session',
+    useTabInfo: () => ({ tab: { id: 'tab-remove' } }),
+    useProjection: () => currentWire,
+    useResource: () => ({ status: 'loading', value: undefined, failure: undefined }),
+    t,
+    layerDataCache: cache,
+  })
+  const root = createRoot(dom.container)
+  dom.roots.push(root)
+  act(() => { root.render(createElement(MapTabBody, renderProps())) })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 25)) })
+  assert.ok(dom.container.querySelector('[data-map-source-error]'), 'failed layer shows hydration error banner')
+  currentWire = {
+    ...wireOf([
+      { id: 'art-ok', name: 'Ok Layer', visible: true, opacity: 1, sourceCrs: 'EPSG:4326', dataRef: okRef },
+    ], 8),
+    basemap: basemapSelection,
+  }
+  act(() => { root.render(createElement(MapTabBody, renderProps())) })
+  await flush()
+  assert.equal(dom.container.querySelector('[data-map-source-error]'), null, 'removing the failed layer prunes its failure key and clears the banner')
+  act(() => root.unmount())
+  dom.roots.splice(dom.roots.indexOf(root), 1)
+})
+
+test('BasemapSection opacity slider submits once per change event', async tContext => {
+  const dom = installDom(tContext)
+  const catalog = createMapSourceCatalog(undefined, 'allow', {})
+  const submitted = []
+  const page = {
+    schemaVersion: 1,
+    catalogVersion: 'fixture',
+    canChange: true,
+    context: { provider: null, at: null, zoom: null },
+    sources: [...catalog.list().sources],
+    nextCursor: null,
+  }
+  const wire = {
+    ...wireOf([]),
+    basemap: catalog.selection('esri-world-imagery', 'amap-imagery-labels').value,
+    imageryDisplay: { labelsVisible: true, recentVisible: true, recentOpacity: 1, earlyVisible: false, earlySource: null },
+  }
+  const { container } = mountPanel(dom, panelProps(wire, {
+    changeSubmit: async input => { submitted.push(input); return { ok: true, revision: input.revision + 1 } },
+    useResource: () => ({ status: 'live', value: page, failure: undefined }),
+  }))
+  const recentRow = container.querySelector('[data-map-imagery-row][data-imagery-kind="recent"]')
+  await click(recentRow.querySelector('button[aria-haspopup="dialog"]'))
+  await flush()
+  const slider = dom.window.document.querySelector('[data-map-imagery-opacity]')
+  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
+  await act(async () => {
+    setter.call(slider, '0.6')
+    slider.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    slider.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+  })
+  await flush()
+  assert.equal(submitted.length, 1, 'input followed by change submits once without duplicate writes')
+  assert.equal(submitted[0].change.display.recentOpacity, 0.6)
+})
+
+test('Workbench recomputes timeline on feature timestamp change and localizes timeline errors and non-class bins', async tContext => {
+  const dom = installDom(tContext)
+  const occ = wbOccurrence()
+  const timeStyle = scoreStyle({
+    timeBinding: { timeField: 'at', timezone: 'UTC', granularity: 'day', window: { from: '2026-01-01T00:00:00Z', to: '2026-01-03T00:00:00Z' } },
+  })
+  const layerA = wbLayer('zones', [
+    wbFeature(5, '2026-01-01T06:00:00Z', 'f1'),
+    wbFeature(-5, '2026-01-01T06:00:00Z', 'f-under'),
+    wbFeature(95, '2026-01-01T06:00:00Z', 'f-over'),
+    wbFeature(null, '2026-01-01T06:00:00Z', 'f-miss'),
+  ], timeStyle)
+  const { container, root } = mountPanel(dom, wbProps(wireOf([layerA], 7), () => occ.stub), Workbench)
+  const chartLabels = [...container.querySelectorAll('[data-workbench-chart] button')].map(btn => btn.getAttribute('aria-label') ?? '')
+  assert.ok(chartLabels.some(label => label.includes(t('workbench.chart.binMissing', { count: '1' }))))
+  assert.ok(chartLabels.some(label => label.includes(t('workbench.chart.binUnderflow', { count: '1' }))))
+  assert.ok(chartLabels.some(label => label.includes(t('workbench.chart.binOverflow', { count: '1' }))))
+  assert.equal(container.querySelector('[data-workbench-timeline]')?.textContent.includes(t('workbench.timeline.unoccupied')), false,
+    'frame 1 is initially occupied')
+
+  const layerChangedTs = wbLayer('zones', [
+    wbFeature(5, '2026-01-02T06:00:00Z', 'f1'),
+    wbFeature(-5, '2026-01-02T06:00:00Z', 'f-under'),
+    wbFeature(95, '2026-01-02T06:00:00Z', 'f-over'),
+    wbFeature(null, '2026-01-02T06:00:00Z', 'f-miss'),
+  ], timeStyle)
+  act(() => { root.render(createElement(Workbench, wbProps(wireOf([layerChangedTs], 8), () => occ.stub))) })
+  assert.equal(container.querySelector('[data-workbench-timeline]')?.textContent.includes(t('workbench.timeline.unoccupied')), true,
+    'timestamp digest change updates observedKey and recomputes frame occupancy')
+
+  const badTimeStyle = scoreStyle({
+    timeBinding: { timeField: 'at', timezone: 'UTC', granularity: 'day', window: { from: '2026-01-05T00:00:00Z', to: '2026-01-01T00:00:00Z' } },
+  })
+  act(() => { root.render(createElement(Workbench, wbProps(wireOf([wbLayer('zones', [wbFeature(5, '2026-01-01T06:00:00Z', 'f1')], badTimeStyle)], 9), () => occ.stub))) })
+  const errorNode = container.querySelector('[data-workbench-error][role="alert"]')
+  assert.ok(errorNode, 'timeline error renders in role="alert"')
+  assert.ok(errorNode.textContent.includes(t('workbench.timeline.error', { code: '' }).trim()))
 })

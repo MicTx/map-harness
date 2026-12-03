@@ -27,7 +27,7 @@ function rowOf(cells: readonly string[]): string {
 /**
  * Serialize one WGS84 point collection as CSV text bytes.
  * @param collection - canonical WGS84 FeatureCollection.
- * @param options - serialization context (kept for symmetry with the other
+ * @param _options - serialization context (kept for symmetry with the other
  *   serializers; the CSV bytes carry no document name).
  * @returns UTF-8 bytes with a leading BOM.
  * @throws {SpatialError} `GEOMETRY_UNSUPPORTED` when a feature carries a

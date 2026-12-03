@@ -99,17 +99,24 @@ export function selectSlot(input: LbsSelectionInput): LbsSlotChoice | undefined 
  * @param outcome - classified vendor outcome.
  * @param now - current epoch milliseconds.
  * @param cooldownScale - multiplier applied to the outcome's cooldown.
+ * @param options - optional counter controls (`countUse` defaults to `true`).
  * @returns a new pool section with updated health.
  */
 export function reportOutcome(
-  pool: LbsVendorPool, slotId: string, outcome: LbsKeyOutcome, now: number, cooldownScale: number,
+  pool: LbsVendorPool,
+  slotId: string,
+  outcome: LbsKeyOutcome,
+  now: number,
+  cooldownScale: number,
+  options?: { readonly countUse?: boolean },
 ): LbsVendorPool {
   const previous = pool.health[slotId] ?? emptyHealth()
   const cooldown = Math.round(LBS_COOLDOWN_MS[outcome] * cooldownScale)
+  const countUse = options?.countUse ?? true
   const health: LbsKeyHealth = {
     lastOutcome: outcome,
     cooldownUntil: cooldown > 0 ? now + cooldown : undefined,
-    useCount: previous.useCount + 1,
+    useCount: previous.useCount + (countUse ? 1 : 0),
     lastUsedAt: now,
   }
   return { ...pool, health: { ...pool.health, [slotId]: health } }

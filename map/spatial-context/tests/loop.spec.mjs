@@ -361,23 +361,26 @@ test('compaction hiding the baseline rebuilds a full bounded baseline on the nex
 })
 
 test('reject and empty-first-step never inject and never start a model request', async () => {
-  for (const mode of ['reject', 'empty-first']) {
-    gate.mode = mode
-    const adapter = new ScriptAdapter([])
-    const { ctx, agent } = await harness(adapter)
-    try {
-      agent.followup(createUserMessage({ content: [{ type: 'text', text: GOAL_TEXT }], source: { kind: 'user' } }))
-      await waitForIdle(ctx, agent)
-      assert.equal(adapter.requests.length, 0, `${mode}: the loop spent no model call`)
-      assert.equal(logSnapshotMessages(agent.session).length, 0, `${mode}: nothing was injected`)
-      const frame = frameOf(ctx, agent)
-      assert.equal(frame.goal, null, `${mode}: the claimed message never entered, so no goal committed`)
-      assert.equal(frame.injections.length, 0)
-    } finally {
-      await ctx.fiber.dispose()
+  try {
+    for (const mode of ['reject', 'empty-first']) {
+      gate.mode = mode
+      const adapter = new ScriptAdapter([])
+      const { ctx, agent } = await harness(adapter)
+      try {
+        agent.followup(createUserMessage({ content: [{ type: 'text', text: GOAL_TEXT }], source: { kind: 'user' } }))
+        await waitForIdle(ctx, agent)
+        assert.equal(adapter.requests.length, 0, `${mode}: the loop spent no model call`)
+        assert.equal(logSnapshotMessages(agent.session).length, 0, `${mode}: nothing was injected`)
+        const frame = frameOf(ctx, agent)
+        assert.equal(frame.goal, null, `${mode}: the claimed message never entered, so no goal committed`)
+        assert.equal(frame.injections.length, 0)
+      } finally {
+        await ctx.fiber.dispose()
+      }
     }
+  } finally {
+    gate.mode = 'pass'
   }
-  gate.mode = 'pass'
 })
 
 test('cancelling before admission commits no goal, no plan, and no injection', async () => {
@@ -607,3 +610,90 @@ test('decision_update accepts string-encoded json arguments and names a malforme
 function staleText(result) {
   return result.content.map(block => block.text ?? '').join('\n')
 }
+
+test('spatialContext plugin awaits service unprovide on dispose and validates budget bounds at load', async () => {
+  const ctx = new Context()
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjectionRegistry)
+
+  await assert.rejects(
+    async () => { await ctx.plugin(spatialContext, { budget: { maxMetaBytes: 0 } }) },
+    /budget\.maxMetaBytes must be a positive integer/,
+  )
+  await assert.rejects(
+    async () => { await ctx.plugin(spatialContext, { budget: { maxScanFeatures: -5 } }) },
+    /budget\.maxScanFeatures must be a positive integer/,
+  )
+
+  let unprovideResolved = false
+  const originalProvide = ctx.reflect.provide.bind(ctx.reflect)
+  ctx.reflect.provide = (name, value) => {
+    const inner = originalProvide(name, value)
+    return async () => {
+      await new Promise(resolve => setTimeout(resolve, 15))
+      unprovideResolved = true
+      return inner()
+    }
+  }
+  await ctx.plugin(spatialContext, {})
+  assert.ok(ctx.spatialContext)
+  await ctx.fiber.dispose()
+  assert.equal(unprovideResolved, true, 'ctx.fiber.dispose() awaits unprovide() completion')
+})
+
+test('agent plugin rejects invalid budget bounds and prunes map_observe after >16 distinct tools', async () => {
+  const ctx = new Context()
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(spatialContext, {})
+  try {
+    assert.throws(
+      () => spatialContextAgent.apply(ctx, { budget: { maxContextBytes: 0 } }),
+      /budget\.maxContextBytes must be a positive integer/,
+    )
+    const { imageOffloadProjection } = await import('../../../packages/compaction/compaction-image-offload/src/projection.ts')
+    ctx.sessions.registerMessageProjection(imageOffloadProjection)
+    spatialContextAgent.apply(ctx, {})
+
+    const session = ctx.sessions.create(SessionId('agent-prune-after-16'))
+    for (const [index, obsId] of ['obs-a', 'obs-b'].entries()) {
+      const callId = `obs-${index}`
+      session.append('tool/call', { turn: 1, step: index + 1, callId, name: 'map_observe', arguments: '{}' })
+      session.append('tool/result', {
+        turn: 1,
+        message: createToolResultMessage({
+          callId: ToolCallId(callId),
+          content: [
+            { type: 'text', text: JSON.stringify({ observationId: obsId }) },
+            { type: 'image', mediaType: 'image/png', data: Buffer.from(obsId).toString('base64') },
+          ],
+          isError: false,
+        }),
+        meta: { kind: 'map-observation', schemaVersion: 4, record: { observationId: obsId } },
+      }, { surfaceOp: 'append' })
+    }
+    const otherTools = [
+      'map_add_layer', 'map_draw', 'map_remove_layer', 'map_set_view',
+      'map_fit_view', 'map_set_mode', 'map_set_basemap', 'map_set_imagery',
+      'map_list_basemaps', 'map_get_state', 'map_locate', 'map_use',
+      'map_markup', 'map_edit_annotation', 'map_refine_aoi', 'map_apply_patch',
+      'map_undo',
+    ]
+    for (const [index, tool] of otherTools.entries()) {
+      session.append('tool/call', { turn: 2, step: index + 3, callId: `other-${index}`, name: tool, arguments: '{}' })
+    }
+    const frame = ctx.spatialContext.frameOf(session)
+    assert.equal(frame.seenTools.includes('map_observe'), false)
+    assert.equal(frame.hasObservedMap, true)
+
+    await ctx.waterfall('agent/pre-step', {
+      agent: { session },
+      messages: [],
+      step: 2,
+      signal: new AbortController().signal,
+    }, async () => ({ kind: 'enter', messages: [] }))
+    assert.equal(session.snapshotEvents().filter(e => e.type === 'image/offload').length, 1, 'pruning ran despite seenTools eviction')
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})

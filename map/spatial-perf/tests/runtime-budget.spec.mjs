@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import {
+  MAX_SESSION_LEDGERS,
   SPATIAL_PERF_SERVICE,
   PerfBudgetRefusal,
   apply,
@@ -93,4 +94,38 @@ test('scale store enforces spatial-perf admissionGate before committing ingest o
 
 test('createSpatialPerfService rejects invalid budget bounds loudly at load', () => {
   assert.throws(() => createSpatialPerfService({ budgets: { maxScanRows: 0 } }), /spatial-perf config invalid/)
+  assert.throws(() => createSpatialPerfService({ budgets: [] }), /config\.budgets must be a plain object/)
+  assert.throws(() => createSpatialPerfService({ budgets: null }), /config\.budgets must be a plain object/)
+})
+
+test('apply forwards unprovide promise, clears ledgers on dispose, and bounds ledger capacity', async () => {
+  let unprovided = false
+  const cleanups = []
+  const service = apply({
+    reflect: {
+      provide() {
+        return async () => {
+          await Promise.resolve()
+          unprovided = true
+        }
+      },
+    },
+    effect(fn) {
+      const cleanup = fn()
+      if (typeof cleanup === 'function') cleanups.push(cleanup)
+    },
+  })
+
+  service.commitSpend('session-1', { sessionBytes: 100, steps: 1 })
+  assert.equal(service.accumulatedFor('session-1').sessionBytes, 100)
+
+  // Fill past MAX_SESSION_LEDGERS and verify the oldest unaccessed session is evicted.
+  for (let i = 0; i < MAX_SESSION_LEDGERS; i += 1) {
+    service.commitSpend(`fill-${i}`, { sessionBytes: 50 })
+  }
+  assert.equal(service.accumulatedFor('session-1').sessionBytes, 0, 'oldest session ledger was evicted at cap')
+
+  for (const cleanup of cleanups) await cleanup()
+  assert.equal(unprovided, true, 'cleanup awaits unprovide()')
+  assert.equal(service.accumulatedFor('fill-0').sessionBytes, 0, 'dispose clears retained session ledgers')
 })

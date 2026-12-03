@@ -19,6 +19,7 @@ import {
   MAX_OVERRIDE_FEATURE_IDS,
   SYMBOL_PRESETS,
   imagerySpecOf,
+  isValidAnnotationGeometry,
   legendOfSymbol,
   normalizeImageryTemplate,
   overridesVersionOf,
@@ -297,4 +298,54 @@ test('records without the new fields keep their version token; adding one moves 
   const withLabel = versionedSingle(draft => { draft.label = { field: 'name' } })
   assert.notEqual(withLabel.symbolVersion, legacy.symbolVersion)
   assert.deepEqual(validateSymbolStyle({ ...withLabel, label: { field: 'title' } }).map(issue => issue.code), ['version-mismatch'])
+})
+
+test('validateSymbolStyle rejects null, array, or primitive sub-blocks cleanly without throwing', () => {
+  for (const field of ['point', 'line', 'fill']) {
+    for (const bad of [null, [], 'invalid', 42]) {
+      const issues = validateSymbolStyle({
+        methodVersion: LAYERS_METHOD_VERSION,
+        presentation: 'single',
+        symbolVersion: 'sym-test@v1',
+        [field]: bad,
+      })
+      assert.ok(issues.some(issue => issue.field === field && issue.code === 'not-an-object'), `${field}=${JSON.stringify(bad)}`)
+    }
+  }
+  const badHeatmap = validateSymbolStyle({
+    methodVersion: LAYERS_METHOD_VERSION,
+    presentation: 'heatmap',
+    symbolVersion: 'sym-test@v1',
+    heatmap: [],
+  })
+  assert.ok(badHeatmap.some(issue => issue.field === 'heatmap' && issue.code === 'not-an-object'))
+})
+
+test('validateImagerySpec rejects control characters in attribution', () => {
+  const issues = validateImagerySpec({
+    methodVersion: LAYERS_METHOD_VERSION,
+    urlTemplate: 'https://tiles.example.org/{level}/{row}/{col}.png',
+    attribution: 'Tile\nOwner',
+  })
+  assert.ok(issues.some(issue => issue.field === 'imagery.attribution' && issue.code === 'invalid'))
+})
+
+test('isValidAnnotationGeometry enforces single-ring polygons and finite bounded coordinates', () => {
+  assert.equal(isValidAnnotationGeometry({ type: 'Point', coordinates: [116.4, 39.9] }), true)
+  assert.equal(isValidAnnotationGeometry({ type: 'LineString', coordinates: [[116.4, 39.9], [116.5, 40.0]] }), true)
+  assert.equal(isValidAnnotationGeometry({ type: 'Polygon', coordinates: [[[116.4, 39.9], [116.5, 39.9], [116.5, 40.0], [116.4, 39.9]]] }), true)
+
+  // Multi-ring polygon with hole must be rejected.
+  assert.equal(isValidAnnotationGeometry({
+    type: 'Polygon',
+    coordinates: [
+      [[116.4, 39.9], [116.5, 39.9], [116.5, 40.0], [116.4, 39.9]],
+      [[116.42, 39.92], [116.44, 39.92], [116.44, 39.94], [116.42, 39.92]],
+    ],
+  }), false)
+  // Empty / non-array / out-of-range coordinates.
+  assert.equal(isValidAnnotationGeometry({ type: 'Polygon', coordinates: [] }), false)
+  assert.equal(isValidAnnotationGeometry({ type: 'Point', coordinates: [200, 39.9] }), false)
+  assert.equal(isValidAnnotationGeometry({ type: 'LineString', coordinates: null }), false)
+  assert.equal(isValidAnnotationGeometry(null), false)
 })

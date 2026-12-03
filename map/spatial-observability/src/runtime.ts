@@ -23,12 +23,16 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import {
+  assertInVocabulary,
   DEFAULT_OBS_CAPACITY,
   newTraceId,
   OBSERVABILITY_METHOD_VERSION,
   OBS_DROP_KINDS,
+  OBS_ERROR_CODE_LIST,
+  OBS_FAULT_POINTS,
   OBS_FAULT_POINT_CODES,
   OBS_FAULT_POINT_PLANES,
+  OBS_SEGMENTS,
   operationRefOf,
   validateCorrelation,
   type ObsCorrelation,
@@ -42,7 +46,7 @@ import {
 } from './contract.ts'
 import { ObsLog } from './log.ts'
 import { ObsMetrics } from './metrics.ts'
-import { ObsHealthRegistry } from './health.ts'
+import { ObsHealthRegistry, type ObsPlaneHealth } from './health.ts'
 import { ObsFaultMatrix } from './faults.ts'
 import { buildDiagnosticExport, type ObsDiagnosticExport, type ObsOperationIndexEntry } from './export.ts'
 
@@ -102,10 +106,15 @@ export class ObservabilityRuntime {
   private readonly maxExportBytes: number
   private readonly clock: () => number
   private readonly operations = new Map<string, ObsOperationIndexEntry>()
+  private reportingTelemetryHealth = false
 
   constructor(options: ObservabilityRuntimeOptions = {}) {
     this.clock = options.clock ?? (() => Date.now())
-    this.maxExportBytes = options.maxExportBytes ?? 64 * 1024
+    const maxExportBytes = options.maxExportBytes ?? 64 * 1024
+    if (!Number.isInteger(maxExportBytes) || maxExportBytes < 1) {
+      throw new Error(`maxExportBytes must be a positive integer, got ${String(options.maxExportBytes)}`)
+    }
+    this.maxExportBytes = maxExportBytes
     this.log = new ObsLog({
       capacity: options.logCapacity ?? DEFAULT_OBS_CAPACITY,
       sampleEvery: options.sampleEvery ?? 1,
@@ -116,9 +125,10 @@ export class ObservabilityRuntime {
     this.health = new ObsHealthRegistry({
       clock: this.clock,
       onTransition: transition => {
+        if (this.reportingTelemetryHealth) return
         // Fixed-template audit fact; the transition detail is a short
         // operator-facing string already bounded by the health registry.
-        this.log.emit(transition.to === 'ready' ? 'info' : 'warn', `health plane "${transition.plane}" ${transition.from} -> ${transition.to}`, {
+        this.emit(transition.to === 'ready' ? 'info' : 'warn', `health plane "${transition.plane}" ${transition.from} -> ${transition.to}`, {
           ...(transition.code === undefined ? {} : { code: transition.code }),
           fields: { plane: transition.plane, detail: transition.detail },
         })
@@ -127,7 +137,8 @@ export class ObservabilityRuntime {
     this.faults = new ObsFaultMatrix({
       clock: this.clock,
       onInjection: injection => {
-        this.log.emit('audit', `fault injected at "${injection.point}" (${injection.code})`, {
+        if (injection.correlation !== undefined) this.touchOperation(injection.correlation)
+        this.emit('audit', `fault injected at "${injection.point}" (${injection.code})`, {
           code: injection.code,
           ...(injection.correlation === undefined ? {} : { correlation: injection.correlation }),
           fields: { remaining: injection.remaining },
@@ -148,7 +159,10 @@ export class ObservabilityRuntime {
     return this.als.run(this.resolveCorrelation(input), body)
   }
 
-  /** The active ambient correlation, or `undefined` outside any scope. */
+  /**
+   * The active ambient correlation, or `undefined` outside any scope.
+   * @returns the active {@link ObsCorrelation}, or `undefined`.
+   */
   current(): ObsCorrelation | undefined {
     return this.als.getStore()
   }
@@ -156,6 +170,9 @@ export class ObservabilityRuntime {
   /**
    * Emit one log record under the ambient correlation (explicit `correlation`
    * overrides).
+   * @param level - the closed log level.
+   * @param message - short static fact message.
+   * @param options - optional code, correlation override, caller fields, and `forceKeep`.
    * @returns the stored record, or `undefined` when sampling or capacity dropped it.
    */
   emit(
@@ -175,21 +192,50 @@ export class ObservabilityRuntime {
   }
 
   /**
-   * Observe one segment's wall-clock cost around one function: the latency
+   * Observe one async segment's wall-clock cost around a promise-returning function:
+   * the latency series records the settled duration (rejection records too, then rethrows).
+   * @param segment - the closed segment name.
+   * @param body - the measured function returning a thenable.
+   * @returns a promise resolving to the function's settled result.
+   */
+  measure<T>(segment: ObsSegment, body: () => PromiseLike<T>): Promise<T>
+  /**
+   * Observe one synchronous segment's wall-clock cost around one function: the latency
    * series records the observation (a throw records it too, then rethrows
    * the original error — a slow failure is still a measured segment).
    * @param segment - the closed segment name.
    * @param body - the measured function.
    * @returns the function's result.
    */
-  measure<T>(segment: ObsSegment, body: () => T): T {
+  measure<T>(segment: ObsSegment, body: () => T): T
+  measure<T>(segment: ObsSegment, body: () => T | PromiseLike<T>): T | Promise<T> {
+    assertInVocabulary(segment, OBS_SEGMENTS, 'segment')
     const startedAt = process.hrtime.bigint()
-    try {
-      return body()
-    } finally {
+    const record = (): void => {
       const wallMs = Number(process.hrtime.bigint() - startedAt) / 1e6
       this.metrics.observe('obs_segment_latency_ms', wallMs, { segment })
     }
+    let result: T | PromiseLike<T>
+    try {
+      result = body()
+    } catch (error) {
+      record()
+      throw error
+    }
+    if (isPromiseLike(result)) {
+      return Promise.resolve(result).then(
+        value => {
+          record()
+          return value
+        },
+        error => {
+          record()
+          throw error
+        },
+      )
+    }
+    record()
+    return result
   }
 
   /**
@@ -214,7 +260,7 @@ export class ObservabilityRuntime {
       if (options.code === undefined) {
         throw new Error(`a ${outcome} settlement must carry a closed error code`)
       }
-      this.log.emit(outcome === 'failed' ? 'error' : 'warn', `operation on plane "${plane}" settled ${outcome}`, {
+      this.emit(outcome === 'failed' ? 'error' : 'warn', `operation on plane "${plane}" settled ${outcome}`, {
         code: options.code,
         ...(correlation === undefined ? {} : { correlation }),
         fields: { plane },
@@ -243,13 +289,27 @@ export class ObservabilityRuntime {
    * {@link reportOutcome} — a caller counts the failed operation exactly
    * once, choosing `failed` or `outcome_unknown` as the record supports.
    * @param point - the fault point that fired.
-   * @param correlation - ambient default.
+   * @param correlationOrOptions - optional ambient correlation override or `{ code, correlation }` options.
+   * @param options - optional `{ code }` override when passing `correlation` as the second argument.
    */
-  reportFault(point: ObsFaultPoint, correlation?: ObsCorrelation): void {
-    const code = OBS_FAULT_POINT_CODES[point]
-    const resolved = correlation ?? this.current()
+  reportFault(
+    point: ObsFaultPoint,
+    correlationOrOptions?: ObsCorrelation | { readonly code?: ObsErrorCode; readonly correlation?: ObsCorrelation },
+    options?: { readonly code?: ObsErrorCode },
+  ): void {
+    assertInVocabulary(point, OBS_FAULT_POINTS, 'fault point')
+    const explicitCorrelation = isObsCorrelation(correlationOrOptions)
+      ? correlationOrOptions
+      : correlationOrOptions?.correlation
+    const requestedCode = isObsCorrelation(correlationOrOptions)
+      ? options?.code
+      : correlationOrOptions?.code ?? options?.code
+    const code = requestedCode ?? OBS_FAULT_POINT_CODES[point]
+    assertInVocabulary(code, OBS_ERROR_CODE_LIST, 'fault code')
+    const resolved = explicitCorrelation ?? this.current()
+    if (resolved !== undefined) this.touchOperation(resolved)
     this.metrics.counter('obs_fault_injections_total', { code })
-    this.log.emit('error', `fault point "${point}" fired (${code})`, {
+    this.emit('error', `fault point "${point}" fired (${code})`, {
       code,
       ...(resolved === undefined ? {} : { correlation: resolved }),
       fields: { plane: OBS_FAULT_POINT_PLANES[point] },
@@ -260,12 +320,16 @@ export class ObservabilityRuntime {
    * The telemetry plane's own health: whether any log/metric drop or sink
    * failure happened, with the exact per-kind counts. Never throws;
    * degraded telemetry is a recorded fact, not an error path.
+   * @returns degradation flag, per-kind drop counts, and total drops.
    */
   telemetryHealth(): { degraded: boolean; drops: Readonly<Record<string, number>>; totalDrops: number } {
     const logDrops = this.log.dropCounts()
     const metricDrops = this.metrics.droppedObservations
-    const drops: Record<string, number> = Object.fromEntries(OBS_DROP_KINDS.map(kind => [kind, logDrops[kind] ?? 0]))
-    drops.metric = metricDrops
+    const drops: Record<string, number> = Object.fromEntries(OBS_DROP_KINDS.map(kind => [
+      kind,
+      (logDrops[kind] ?? 0) + this.metrics.counterValue('obs_telemetry_dropped_total', { kind }),
+    ]))
+    drops.metric = (drops.metric ?? 0) + metricDrops
     const totalDrops = Object.values(drops).reduce((sum, value) => sum + value, 0)
     return { degraded: totalDrops > 0, drops, totalDrops }
   }
@@ -278,21 +342,27 @@ export class ObservabilityRuntime {
    * never touched either way.
    * @returns the process plane's resulting health.
    */
-  reportTelemetryHealth() {
+  reportTelemetryHealth(): ObsPlaneHealth {
     const health = this.telemetryHealth()
-    if (!health.degraded) {
-      return this.health.report('process', 'ready', { detail: 'telemetry clean' })
+    this.reportingTelemetryHealth = true
+    try {
+      if (!health.degraded) {
+        return this.health.report('process', 'ready', { detail: 'telemetry clean' })
+      }
+      const detail = `telemetry dropped: ${Object.entries(health.drops)
+        .filter(([, count]) => count > 0)
+        .map(([kind, count]) => `${kind}=${count}`)
+        .join(', ')}`
+      return this.health.report('process', 'degraded', { detail, code: 'TELEMETRY_DEGRADED' })
+    } finally {
+      this.reportingTelemetryHealth = false
     }
-    const detail = `telemetry dropped: ${Object.entries(health.drops)
-      .filter(([, count]) => count > 0)
-      .map(([kind, count]) => `${kind}=${count}`)
-      .join(', ')}`
-    return this.health.report('process', 'degraded', { detail, code: 'TELEMETRY_DEGRADED' })
   }
 
   /**
    * Assemble the bounded sanitized diagnostic export.
    * @param options - `maxBytes` override for this one export.
+   * @returns the export document, formatted JSON text, and UTF-8 byte length.
    */
   exportDiagnostic(options: { maxBytes?: number } = {}): { document: ObsDiagnosticExport; json: string; bytes: number } {
     const result = buildDiagnosticExport(
@@ -363,6 +433,15 @@ export class ObservabilityRuntime {
     if (entry === undefined) return
     entry.logCounts = { ...entry.logCounts, [level]: (entry.logCounts[level] ?? 0) + 1 }
   }
+}
+
+function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
+  return value !== null && (typeof value === 'object' || typeof value === 'function')
+    && typeof (value as { then?: unknown }).then === 'function'
+}
+
+function isObsCorrelation(value: unknown): value is ObsCorrelation {
+  return typeof value === 'object' && value !== null && 'operationRef' in value && 'traceId' in value
 }
 
 /**

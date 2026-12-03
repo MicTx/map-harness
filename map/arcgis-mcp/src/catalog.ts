@@ -66,7 +66,21 @@ async function executeMapTool(
   } catch (error: unknown) {
     if (context.mcpReq.signal.aborted) throw error
     const message = error instanceof Error ? error.message : String(error)
-    return { isError: true, content: [{ type: 'text', text: message }] }
+    const code = typeof error === 'object' && error !== null && 'code' in error && typeof (error as { readonly code?: unknown }).code === 'string'
+      ? (error as { readonly code: string }).code
+      : undefined
+    const name = error instanceof Error && error.name ? error.name : 'Error'
+    return {
+      isError: true,
+      content: [{ type: 'text', text: message }],
+      _meta: {
+        error: {
+          name,
+          ...(code === undefined ? {} : { code }),
+          message,
+        },
+      },
+    }
   }
 }
 

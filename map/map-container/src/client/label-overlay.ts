@@ -50,6 +50,7 @@ export interface LabelOverlay {
 export function createLabelOverlay(holder: HTMLDivElement, hooks: LabelOverlayHooks = {}): LabelOverlay {
   const document = holder.ownerDocument ?? undefined
   let root: HTMLDivElement | undefined
+  let clusterRoot: HTMLDivElement | undefined
   let drawn: readonly PlacedLabel[] = []
   let drawnClusters: readonly ClusterBadge[] = []
   let byKey = new Map<string, HTMLElement>()
@@ -58,6 +59,7 @@ export function createLabelOverlay(holder: HTMLDivElement, hooks: LabelOverlayHo
     setSuspended(suspended) {
       hidden = suspended
       if (root !== undefined) root.style.visibility = hidden ? 'hidden' : 'visible'
+      if (clusterRoot !== undefined) clusterRoot.style.visibility = hidden ? 'hidden' : 'visible'
     },
     render(labels, clusters = []) {
       drawn = labels
@@ -70,7 +72,14 @@ export function createLabelOverlay(holder: HTMLDivElement, hooks: LabelOverlayHo
         root.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:0'
         holder.appendChild(root)
       }
+      if (clusterRoot === undefined) {
+        clusterRoot = document.createElement('div')
+        clusterRoot.setAttribute('data-map-label-clusters', '')
+        clusterRoot.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:0'
+        holder.appendChild(clusterRoot)
+      }
       root.style.visibility = hidden ? 'hidden' : 'visible'
+      clusterRoot.style.visibility = hidden ? 'hidden' : 'visible'
       const previous = byKey
       byKey = new Map()
       const items = labels.map(label => {
@@ -106,10 +115,12 @@ export function createLabelOverlay(holder: HTMLDivElement, hooks: LabelOverlayHo
         byKey.set(label.key, item)
         return item
       })
-      // Badges are the only hit-testable content: the overlay root and the
-      // labels stay pointer-transparent so gestures reach the map beneath.
+      // Badges are the only hit-testable content: placed in an accessible sibling
+      // container outside the `aria-hidden` label root so screen readers and
+      // keyboard users can activate them as native buttons.
       const badges = clusters.map(badge => {
-        const item = document.createElement('div')
+        const item = document.createElement('button')
+        item.type = 'button'
         const copy = hooks.clusterCopy?.(badge.count) ?? { text: `+${badge.count}`, title: '' }
         item.textContent = copy.text
         item.setAttribute('data-map-label-cluster', '')
@@ -128,9 +139,10 @@ export function createLabelOverlay(holder: HTMLDivElement, hooks: LabelOverlayHo
           'box-sizing:border-box',
           'padding:1px 6px',
           'border-radius:999px',
+          'corner-shape:round',
           'text-align:center',
           `font:${LABEL_FONT_PX}px/1.2 ${LABEL_FONT_FAMILY}`,
-          'font-weight:600',
+          'font-weight:500',
           `color:${LABEL_STROKE_COLOR}`,
           'background:var(--map-accent, #3370ff)',
           'border:0',
@@ -138,13 +150,16 @@ export function createLabelOverlay(holder: HTMLDivElement, hooks: LabelOverlayHo
         item.onclick = () => { hooks.onClusterClick?.(badge) }
         return item
       })
-      root.replaceChildren(...items, ...badges)
+      root.replaceChildren(...items)
+      clusterRoot.replaceChildren(...badges)
     },
     get labels() { return drawn },
     get clusters() { return drawnClusters },
     dispose() {
       root?.remove()
       root = undefined
+      clusterRoot?.remove()
+      clusterRoot = undefined
       drawn = []
       drawnClusters = []
       byKey = new Map()

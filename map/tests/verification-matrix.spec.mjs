@@ -132,6 +132,9 @@ test('every map suite file is registered in the matrix', () => {
       if (/\.spec\.mjs$|\.e2e\.mjs$/.test(file)) suites.push(`map/${entry}/tests/${file}`)
     }
   }
+  for (const file of readdirSync(join(mapRoot, 'bin'))) {
+    if (/\.spec\.mjs$/.test(file)) suites.push(`map/bin/${file}`)
+  }
   const unregistered = suites.filter(suite => !doc.includes(suite))
   assert.deepEqual(unregistered, [], 'every suite must appear in the matrix (fixture inventory has no gaps)')
 })
@@ -145,6 +148,60 @@ test('every aggregate suite label in the runner is listed in the matrix', () => 
   assert.ok(labels.length >= 9, 'the aggregate should carry every suite lane')
   const unlisted = labels.filter(label => !doc.includes(`\`${label}\``))
   assert.deepEqual(unlisted, [], 'runner labels and the matrix suite registry must match')
+})
+
+test('map/bin/test.mjs references only existing suites and leaves no orphaned specs', () => {
+  const runner = readFileSync(join(mapRoot, 'bin', 'test.mjs'), 'utf8')
+  const referenced = new Set()
+
+  // 1. packageSuite(..., dir)
+  for (const match of runner.matchAll(/packageSuite\('[^']+',\s*'([^']+)'/g)) {
+    const pkgDir = match[1]
+    const testsDir = join(mapRoot, pkgDir, 'tests')
+    assert.ok(existsSync(testsDir), `packageSuite directory missing: map/${pkgDir}/tests`)
+    const files = readdirSync(testsDir).filter(file => file.endsWith('.spec.mjs'))
+    assert.ok(files.length > 0, `packageSuite directory has no *.spec.mjs: map/${pkgDir}/tests`)
+    for (const file of files) referenced.add(`map/${pkgDir}/tests/${file}`)
+  }
+
+  // 2. Explicit map/tests/*.spec.mjs and map/bin/*.spec.mjs entries
+  for (const match of runner.matchAll(/join\(mapRoot,\s*'(tests|bin)',\s*'([^']+\.(?:spec|e2e)\.mjs)'\)/g)) {
+    const rel = `map/${match[1]}/${match[2]}`
+    assert.ok(existsSync(join(repoRoot, rel)), `map/bin/test.mjs references missing file: ${rel}`)
+    referenced.add(rel)
+  }
+  for (const block of runner.matchAll(/\.\.\.\[\s*([^\]]+)\s*\]\.map\(file => join\(mapRoot,\s*'(tests|bin)',\s*file\)\)/g)) {
+    const subdir = block[2]
+    for (const entry of block[1].matchAll(/'([^']+\.(?:spec|e2e)\.mjs)'/g)) {
+      const rel = `map/${subdir}/${entry[1]}`
+      assert.ok(existsSync(join(repoRoot, rel)), `map/bin/test.mjs references missing file: ${rel}`)
+      referenced.add(rel)
+    }
+  }
+
+  // 3. No orphaned suites across map/tests, map/bin, and map/<pkg>/tests
+  const AGGREGATE_EXEMPTIONS = new Set([
+    'map/tests/install-isolation.e2e.mjs',
+    'map/bin/public-snapshot.spec.mjs',
+    'map/arcgis-mcp/tests/composition.e2e.mjs',
+  ])
+  const allSuites = []
+  for (const file of readdirSync(join(mapRoot, 'tests'))) {
+    if (/\.(?:spec|e2e)\.mjs$/.test(file)) allSuites.push(`map/tests/${file}`)
+  }
+  for (const file of readdirSync(join(mapRoot, 'bin'))) {
+    if (/\.spec\.mjs$/.test(file)) allSuites.push(`map/bin/${file}`)
+  }
+  for (const entry of readdirSync(mapRoot)) {
+    if (entry === 'tests' || entry === 'bin') continue
+    const testsDir = join(mapRoot, entry, 'tests')
+    if (!statSync(join(mapRoot, entry)).isDirectory() || !existsSync(testsDir)) continue
+    for (const file of readdirSync(testsDir)) {
+      if (/\.(?:spec|e2e)\.mjs$/.test(file)) allSuites.push(`map/${entry}/tests/${file}`)
+    }
+  }
+  const orphaned = allSuites.filter(suite => !referenced.has(suite) && !AGGREGATE_EXEMPTIONS.has(suite))
+  assert.deepEqual(orphaned, [], 'every map suite must be wired into map/bin/test.mjs or explicitly exempted')
 })
 
 test('every documented command resolves to a real script or file', () => {

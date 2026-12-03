@@ -26,10 +26,9 @@ import { createHash } from 'node:crypto'
 export const STATS_METHOD_VERSION = 'p2-spatial-statistics@1'
 
 /**
- * The result-status vocabulary (design §4.3). `not_applicable` and `unknown`
- * are honest answers: too few valid units, an all-constant field, or a time
- * window too sparse to support the statistic never fabricate a p-value or a
- * series.
+ * The result-status vocabulary. `not_applicable` and `unknown` are honest
+ * answers: too few valid units, an all-constant field, or a time window too
+ * sparse to support the statistic never fabricate a p-value or a series.
  */
 export type StatStatus = 'succeeded' | 'partial' | 'not_applicable' | 'unknown'
 
@@ -352,11 +351,11 @@ function checkCommon(
 /** Validate the coverage/holdout pair the pattern specs carry. */
 function checkCoverageAndHoldout(spec: { readonly [key: string]: unknown }, issues: StatIssue[]): void {
   const coverage = spec.minCoverage
-  if (coverage !== undefined && (typeof coverage !== 'number' || !Number.isFinite(coverage) || coverage <= 0 || coverage > 1)) {
+  if (typeof coverage !== 'number' || !Number.isFinite(coverage) || coverage <= 0 || coverage > 1) {
     issues.push({ code: 'coverage-invalid', field: 'minCoverage', message: 'minCoverage must be a number in (0, 1]' })
   }
   const holdout = spec.holdoutBlocks
-  if (holdout !== undefined && (typeof holdout !== 'number' || !Number.isInteger(holdout) || holdout < 0 || holdout > 64)) {
+  if (typeof holdout !== 'number' || !Number.isInteger(holdout) || holdout < 0 || holdout > 64) {
     issues.push({ code: 'holdout-invalid', field: 'holdoutBlocks', message: 'holdoutBlocks must be an integer in [0, 64]' })
   }
 }
@@ -364,7 +363,6 @@ function checkCoverageAndHoldout(spec: { readonly [key: string]: unknown }, issu
 /** Validate the granularity value against the fixed vocabulary. */
 function checkGranularity(spec: { readonly [key: string]: unknown }, issues: StatIssue[]): Granularity | undefined {
   const value = spec.granularity
-  if (value === undefined) return undefined
   if (typeof value !== 'string' || !(GRANULARITIES as readonly string[]).includes(value)) {
     issues.push({ code: 'granularity-unknown', field: 'granularity', message: `granularity must be one of ${GRANULARITIES.join(', ')}` })
     return undefined
@@ -451,8 +449,8 @@ function checkWeighted(
   return { weights, standardization, permutations, seed, multipleTesting }
 }
 
-/** Validate the raw autocorrelation spec input and return every structural issue. */
-export function validateAutocorrelationSpec(input: unknown): readonly StatIssue[] {
+/** Validate a weighted spec input shared by autocorrelation and hotspot specs. */
+function validateWeightedSpec(input: unknown): readonly StatIssue[] {
   if (!isRecord(input)) return [{ code: 'spec-invalid', field: 'spec', message: 'spec must be an object' }]
   const issues: StatIssue[] = []
   checkCommon(input, issues)
@@ -460,13 +458,22 @@ export function validateAutocorrelationSpec(input: unknown): readonly StatIssue[
   return issues
 }
 
-/** Validate the raw hotspot spec input and return every structural issue. */
+/**
+ * Validate the raw autocorrelation spec input and return every structural issue.
+ * @param input - untrusted spec value.
+ * @returns validation issues; empty when structurally valid.
+ */
+export function validateAutocorrelationSpec(input: unknown): readonly StatIssue[] {
+  return validateWeightedSpec(input)
+}
+
+/**
+ * Validate the raw hotspot spec input and return every structural issue.
+ * @param input - untrusted spec value.
+ * @returns validation issues; empty when structurally valid.
+ */
 export function validateHotspotSpec(input: unknown): readonly StatIssue[] {
-  if (!isRecord(input)) return [{ code: 'spec-invalid', field: 'spec', message: 'spec must be an object' }]
-  const issues: StatIssue[] = []
-  checkCommon(input, issues)
-  checkWeighted(input, issues)
-  return issues
+  return validateWeightedSpec(input)
 }
 
 /** Validate one spatial block size the change/cluster specs carry. */
@@ -477,7 +484,11 @@ function checkBlockMeters(spec: { readonly [key: string]: unknown }, issues: Sta
   }
 }
 
-/** Validate the raw change spec input and return every structural issue. */
+/**
+ * Validate the raw change spec input and return every structural issue.
+ * @param input - untrusted spec value.
+ * @returns validation issues; empty when structurally valid.
+ */
 export function validateChangeSpec(input: unknown): readonly StatIssue[] {
   if (!isRecord(input)) return [{ code: 'spec-invalid', field: 'spec', message: 'spec must be an object' }]
   const issues: StatIssue[] = []
@@ -511,7 +522,11 @@ export function validateChangeSpec(input: unknown): readonly StatIssue[] {
   return issues
 }
 
-/** Validate the raw cluster spec input and return every structural issue. */
+/**
+ * Validate the raw cluster spec input and return every structural issue.
+ * @param input - untrusted spec value.
+ * @returns validation issues; empty when structurally valid.
+ */
 export function validateClusterSpec(input: unknown): readonly StatIssue[] {
   if (!isRecord(input)) return [{ code: 'spec-invalid', field: 'spec', message: 'spec must be an object' }]
   const issues: StatIssue[] = []
@@ -534,7 +549,11 @@ export function validateClusterSpec(input: unknown): readonly StatIssue[] {
   return issues
 }
 
-/** Validate the raw flow spec input and return every structural issue. */
+/**
+ * Validate the raw flow spec input and return every structural issue.
+ * @param input - untrusted spec value.
+ * @returns validation issues; empty when structurally valid.
+ */
 export function validateFlowSpec(input: unknown): readonly StatIssue[] {
   if (!isRecord(input)) return [{ code: 'spec-invalid', field: 'spec', message: 'spec must be an object' }]
   const issues: StatIssue[] = []
@@ -550,10 +569,10 @@ export function validateFlowSpec(input: unknown): readonly StatIssue[] {
   if (typeof cellMeters !== 'number' || !Number.isFinite(cellMeters) || cellMeters <= 0 || cellMeters > MAX_BAND_METERS) {
     issues.push({ code: 'flow-invalid', field: 'cellMeters', message: `cellMeters must be a positive number up to ${MAX_BAND_METERS}` })
   }
-  if (input.maxGapBins !== undefined && (typeof input.maxGapBins !== 'number' || !Number.isInteger(input.maxGapBins) || input.maxGapBins < 0 || input.maxGapBins > 4096)) {
+  if (typeof input.maxGapBins !== 'number' || !Number.isInteger(input.maxGapBins) || input.maxGapBins < 0 || input.maxGapBins > 4096) {
     issues.push({ code: 'flow-invalid', field: 'maxGapBins', message: 'maxGapBins must be an integer in [0, 4096]' })
   }
-  if (input.topK !== undefined && (typeof input.topK !== 'number' || !Number.isInteger(input.topK) || input.topK < 1 || input.topK > 256)) {
+  if (typeof input.topK !== 'number' || !Number.isInteger(input.topK) || input.topK < 1 || input.topK > 256) {
     issues.push({ code: 'flow-invalid', field: 'topK', message: 'topK must be an integer in [1, 256]' })
   }
   return issues

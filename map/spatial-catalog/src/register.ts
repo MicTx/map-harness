@@ -12,7 +12,7 @@
  * @module @map-harness/spatial-catalog/register
  */
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readSync, renameSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { releaseStaging, registerStaging, sha256File } from '@map-harness/spatial-storage'
@@ -175,17 +175,17 @@ function publishWithinTransaction(db: DatabaseSync, root: string, context: Publi
   const { resourceId, input, admitted, contentDigest, operationRef } = context
   const now = new Date().toISOString()
   const fileDir = `files/${resourceId.slice(0, 6)}`
-  mkdirSync(join(root, fileDir), { recursive: true, mode: 0o700 })
-
-  const version = db.prepare(
-    'SELECT COALESCE(MAX(version), 0) AS head FROM catalog_resources WHERE logical_id = ?',
-  ).get(resourceId) as { head: number | bigint }
-  const nextVersion = Number(version.head) + 1
-  const storageRef = `${fileDir}/${resourceId}-v${nextVersion}.geojson`
-
-  renameSync(join(root, context.stagingPath), join(root, storageRef))
 
   return withTransaction(db, () => {
+    mkdirSync(join(root, fileDir), { recursive: true, mode: 0o700 })
+    const version = db.prepare(
+      'SELECT COALESCE(MAX(version), 0) AS head FROM catalog_resources WHERE logical_id = ?',
+    ).get(resourceId) as { head: number | bigint }
+    const nextVersion = Number(version.head) + 1
+    const storageRef = `${fileDir}/${resourceId}-v${nextVersion}.geojson`
+
+    renameSync(join(root, context.stagingPath), join(root, storageRef))
+
     db.prepare(
       'INSERT INTO catalog_resources '
       + '(resource_id, version, state, relative_path, sha256, bytes, schema_digest, registered_at, '
@@ -264,7 +264,12 @@ function publishedOperation(db: DatabaseSync, operationRef: OperationRef): { req
   return row
 }
 
-/** Read one version row back into the public record. */
+/**
+ * Read one version row back into the public record.
+ * @param db - the open catalog store.
+ * @param ref - exact resource version ref.
+ * @returns the decoded resource version record.
+ */
 export function readVersionRow(db: DatabaseSync, ref: ResourceRef): ResourceVersion {
   const row = db.prepare(
     'SELECT logical_id AS logicalId, version, state, relative_path AS relativePath, sha256, bytes, '
@@ -297,7 +302,7 @@ function rowToVersion(row: ResourceRow & { registeredBy: string }): ResourceVers
     nativeCrs: row.nativeCrs,
     coordinateConvention: coordinateConventionOf(row.nativeCrs),
     extent: row.extent === null ? null : safeJsonExtent(row.extent),
-    validTime: row.validTime === null ? null : JSON.parse(row.validTime) as ResourceVersion['validTime'],
+    validTime: row.validTime === null ? null : safeJsonValidTime(row.validTime),
     sourceDigest: row.sourceDigest,
     storageRef: row.relativePath,
     authorization: row.authorization,
@@ -306,7 +311,13 @@ function rowToVersion(row: ResourceRow & { registeredBy: string }): ResourceVers
   }
 }
 
-/** Feature identities of one version, in collection order. */
+/**
+ * Feature identities of one version, in collection order.
+ * @param db - the open catalog store.
+ * @param resourceId - logical resource identifier.
+ * @param version - resource version number.
+ * @returns ordered feature identity entries for the version.
+ */
 export function featureRefsOf(db: DatabaseSync, resourceId: ResourceId, version: number): readonly FeatureRefEntry[] {
   const rowId = rowIdOfRef(formatResourceRef(resourceId, version))
   const rows = db.prepare(
@@ -320,7 +331,11 @@ export function featureRefsOf(db: DatabaseSync, resourceId: ResourceId, version:
   }))
 }
 
-/** Total published bytes across resources and artifacts (the store-budget denominator). */
+/**
+ * Total published bytes across resources and artifacts (the store-budget denominator).
+ * @param db - the open catalog store.
+ * @returns sum of published resource and artifact byte counts.
+ */
 export function publishedBytes(db: DatabaseSync): number {
   const row = db.prepare(
     'SELECT (SELECT COALESCE(SUM(bytes), 0) FROM catalog_resources) + (SELECT COALESCE(SUM(bytes), 0) FROM artifacts) AS total',
@@ -373,6 +388,37 @@ function safeJsonExtent(text: string): ResourceVersion['extent'] {
   return [parsed[0]!, parsed[1]!, parsed[2]!, parsed[3]!]
 }
 
+/** Parse the stored valid-time window, refusing corrupt rows. */
+function safeJsonValidTime(text: string): NonNullable<ResourceVersion['validTime']> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new CatalogError('CATALOG_IO', 'stored validTime is corrupt')
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new CatalogError('CATALOG_IO', 'stored validTime is corrupt')
+  }
+  const record = parsed as Record<string, unknown>
+  for (const key of Object.keys(record)) {
+    if ((key !== 'from' && key !== 'to') || (record[key] !== undefined && typeof record[key] !== 'string')) {
+      throw new CatalogError('CATALOG_IO', 'stored validTime is corrupt')
+    }
+  }
+  return {
+    ...(typeof record.from === 'string' ? { from: record.from } : {}),
+    ...(typeof record.to === 'string' ? { to: record.to } : {}),
+  }
+}
+
+/** Verify a stored resource path is a regular non-symlink file before opening it. */
+function assertRegularFileNonSymlink(absolutePath: string, ref: string): void {
+  const info = lstatSync(absolutePath)
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw new CatalogError('CATALOG_IO', `resource version ${ref} storage path is not a regular file`)
+  }
+}
+
 /** Extract the per-version number from a published storage ref. */
 function versionOf(storageRef: string): number {
   const match = /-v([1-9][0-9]*)\.geojson$/.exec(storageRef)
@@ -404,7 +450,12 @@ export function lookupPublication(
   return row === undefined ? undefined : { resultRef: row.resultRef }
 }
 
-/** Check whether one store-relative path exists inside the root (read helpers). */
+/**
+ * Check whether one store-relative path exists inside the root (read helpers).
+ * @param root - the store root directory.
+ * @param storageRef - store-relative POSIX path to check.
+ * @returns `true` when the path exists on disk.
+ */
 export function storedBytesPresent(root: string, storageRef: string): boolean {
   return existsSync(join(root, storageRef))
 }
@@ -416,6 +467,7 @@ export function storedBytesPresent(root: string, storageRef: string): boolean {
  * @param ref - exact resource ref, `res-…@vN`.
  * @param authorization - the caller's authorization domain.
  * @param maxBytes - inclusive read cap.
+ * @param tenant - the reader's tenant; defaults to the single-tenant default.
  * @returns the resource record and its exact stored bytes.
  * @throws {CatalogError} `CATALOG_NOT_FOUND`/`CATALOG_REVOKED` per lifecycle,
  *   `CATALOG_DIGEST_MISMATCH` when bytes stop matching the record,
@@ -440,7 +492,9 @@ export function readResourceBytes(
   assertGranted(db, 'resource', ref, authorization, tenant)
   const chunks: Buffer[] = []
   try {
-    const descriptor = openSync(join(root, resource.storageRef), 'r')
+    const absolute = join(root, resource.storageRef)
+    assertRegularFileNonSymlink(absolute, ref)
+    const descriptor = openSync(absolute, 'r')
     try {
       const buffer = Buffer.allocUnsafe(64 * 1024)
       let total = 0
@@ -478,6 +532,7 @@ export function readResourceBytes(
  * @param authorization - reader authorization the version was registered with.
  * @param limits - total byte ceiling and chunk size for one read.
  * @param onChunk - sink for successive content chunks (excluding the digest).
+ * @param tenant - the reader's tenant; defaults to the single-tenant default.
  * @returns the resolved resource version (bytes are delivered via `onChunk`).
  * @throws {CatalogError} same refusal family as {@link readResourceBytes}.
  */
@@ -504,7 +559,9 @@ export function readResourceChunks(
   }
   const digest = createHash('sha256')
   try {
-    const descriptor = openSync(join(root, resource.storageRef), 'r')
+    const absolute = join(root, resource.storageRef)
+    assertRegularFileNonSymlink(absolute, ref)
+    const descriptor = openSync(absolute, 'r')
     try {
       const buffer = Buffer.allocUnsafe(Math.min(limits.chunkBytes, 1024 * 1024))
       let total = 0

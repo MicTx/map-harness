@@ -16,7 +16,7 @@ import { featureIdOf } from '@map-harness/spatial-viz/browser'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { MapContainerState, MapLayerStream, MapLayerTerrain } from '../registry.ts'
 import { geoJsonBbox } from './bbox.ts'
-import type { MapHarnessTestHandle, MapOccurrence } from './face.ts'
+import type { MapHarnessTestHandle, MapOccurrence, MapControlState } from './face.ts'
 import { viewCameraEquals, zoomFromScale } from './view-policy.ts'
 import { createRenderReceiptStore, type MapRenderFailure, type MapRenderReceipt } from './render-receipt.ts'
 import {
@@ -57,6 +57,7 @@ export function createMapOccurrence(
   }
   const receiptStore = createRenderReceiptStore(sessionId, occurrenceKey, hooks.browserStorage)
   const initialGeneration = receiptStore.get()?.generation ?? 0
+  const controlListeners = new Set<(state: MapControlState | null) => void>()
   let inspectedUseSeq: number | null = null
   let knownLayerIds: Set<string> | undefined
   let publishedHandle: MapHarnessTestHandle | undefined
@@ -134,6 +135,7 @@ export function createMapOccurrence(
     receiptStore.set(next)
     shared.receipt = receiptStore.get()!
     if (state !== undefined) publishHandle(state)
+    notifyControlState()
     void observationBridge.maybeCaptureObservation()
   }
 
@@ -167,6 +169,7 @@ export function createMapOccurrence(
     shared.pendingUserCamera = false
     shared.supersededCamera = undefined
     shared.viewId = null
+    notifyControlState()
   }
 
   const viewBootstrap = createViewBootstrap({
@@ -175,7 +178,13 @@ export function createMapOccurrence(
     muteGestureAttribution: () => muteGestureRef(),
     observe,
     destroyViews,
+    onControlStateChange: () => notifyControlState(),
   })
+  function notifyControlState(): void {
+    if (controlListeners.size === 0) return
+    const next = viewBootstrap.mapControlState()
+    for (const listener of [...controlListeners]) listener(next)
+  }
   zoomToClusterRef = badge => viewBootstrap.zoomToCluster(badge)
 
   const interactionBridge = createInteractionBridge({
@@ -186,6 +195,7 @@ export function createMapOccurrence(
     setLabelOverlaySuspended: suspended => layerRenderer.getLabelOverlay()?.setSuspended(suspended),
     invalidateObservationAttempt: () => observationBridge.invalidateObservationAttempt(),
     publishHandle: state => publishHandle(state),
+    onControlStateChange: () => notifyControlState(),
   })
   attachGestureRef = (view, mode, readCamera) => interactionBridge.attachGestureView(view, mode, readCamera)
   muteGestureRef = () => interactionBridge.muteGestureAttribution()
@@ -416,7 +426,7 @@ export function createMapOccurrence(
             : null
       if (bbox === null) return
       const active = shared.mapView ?? shared.sceneView
-      if (active !== undefined) viewBootstrap.frameBbox(active, bbox)
+      if (active !== undefined) void viewBootstrap.frameBbox(active, bbox)
     },
     focusFeature(layerId: string, featureId: string) {
       const live = layerRenderer.layerByName.get(layerId)
@@ -428,7 +438,7 @@ export function createMapOccurrence(
         const bbox = geoJsonBbox(feature.geometry)
         if (bbox !== null) {
           const active = shared.mapView ?? shared.sceneView
-          if (active !== undefined) viewBootstrap.frameBbox(active, bbox)
+          if (active !== undefined) void viewBootstrap.frameBbox(active, bbox)
         }
         return
       }
@@ -449,7 +459,12 @@ export function createMapOccurrence(
       interactionBridge.startAnnotationEditing(featureId, geometry, expectedUpdatedAt),
     cancelAnnotationDrawing: () => interactionBridge.cancelAnnotationDrawing(),
     annotationDrawingState: () => interactionBridge.getDrawingState(),
+    subscribeDrawingState: listener => interactionBridge.subscribeDrawingState(listener),
     mapControlState: () => viewBootstrap.mapControlState(),
+    subscribeControlState: listener => {
+      controlListeners.add(listener)
+      return () => { controlListeners.delete(listener) }
+    },
     zoomBy: delta => viewBootstrap.zoomBy(delta),
     resetBearing: () => viewBootstrap.resetBearing(),
     dispose() {
@@ -461,6 +476,7 @@ export function createMapOccurrence(
       sessionOccurrences.delete(sessionId)
       layerRenderer.disposeSourceRequests()
       destroyViews()
+      controlListeners.clear()
       shared.holder = undefined
       shared.receipt = Object.freeze({ ...shared.receipt, status: 'unavailable', renderedRevision: null, viewId: null, reason: 'disposed' })
       const handles = (globalThis as { __mapHarness?: Map<string, unknown> }).__mapHarness

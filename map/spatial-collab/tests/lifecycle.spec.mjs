@@ -6,7 +6,10 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { Context } from '@deepseek-ai/cordis'
 import { CollabLifecycleError, WriterRegistry } from '../src/lifecycle.ts'
+import { createSpatialCollabService, SPATIAL_COLLAB_SERVICE } from '../src/service.ts'
+import * as spatialCollabPlugin from '../src/plugin.ts'
 
 test('join registers a writer; a duplicate join refuses loudly', () => {
   const registry = new WriterRegistry()
@@ -113,4 +116,100 @@ test('a released writer still quiesces before dispose resolves', async () => {
   gate.close()
   await Promise.all([release, disposal])
   assert.equal(done, true)
+})
+
+test('CollabLifecycleError sets name, join clears releasedIds, and disposing registry blocks active writers', async () => {
+  const err = new CollabLifecycleError('writer-offline', 'offline')
+  assert.equal(err.name, 'CollabLifecycleError')
+  assert.equal(err instanceof Error, true)
+
+  const registry = new WriterRegistry()
+  registry.join({ id: 'client-a' })
+  await registry.release('client-a')
+  assert.throws(() => registry.gate('client-a'), error => error.code === 'writer-released')
+  // Re-joining clears releasedIds so the writer becomes active again.
+  registry.join({ id: 'client-a' })
+  const reJoinedGate = registry.gate('client-a')
+  reJoinedGate.close()
+
+  // While dispose() awaits an open gate, even active writers are refused new gates.
+  const inFlight = registry.gate('client-a')
+  let disposedDone = false
+  const disposing = registry.dispose().then(() => { disposedDone = true })
+  await Promise.resolve()
+  assert.equal(disposedDone, false)
+  assert.throws(() => registry.gate('client-a'), error => error.code === 'service-disposed')
+  assert.throws(() => registry.disconnect('client-a'), error => error.code === 'service-disposed')
+  assert.throws(() => registry.reconnect('client-a'), error => error.code === 'service-disposed')
+  assert.throws(() => registry.setPermission('client-a', false), error => error.code === 'service-disposed')
+  assert.throws(() => registry.release('client-a'), error => error.code === 'service-disposed')
+  inFlight.close()
+  await disposing
+  assert.equal(disposedDone, true)
+})
+
+test('createSpatialCollabService manages per-session writers and refuses after dispose', async () => {
+  const service = createSpatialCollabService()
+  const sessionA = { id: 'session-a' }
+  const sessionB = { id: 'session-b' }
+
+  const implicit = service.writerFor(sessionA, undefined)
+  assert.equal(implicit.id, 'session:session-a')
+  assert.throws(() => service.writerFor(sessionA, 'missing'), error => error.code === 'unknown-writer')
+
+  service.join(sessionA, { id: 'client-1', label: 'panel' })
+  assert.equal(service.writersOf(sessionA).length, 2)
+  service.disconnect(sessionA, 'client-1')
+  assert.throws(() => service.gate(sessionA, 'client-1'), error => error.code === 'writer-offline')
+  service.reconnect(sessionA, 'client-1')
+  service.setPermission(sessionA, 'client-1', false)
+  assert.throws(() => service.gate(sessionA, 'client-1'), error => error.code === 'permission-denied')
+  service.setPermission(sessionA, 'client-1', true)
+
+  const gate = service.gate(sessionA, 'client-1')
+  let quiesced = false
+  const quiescing = service.quiesce().then(() => { quiesced = true })
+  await Promise.resolve()
+  assert.equal(quiesced, false)
+  gate.close()
+  await quiescing
+  assert.equal(quiesced, true)
+
+  await service.release(sessionA, 'client-1')
+  await service.dispose()
+  assert.throws(() => service.join(sessionB, { id: 'client-2' }), error => error.code === 'service-disposed')
+  assert.throws(() => service.writerFor(sessionB, undefined), error => error.code === 'service-disposed')
+})
+
+test('Cordis plugin unprovides service first and awaits writer quiescence on fiber dispose', async () => {
+  const ctx = new Context()
+  let unprovideOrder = []
+  const originalProvide = ctx.reflect.provide.bind(ctx.reflect)
+  ctx.reflect.provide = (key, value) => {
+    const inner = originalProvide(key, value)
+    return async () => {
+      unprovideOrder.push('unprovide-start')
+      await Promise.resolve()
+      unprovideOrder.push('unprovide-end')
+      return inner()
+    }
+  }
+
+  await ctx.plugin(spatialCollabPlugin)
+  const service = ctx.get(SPATIAL_COLLAB_SERVICE)
+  assert.ok(service)
+  const session = { id: 'plugin-session' }
+  service.join(session, { id: 'writer-1' })
+  const openGate = service.gate(session, 'writer-1')
+
+  let disposed = false
+  const disposing = ctx.fiber.dispose().then(() => { disposed = true })
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.deepEqual(unprovideOrder, ['unprovide-start', 'unprovide-end'], 'service is unprovided before quiescence finishes')
+  assert.equal(disposed, false, 'fiber disposal waits for the open commit gate')
+  assert.throws(() => service.gate(session, 'writer-1'), error => error.code === 'service-disposed')
+
+  openGate.close()
+  await disposing
+  assert.equal(disposed, true)
 })

@@ -153,3 +153,176 @@ test('the streaming scanner feeds the incremental aggregator end to end', () => 
   const batch = aggregateGridFeatures(features, params)
   assert.deepEqual(streamed, batch)
 })
+
+test('concurrent and error-aborted scanners isolate UTF-8 TextDecoder state and reject malformed headers/tokens', () => {
+  const seenA = []
+  const seenB = []
+  const scannerA = createFeatureCollectionScanner({ maxBytes: 1 << 20 }, feature => seenA.push(feature))
+  const scannerB = createFeatureCollectionScanner({ maxBytes: 1 << 20 }, feature => seenB.push(feature))
+  const docA = utf8(JSON.stringify(collectionOf([pointFeature('中文A', 116.1, 39.1, 1)])))
+  const docB = utf8(JSON.stringify(collectionOf([pointFeature('城市B', 116.2, 39.2, 2)])))
+  // Split docA mid-3-byte UTF-8 sequence for '中' (0xE4 0xB8 0xAD).
+  const zhIndex = docA.indexOf(0xe4)
+  assert.ok(zhIndex > 0)
+  scannerA.push(docA.subarray(0, zhIndex + 2))
+  // Interleave docB completely while scannerA holds partial UTF-8 bytes.
+  scannerB.push(docB)
+  assert.equal(scannerB.end(), 1)
+  assert.equal(seenB[0].id, '城市B')
+  // Finish scannerA cleanly.
+  scannerA.push(docA.subarray(zhIndex + 2))
+  assert.equal(scannerA.end(), 1)
+  assert.equal(seenA[0].id, '中文A')
+
+  // Aborted scanner holding trailing incomplete UTF-8 bytes does not corrupt the next scanner.
+  const aborted = createFeatureCollectionScanner({ maxBytes: zhIndex + 2 }, () => {})
+  assert.throws(
+    () => aborted.push(docA),
+    error => error instanceof StreamScanFailure && error.code === 'stream-byte-limit-exceeded',
+  )
+  const freshSeen = []
+  assert.equal(scanFeatureCollectionChunks([docB], feature => freshSeen.push(feature), { maxBytes: 1 << 20 }), 1)
+  assert.equal(freshSeen[0].id, '城市B')
+
+  // Header false positives and non-object feature tokens fail fast.
+  assert.throws(
+    () => scanFeatureCollectionChunks([utf8('{"note":"FeatureCollection","features":[1]}')], () => {}, { maxBytes: 1 << 20 }),
+    error => error instanceof StreamScanFailure && error.code === 'invalid-collection-shape',
+  )
+  assert.throws(
+    () => scanFeatureCollectionChunks([utf8('{"type":"FeatureCollection","features":{"x":[1]}}')], () => {}, { maxBytes: 1 << 20 }),
+    error => error instanceof StreamScanFailure && error.code === 'invalid-collection-shape',
+  )
+  assert.throws(
+    () => scanFeatureCollectionChunks([utf8('{"type":"FeatureCollection","features":[123]}')], () => {}, { maxBytes: 1 << 20 }),
+    error => error instanceof StreamScanFailure && error.code === 'invalid-feature-json',
+  )
+})
+
+test('grid aggregation skips non-finite coordinates and rejects non-positive or non-integer maxCells', () => {
+  const result = aggregateGridFeatures([
+    pointFeature('nan-x', Number.NaN, 39, 1),
+    pointFeature('inf-y', 116, Number.POSITIVE_INFINITY, 1),
+    pointFeature('ok', 116.5, 39.25, 5),
+  ], { cellSizeDeg: 0.25, measure: 'count', maxCells: 10 })
+  assert.equal(result.matched, 1)
+  assert.equal(result.skipped, 2)
+  assert.equal(result.cells.length, 1)
+
+  for (const badMax of [0, -1, 1.5, Number.NaN]) {
+    assert.throws(
+      () => createGridAggregator({ cellSizeDeg: 0.5, measure: 'count', maxCells: badMax }),
+      error => error instanceof GridAggregateFailure && error.code === 'grid-cell-limit-exceeded',
+    )
+  }
+})
+
+test('header scanner handles any top-level key order and ignores nested or escaped keys', () => {
+  const featuresFirstBytes = utf8('{"features":[{"type":"Feature","id":"f1","properties":{"a":1}}],"type":"FeatureCollection"}')
+  const seenSingle = []
+  assert.equal(
+    scanFeatureCollectionChunks([featuresFirstBytes], feature => seenSingle.push(feature), { maxBytes: 1 << 20 }),
+    1,
+  )
+  assert.equal(seenSingle[0].id, 'f1')
+
+  const seenByteByByte = []
+  assert.equal(
+    scanFeatureCollectionChunks(chunkBytes(featuresFirstBytes, [1]), feature => seenByteByByte.push(feature), { maxBytes: 1 << 20 }),
+    1,
+  )
+  assert.equal(seenByteByByte[0].id, 'f1')
+
+  const emptyBeforeType = utf8('{"features":[],"type":"FeatureCollection"}')
+  assert.equal(
+    scanFeatureCollectionChunks([emptyBeforeType], () => {}, { maxBytes: 1 << 20 }),
+    0,
+  )
+
+  const nestedBeforeFeatures = utf8(
+    '{"type":"FeatureCollection","note":"\\"features\\":[1]","meta":{"features":[123],"type":"Point"},"features":[{"type":"Feature","id":"ok"}]}',
+  )
+  const seenNested = []
+  assert.equal(
+    scanFeatureCollectionChunks(chunkBytes(nestedBeforeFeatures, [3]), feature => seenNested.push(feature), { maxBytes: 1 << 20 }),
+    1,
+  )
+  assert.equal(seenNested[0].id, 'ok')
+
+  assert.throws(
+    () => scanFeatureCollectionChunks([utf8('{"meta":{"type":"FeatureCollection"},"features":[{"type":"Feature"}]}')], () => {}, { maxBytes: 1 << 20 }),
+    error => error instanceof StreamScanFailure && error.code === 'invalid-collection-shape',
+  )
+  assert.throws(
+    () => scanFeatureCollectionChunks([utf8('{"features":[{"type":"Feature"}],"type":"Point"}')], () => {}, { maxBytes: 1 << 20 }),
+    error => error instanceof StreamScanFailure && error.code === 'invalid-collection-shape',
+  )
+})
+
+test('header window limit is invariant across single-chunk and multi-chunk inputs', () => {
+  const HEADER_WINDOW = 64 * 1024
+
+  // 80 KB oversized header must fail with invalid-collection-shape in both 1 chunk and multi-chunk.
+  const oversizedHeader = utf8(`{"type":"FeatureCollection","pad":"${'a'.repeat(80_000)}","features":[{"type":"Feature"}]}`)
+  for (const chunks of [
+    [oversizedHeader],
+    [oversizedHeader.subarray(0, 66_000), oversizedHeader.subarray(66_000)],
+    [oversizedHeader.subarray(0, 32_768), oversizedHeader.subarray(32_768)],
+  ]) {
+    assert.throws(
+      () => scanFeatureCollectionChunks(chunks, () => {}, { maxBytes: 200_000 }),
+      error => error instanceof StreamScanFailure && error.code === 'invalid-collection-shape',
+    )
+  }
+
+  // Reverse key order with an 80 KB features array before "type" also exceeds HEADER_WINDOW in both 1 chunk and 2 chunks.
+  const oversizedReverse = utf8(`{"features":[{"type":"Feature","properties":{"pad":"${'a'.repeat(80_000)}"}}],"type":"FeatureCollection"}`)
+  for (const chunks of [
+    [oversizedReverse],
+    [oversizedReverse.subarray(0, 66_000), oversizedReverse.subarray(66_000)],
+  ]) {
+    assert.throws(
+      () => scanFeatureCollectionChunks(chunks, () => {}, { maxBytes: 200_000 }),
+      error => error instanceof StreamScanFailure && error.code === 'invalid-collection-shape',
+    )
+  }
+
+  // Valid boundary: opening `[` at index HEADER_WINDOW - 1 (65535) succeeds across chunking strategies.
+  const prefix = '{"type":"FeatureCollection","pad":"'
+  const mid = '","features":['
+  const validPadLen = HEADER_WINDOW - 1 - (prefix.length + mid.length - 1)
+  const validBoundaryDoc = `${prefix}${'a'.repeat(validPadLen)}${mid}{"type":"Feature","id":"boundary-ok"}]}`
+  assert.equal(validBoundaryDoc.indexOf('['), HEADER_WINDOW - 1)
+  const validBoundaryBytes = utf8(validBoundaryDoc)
+  for (const chunks of [
+    [validBoundaryBytes],
+    [validBoundaryBytes.subarray(0, HEADER_WINDOW - 1), validBoundaryBytes.subarray(HEADER_WINDOW - 1)],
+    [validBoundaryBytes.subarray(0, HEADER_WINDOW), validBoundaryBytes.subarray(HEADER_WINDOW)],
+    chunkBytes(validBoundaryBytes, [16_384, 8_192]),
+  ]) {
+    const seen = []
+    assert.equal(scanFeatureCollectionChunks(chunks, feature => seen.push(feature), { maxBytes: 200_000 }), 1)
+    assert.equal(seen[0].id, 'boundary-ok')
+  }
+
+  // Invalid boundary: opening `[` at index HEADER_WINDOW (65536) fails in both 1 chunk and 2 chunks.
+  const invalidBoundaryDoc = `${prefix}${'a'.repeat(validPadLen + 1)}${mid}{"type":"Feature","id":"boundary-bad"}]}`
+  assert.equal(invalidBoundaryDoc.indexOf('['), HEADER_WINDOW)
+  const invalidBoundaryBytes = utf8(invalidBoundaryDoc)
+  for (const chunks of [
+    [invalidBoundaryBytes],
+    [invalidBoundaryBytes.subarray(0, HEADER_WINDOW), invalidBoundaryBytes.subarray(HEADER_WINDOW)],
+    [invalidBoundaryBytes.subarray(0, 32_768), invalidBoundaryBytes.subarray(32_768)],
+  ]) {
+    assert.throws(
+      () => scanFeatureCollectionChunks(chunks, () => {}, { maxBytes: 200_000 }),
+      error => error instanceof StreamScanFailure && error.code === 'invalid-collection-shape',
+    )
+  }
+
+  // Large feature payload (> 80 KB) in a single chunk succeeds when the header opens before HEADER_WINDOW.
+  const largeFeatureDoc = utf8(`{"type":"FeatureCollection","features":[{"type":"Feature","id":"big","properties":{"pad":"${'b'.repeat(80_000)}"}}]}`)
+  const seenLarge = []
+  assert.equal(scanFeatureCollectionChunks([largeFeatureDoc], feature => seenLarge.push(feature), { maxBytes: 200_000 }), 1)
+  assert.equal(seenLarge[0].id, 'big')
+})

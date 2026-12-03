@@ -49,6 +49,9 @@ test('normalizeDocument rejects illegal refs, duplicate refs, foreign refs, bad 
   assert.throws(() => normalizeDocument(vendor([
     { id: 'a', ref: 'TIANDITU_API_KEY' }, { id: 'b', ref: 'TIANDITU_API_KEY' },
   ])), /duplicate credential references/)
+  assert.throws(() => normalizeDocument(vendor([
+    { id: 'dup', ref: 'TIANDITU_API_KEY' }, { id: 'dup', ref: 'TIANDITU_API_KEY_2' },
+  ])), /duplicate slot ids/)
   assert.throws(() => normalizeDocument(vendor([{ id: 'a', ref: 'AMAP_API_KEY' }])), /belongs to another vendor/)
   assert.throws(() => normalizeDocument(vendor([], { mode: 'chaos' })), /unknown LBS key mode/)
   const many = Array.from({ length: LBS_MAX_KEYS_PER_VENDOR + 1 }, (_, index) => ({
@@ -138,6 +141,9 @@ test('reportOutcome records codes, counters and cooldowns without ever carrying 
   const success = reportOutcome(denied, 'tianditu-0', 'success', 3000, 1)
   assert.equal(success.health['tianditu-0'].cooldownUntil, undefined)
   assert.equal(success.health['tianditu-0'].useCount, 3)
+  const noIncrement = reportOutcome(success, 'tianditu-0', 'unavailable', 4000, 1, { countUse: false })
+  assert.equal(noIncrement.health['tianditu-0'].useCount, 3)
+  assert.equal(noIncrement.health['tianditu-0'].cooldownUntil, 14_000)
   assert.equal(p.health['tianditu-0'], undefined, 'the input pool stays immutable')
   assert.equal(JSON.stringify(success).includes('secret-value'), false)
 })

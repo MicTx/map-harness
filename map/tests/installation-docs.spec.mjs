@@ -8,7 +8,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -258,4 +258,42 @@ test('negative controls reject stale defaults, missing facts, and drifted comman
   assert.deepEqual(missingManageCommands('map-harness manage status --install-root <dir> [--json]', manageSource), [], 'a matching command must pass')
   assert.deepEqual(missingManageCommands('map-harness manage status', manageSource), ['map-harness manage status --install-root <dir> [--json]'], 'a drifted command must be reported')
   assert.deepEqual(missingFacts('', [/anything/u]), ['/anything/u'], 'an empty document must report every fact')
+})
+
+test('relative Markdown links in map documentation resolve inside the repository', () => {
+  const markdownFiles = []
+  for (const name of readdirSync(mapRoot)) {
+    if (name.endsWith('.md')) markdownFiles.push(join(mapRoot, name))
+  }
+  const walkMarkdown = dir => {
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry)
+      if (statSync(full).isDirectory()) walkMarkdown(full)
+      else if (entry.endsWith('.md')) markdownFiles.push(full)
+    }
+  }
+  walkMarkdown(join(mapRoot, 'docs'))
+  walkMarkdown(join(mapRoot, 'release'))
+
+  const broken = []
+  for (const file of markdownFiles) {
+    const lines = readFileSync(file, 'utf8').split('\n')
+    let inFence = false
+    for (let idx = 0; idx < lines.length; idx++) {
+      const line = lines[idx]
+      if (/^```/u.test(line.trim())) { inFence = !inFence; continue }
+      if (inFence) continue
+      const stripped = line.replace(/`[^`]*`/gu, '')
+      for (const match of stripped.matchAll(/\[[^\]]+\]\(([^)\s]+)\)/gu)) {
+        const rawTarget = match[1]
+        if (/^(?:https?:|mailto:|#)/u.test(rawTarget)) continue
+        const cleanTarget = rawTarget.split('#')[0].split('?')[0]
+        if (cleanTarget === '') continue
+        if (!existsSync(resolve(dirname(file), cleanTarget))) {
+          broken.push(`${file.replace(`${repoRoot}/`, '')}:${idx + 1} -> ${rawTarget}`)
+        }
+      }
+    }
+  }
+  assert.deepEqual(broken, [], 'every relative Markdown link under map/ must resolve to an existing file')
 })

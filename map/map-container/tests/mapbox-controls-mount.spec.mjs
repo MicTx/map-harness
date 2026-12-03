@@ -12,7 +12,7 @@ const source = readFileSync(new URL('../src/client/MapTabBody.tsx', import.meta.
 
 test('MapTabBody mounts MapboxControls under the map overlay content', () => {
   assert.match(source, /import \{ MapboxControls \} from '\.\/mapbox-controls\.tsx'/)
-  assert.match(source, /data-map-overlay-content=""[\s\S]*?<MapboxControls occurrence=\{occurrenceOf\} t=\{t\} \/>[\s\S]*?<\/div>/)
+  assert.match(source, /data-map-overlay-content=""[\s\S]*?<MapboxControls occurrence=\{occurrenceOf\} t=\{t\}[^>]*\/>[\s\S]*?<\/div>/)
   assert.match(source, /data-map-container=""/)
 })
 

@@ -692,4 +692,47 @@ test('uninstall-map.sh forwards to the maintenance entry without deleting the in
   assert.equal(dry.status, 0, dry.stderr || dry.stdout)
   assert.match(dry.stdout, /dry-run/u)
   assert.deepEqual(inventory(installRoot), before)
+
+  const flagValue = spawnSync('sh', [join(archive, 'uninstall-map.sh'), '--install-root', '--dry-run'], {
+    encoding: 'utf8', env: { PATH: '/usr/bin:/bin' },
+  })
+  assert.equal(flagValue.status, 2)
+
+  const linkedRoot = join(temp(t), 'linked-install')
+  symlinkSync(installRoot, linkedRoot, 'dir')
+  const linked = spawnSync('sh', [join(archive, 'uninstall-map.sh'), '--install-root', linkedRoot, '--dry-run'], {
+    encoding: 'utf8', env: { PATH: '/usr/bin:/bin' },
+  })
+  assert.equal(linked.status, 87)
+  assert.match(linked.stderr, /linked/u)
+  assert.deepEqual(inventory(installRoot), before)
+})
+
+test('install-map.sh and PowerShell installers reject flag-shaped values and guard Get-Item calls', { skip: process.platform === 'win32' ? 'POSIX shell entry' : false }, async t => {
+  const pkg = await makePackage(t)
+  const archive = archiveFixture(t, pkg)
+  const base = temp(t)
+  const expectedPath = join(base, 'expected.json')
+  writeFileSync(expectedPath, `${JSON.stringify(pkg.expected)}\n`)
+  const service = join(archive, pkg.target, `map-harness-v${pkg.version}-${pkg.target}`)
+  const digest = sha256(readFileSync(service))
+  const run = extra => spawnSync('sh', [join(archive, 'install-map.sh'), ...extra], {
+    encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: fakeHome(t) },
+  })
+  assert.equal(run(['--expected', '--manager-sha256', digest]).status, 2)
+  assert.equal(run(['--expected=']).status, 2)
+  assert.equal(run(['--install-root', '--expected', expectedPath, '--manager-sha256', digest]).status, 2)
+  assert.equal(run(['--expected', expectedPath, '--manager-sha256']).status, 2)
+
+  const installRoot = join(base, 'eq-install')
+  const eqInstall = run([`--expected=${expectedPath}`, `--manager-sha256=${digest}`, `--install-root=${installRoot}`, '--json'])
+  assert.equal(eqInstall.status, 0, eqInstall.stderr || eqInstall.stdout)
+  assert.equal(inspectManagedInstall(installRoot).state, 'ready')
+
+  for (const psName of ['install-map.ps1', 'uninstall-map.ps1']) {
+    const source = readFileSync(join(repo, 'map/release', psName), 'utf8')
+    assert.match(source, /Test-Path -LiteralPath \$directory/u)
+    assert.match(source, /Test-Path -LiteralPath \$path/u)
+    assert.match(source, /StartsWith\('--'\)/u)
+  }
 })

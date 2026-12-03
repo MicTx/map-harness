@@ -25,7 +25,7 @@ test('direct registration attaches cards to every catalog tool', async () => {
       assert.ok(!view.title.includes(name), `${name} title must not show the raw tool name`)
     }
   } finally {
-    await ctx.dispose?.()
+    await ctx.fiber.dispose()
   }
 })
 

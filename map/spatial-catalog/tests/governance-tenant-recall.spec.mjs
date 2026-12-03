@@ -515,3 +515,100 @@ test('resolveResource reads under the request tenant against repo-level rows', (
     dir.dispose()
   }
 })
+
+test('resolve and searchSemanticDefinitions honor tenant scoping and exclude recalled semantic definitions', async () => {
+  const rig = await tenantRig('semantic-tenant', { tenant: 'acme' })
+  try {
+    const view = rig.catalog.forSession('s-sem')
+    const { resource } = await registerFixture(view, 's-sem', 'clinics', 1)
+    const defA = await view.registerSemanticDefinition({
+      sessionId: 's-sem',
+      definitionId: 'clinic-metric',
+      canonicalName: 'Clinic density',
+      definition: { unit: 'count' },
+      applicability: 'health',
+      sourceRef: 'doc:clinic',
+      reviewStatus: 'reviewed',
+      authorization: DOMAIN_LOCAL,
+    })
+    const defB = await view.registerSemanticDefinition({
+      sessionId: 's-sem',
+      definitionId: 'school-metric',
+      canonicalName: 'School density',
+      definition: { unit: 'count' },
+      applicability: 'education',
+      sourceRef: 'doc:school',
+      reviewStatus: 'reviewed',
+      authorization: DOMAIN_LOCAL,
+    })
+
+    // Bind resource directly on the underlying tenant store and verify view.resolve succeeds.
+    const store = openCatalogStore(join(rig.dir.path, 'sessions', 's-sem'), { tenant: 'acme' })
+    try {
+      store.db.prepare(
+        'INSERT INTO semantic_bindings (resource_id, definition_id, definition_version, mapping_version, transform_version, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(`${resource.resourceId}-v${resource.version}`, 'clinic-metric', defA.version, 1, 'identity', new Date().toISOString())
+      // Seed a foreign-tenant semantic definition directly to verify search never leaks it.
+      store.db.prepare(
+        'INSERT INTO semantic_definitions (definition_id, version, canonical_name, canonical_name_normalized, definition, applicability, applicability_normalized, source_ref, review_status, authorization, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).run('beta-metric', 1, 'Beta density', 'beta density', '"density"', '"other"', 'other', 'doc:beta', 'reviewed', DOMAIN_LOCAL, new Date().toISOString())
+      transitionGrant(store.db, 'semantic', 'def-beta-metric@v1', DOMAIN_LOCAL, 'granted', 'beta')
+    } finally {
+      store.close()
+    }
+
+    const resolved = await view.resolve({ ref: resource.ref, authorization: DOMAIN_LOCAL })
+    assert.equal(resolved.semanticDefinitions.length, 1)
+    assert.equal(resolved.semanticDefinitions[0].definitionId, 'clinic-metric')
+
+    const foundBeforeRecall = await view.searchSemanticDefinitions({ query: 'density', authorization: DOMAIN_LOCAL })
+    assert.deepEqual(
+      foundBeforeRecall.candidates.map(c => c.definition.definitionId).sort(),
+      ['clinic-metric', 'school-metric'],
+    )
+
+    // Recall defB and confirm it is excluded from semantic search results.
+    await rig.catalog.recallCopies({
+      subject: HOST_SUBJECT,
+      scope: { kind: 'object', objectKind: 'semantic', ref: defB.ref },
+      origin: 'governance audit',
+    })
+    const foundAfterRecall = await view.searchSemanticDefinitions({ query: 'density', authorization: DOMAIN_LOCAL })
+    assert.deepEqual(foundAfterRecall.candidates.map(c => c.definition.definitionId), ['clinic-metric'])
+  } finally {
+    await rig.dispose()
+  }
+})
+
+test('authorize() denies recalled objects and recallCopies() covers all 1024 registered copies', async () => {
+  const rig = await tenantRig('recall-1024')
+  try {
+    const view = rig.catalog.forSession('s-1024')
+    const { resource } = await registerFixture(view, 's-1024', 'massive-copies', 1)
+    for (let i = 0; i < MAX_OBJECT_COPIES; i += 1) {
+      await view.registerCopy({
+        objectKind: 'resource',
+        ref: resource.ref,
+        channel: 'display',
+        holder: `holder-${i}`,
+      })
+    }
+    const recallResult = await rig.catalog.recallCopies({
+      subject: HOST_SUBJECT,
+      scope: { kind: 'object', objectKind: 'resource', ref: resource.ref },
+      origin: 'full recall test',
+    })
+    assert.equal(recallResult.recalledCopies, MAX_OBJECT_COPIES)
+
+    const authResult = await view.authorize({
+      subject: HOST_SUBJECT,
+      operation: 'export',
+      objectKind: 'resource',
+      ref: resource.ref,
+    })
+    assert.equal(authResult.decision, 'denied')
+    assert.equal(authResult.reasonCode, 'GOVERNANCE_RECALLED')
+  } finally {
+    await rig.dispose()
+  }
+})

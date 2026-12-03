@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { loadGeoJson, loadGeoJsonString, projDefinitionOf, setGeoSourceTestHook, toWgs84 } from '../src/geo-source.ts'
@@ -38,25 +38,29 @@ test('bboxOf walks polygon rings', () => {
   assert.deepEqual(box, [116.0, 39.0, 116.01, 39.01])
 })
 
-test('loadGeoJson rejects invalid JSON and non-FeatureCollection', async () => {
+test('loadGeoJson rejects invalid JSON and non-FeatureCollection', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'geo-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'bad.json'), '{nope')
   await withExec(dir, exec => assert.rejects(loadGeoJson({ path: 'bad.json' }, exec), /not valid JSON/))
   writeFileSync(join(dir, 'arr.json'), '[]')
   await withExec(dir, exec => assert.rejects(loadGeoJson({ path: 'arr.json' }, exec), /FeatureCollection/))
 })
 
-test('geo_area execute remains asynchronous', async () => {
+test('geo_area execute remains asynchronous', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'geo-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'square.geojson'), JSON.stringify(wgs84Square))
-  await withExec(dir, (exec) => {
+  await withExec(dir, async (exec) => {
     const result = geoArea.execute({ path: 'square.geojson' }, exec)
     assert.equal(result instanceof Promise, true)
+    await result
   })
 })
 
-test('geo_area async returns area in range', async () => {
+test('geo_area async returns area in range', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'geo-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'square.geojson'), JSON.stringify(wgs84Square))
   await withExec(dir, async (exec) => {
     const value = await geoArea.execute({ path: 'square.geojson' }, exec)
@@ -65,8 +69,9 @@ test('geo_area async returns area in range', async () => {
   })
 })
 
-test('geo_buffer grows area monotonically', async () => {
+test('geo_buffer grows area monotonically', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'geo-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'square.geojson'), JSON.stringify(wgs84Square))
   await withExec(dir, async (exec) => {
     const small = await geoBuffer.execute({ path: 'square.geojson', distance_m: 10 }, exec)
@@ -76,8 +81,9 @@ test('geo_buffer grows area monotonically', async () => {
   })
 })
 
-test('geo_intersect disjoint polygons report no overlap', async () => {
+test('geo_intersect disjoint polygons report no overlap', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'geo-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   const a = { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[10, 10], [11, 10], [11, 11], [10, 11], [10, 10]]] }, properties: {} }] }
   const b = { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[20, 20], [21, 20], [21, 21], [20, 21], [20, 20]]] }, properties: {} }] }
   writeFileSync(join(dir, 'a.geojson'), JSON.stringify(a))
@@ -88,8 +94,9 @@ test('geo_intersect disjoint polygons report no overlap', async () => {
   })
 })
 
-test('geo_distance Beijing to Shanghai roughly 1068 km', async () => {
+test('geo_distance Beijing to Shanghai roughly 1068 km', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'geo-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   const bj = { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [116.4, 39.9] }, properties: {} }] }
   const sh = { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [121.47, 31.23] }, properties: {} }] }
   writeFileSync(join(dir, 'bj.geojson'), JSON.stringify(bj))
@@ -100,8 +107,9 @@ test('geo_distance Beijing to Shanghai roughly 1068 km', async () => {
   })
 })
 
-test('geo_distance with projected CRS input converges through proj4', async () => {
+test('geo_distance with projected CRS input converges through proj4', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'geo-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   const def = projDefinitionOf('EPSG:4547')
   const [x1, y1] = proj4('EPSG:4326', def, [116.4, 39.9])
   const [x2, y2] = proj4('EPSG:4326', def, [121.47, 31.23])
@@ -115,8 +123,9 @@ test('geo_distance with projected CRS input converges through proj4', async () =
   })
 })
 
-test('loadGeoJson rejects absolute, parent, and symlink workspace escapes', async () => {
+test('loadGeoJson rejects absolute, parent, and symlink workspace escapes', async t => {
   const root = mkdtempSync(join(tmpdir(), 'geo-root-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
   const workspace = join(root, 'workspace')
   mkdirSync(workspace)
   const outside = join(root, 'outside.geojson')
@@ -158,8 +167,9 @@ test('loadGeoJson rejects oversized and non-regular targets before readBytes', a
   assert.equal(reads, 0)
 })
 
-test('loadGeoJson enforces feature and coordinate resource limits', async () => {
+test('loadGeoJson enforces feature and coordinate resource limits', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'geo-limits-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   const features = Array.from({ length: 10_001 }, (_, index) => ({
     type: 'Feature', geometry: null, properties: { index },
   }))
@@ -175,8 +185,9 @@ test('loadGeoJson enforces feature and coordinate resource limits', async () => 
   })
 })
 
-test('loadGeoJson rejects non-finite, out-of-range, and over-deep coordinates', async () => {
+test('loadGeoJson rejects non-finite, out-of-range, and over-deep coordinates', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'geo-coordinates-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'nonfinite.geojson'), '{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point","coordinates":[1e999,0]},"properties":{}}]}')
   writeFileSync(join(dir, 'range.geojson'), JSON.stringify({
     type: 'FeatureCollection',
@@ -195,7 +206,7 @@ test('loadGeoJson rejects non-finite, out-of-range, and over-deep coordinates', 
   })
 })
 
-test('loadGeoJson and loadGeoJsonString reject geometry-specific coordinate nesting', async () => {
+test('loadGeoJson and loadGeoJsonString reject geometry-specific coordinate nesting', async t => {
   const malformed = {
     type: 'FeatureCollection',
     features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [0, 0] }, properties: {} }],
@@ -204,14 +215,16 @@ test('loadGeoJson and loadGeoJsonString reject geometry-specific coordinate nest
   assert.throws(() => loadGeoJsonString(bytes, 'EPSG:4326'), /INVALID_GEOJSON:.*Polygon rings/)
 
   const dir = mkdtempSync(join(tmpdir(), 'geo-shape-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'malformed.geojson'), bytes)
   await withExec(dir, async (exec) => {
     await assert.rejects(loadGeoJson({ path: 'malformed.geojson' }, exec), /INVALID_GEOJSON:.*Polygon rings/)
   })
 })
 
-test('loadGeoJson rejects a symlink replacement after path admission', async () => {
+test('loadGeoJson rejects a symlink replacement after path admission', async t => {
   const root = mkdtempSync(join(tmpdir(), 'geo-race-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
   const workspace = join(root, 'workspace')
   mkdirSync(workspace)
   const inside = join(workspace, 'safe.geojson')
@@ -235,8 +248,9 @@ test('loadGeoJson rejects a symlink replacement after path admission', async () 
   }
 })
 
-test('loadGeoJson redacts host paths from filesystem errors', async () => {
+test('loadGeoJson redacts host paths from filesystem errors', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'geo-redact-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   const missing = join(dir, 'host-secret-name.geojson')
   await withExec(dir, async (exec) => {
     await assert.rejects(
@@ -248,8 +262,9 @@ test('loadGeoJson redacts host paths from filesystem errors', async () => {
   })
 })
 
-test('geo results project content, presentationMeta, and durable meta from one canonical value', async () => {
+test('geo results project content, presentationMeta, and durable meta from one canonical value', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'geo-meta-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'square.geojson'), JSON.stringify(wgs84Square))
   await withExec(dir, async (exec) => {
     const value = await geoArea.execute({ path: 'square.geojson' }, exec)
@@ -306,8 +321,9 @@ test('geo meta builder enforces its serialized size bound', () => {
   )
 })
 
-test('geo failures carry stable error codes and never a presentation meta', async () => {
+test('geo failures carry stable error codes and never a presentation meta', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'geo-codes-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'square.geojson'), JSON.stringify(wgs84Square))
   await withExec(dir, async (exec) => {
     await assert.rejects(
@@ -326,8 +342,9 @@ test('geo failures carry stable error codes and never a presentation meta', asyn
   )
 })
 
-test('first-feature tools surface the consumed feature index and record both selections', async () => {
+test('first-feature tools surface the consumed feature index and record both selections', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'geo-selector-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   const twoFeatures = {
     type: 'FeatureCollection',
     features: [
@@ -352,6 +369,23 @@ test('first-feature tools surface the consumed feature index and record both sel
     assert.deepEqual(
       distant.meta.inputs.map(input => input.path),
       ['points.geojson', 'other.geojson'],
+    )
+  })
+})
+
+test('geo_buffer rejects negative, fractional, and non-numeric retry_of values', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'geo-retry-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  await withExec(dir, async (exec) => {
+    for (const badRetry of [-1, 1.5]) {
+      await assert.rejects(
+        geoBuffer.execute({ retry_of: badRetry }, exec),
+        error => error instanceof SpatialError && error.name === 'SpatialError' && error.code === 'INVALID_ARGUMENT' && /retry_of/.test(error.message),
+      )
+    }
+    await assert.rejects(
+      geoBuffer.execute({ retry_of: '1' }, exec),
+      /"retry_of" must be a number/,
     )
   })
 })

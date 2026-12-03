@@ -2,9 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { withTrackedTmpDir } from './support/reliability.mjs'
 import {
   STATS_METHOD_VERSION,
   buildWeightMatrix,
@@ -75,8 +73,7 @@ test('offline GIS benchmark: 10k-feature MVT encode/decode throughput and DuckDB
   assert.equal(decoded.layers.length, 1)
   assert.equal(decoded.layers[0].features.length, 10_000)
 
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-gis-bench-duckdb-'))
-  try {
+  await withTrackedTmpDir('gis-bench-duckdb', async ({ path: dir }) => {
     const db = await openSessionDuckDb(dir, 'sess-gis-bench')
     try {
       await db.run(`
@@ -115,9 +112,7 @@ test('offline GIS benchmark: 10k-feature MVT encode/decode throughput and DuckDB
     } finally {
       await db.close()
     }
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+  })
 })
 
 test('offline GIS benchmark: spatial-statistics autocorrelation/hotspot & Python Moran parity when python3 available', async () => {

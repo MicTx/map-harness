@@ -242,28 +242,29 @@ export function registerChangeRoute(
     },
     stateOf: agent => stateOf(agent.session as never),
     checkPerfBudget(sessionId, deltaBytes) {
+      const perf = ctx.get('spatialPerf', false) as {
+        commitSpend?: (sid: string, spend: { readonly projectionDeltaBytes?: number; readonly steps?: number }) => { readonly status: string }
+      } | undefined
+      if (perf?.commitSpend === undefined) return true
       try {
-        const perf = ctx.get('spatialPerf', false) as {
-          commitSpend?: (sid: string, spend: { readonly projectionDeltaBytes?: number; readonly steps?: number }) => { readonly status: string }
-        } | undefined
-        if (perf?.commitSpend === undefined) return true
         return perf.commitSpend(sessionId, { projectionDeltaBytes: deltaBytes, steps: 1 }).status === 'admitted'
-      } catch {
-        return true
+      } catch (_perfError) {
+        // Budget metering failures fail closed rather than admitting unbudgeted writes.
+        return false
       }
     },
     reportTelemetry(outcome, detail) {
+      const obs = ctx.get('spatialObservability', false) as {
+        recordOperation?: (entry: {
+          readonly plane: 'render'
+          readonly outcome: 'succeeded' | 'failed'
+          readonly segment: 'commit'
+          readonly detail?: string
+        }) => void
+      } | undefined
       try {
-        const obs = ctx.get('spatialObservability', false) as {
-          recordOperation?: (entry: {
-            readonly plane: 'render'
-            readonly outcome: 'succeeded' | 'failed'
-            readonly segment: 'commit'
-            readonly detail?: string
-          }) => void
-        } | undefined
         obs?.recordOperation?.({ plane: 'render', outcome, segment: 'commit', ...(detail === undefined ? {} : { detail }) })
-      } catch {
+      } catch (_telemetryError) {
         // Telemetry never blocks map changes.
       }
     },

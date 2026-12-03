@@ -18,7 +18,7 @@ import type { TimeBinding, VizGranularity } from './contract.ts'
 export interface TimelineFrame {
   readonly startMs: number
   readonly endMs: number
-  /** False when no observation falls inside the frame — the 缺测 mark. */
+  /** False when no observation falls inside the frame — the missing-observation mark. */
   readonly occupied: boolean
 }
 
@@ -38,9 +38,15 @@ export type TimelineErrorCode = 'invalid-window' | 'unknown-timezone' | 'too-man
 
 /** The error the frame enumeration raises with its stable code. */
 export class TimelineError extends Error {
+  /** Machine-readable failure code. */
   readonly code: TimelineErrorCode
+  /**
+   * @param code - machine-readable failure code.
+   * @param message - operator-facing failure detail.
+   */
   constructor(code: TimelineErrorCode, message: string) {
     super(message)
+    this.name = 'TimelineError'
     this.code = code
   }
 }
@@ -75,9 +81,9 @@ function offsetMs(epochMs: number, timezone: string): number {
 
 /**
  * The UTC epoch of one civil wall-clock reading in one timezone. Two
- * correction passes converge except inside a DST fall-back fold, where the
- * earlier instant is returned — a documented tie-break, deterministic per
- * zone rules.
+ * correction passes converge except inside a DST fall-back fold (where the
+ * earlier instant is returned) or a spring-forward gap (where the third pass
+ * resolves to the post-transition instant when civil time resumes).
  * @param civil - the wall-clock reading.
  * @param timezone - the IANA zone the reading is in.
  * @returns the epoch milliseconds.
@@ -85,7 +91,11 @@ function offsetMs(epochMs: number, timezone: string): number {
 function epochOfCivil(civil: CivilTime, timezone: string): number {
   const asUtc = civilAsUtcMs(civil)
   const firstGuess = asUtc - offsetMs(asUtc, timezone)
-  return asUtc - offsetMs(firstGuess, timezone)
+  const candidate = asUtc - offsetMs(firstGuess, timezone)
+  if (civilAsUtcMs(civilOf(candidate, timezone)) < asUtc) {
+    return asUtc - offsetMs(candidate, timezone)
+  }
+  return candidate
 }
 
 /** The weekday of one civil date, Monday = 0 … Sunday = 6. */
@@ -125,11 +135,16 @@ function floorCivil(civil: CivilTime, granularity: VizGranularity): CivilTime {
   return { ...civil, hour: 0 }
 }
 
+/** Whether two civil wall-clock readings share year, month, day, and hour. */
+function sameCivil(a: CivilTime, b: CivilTime): boolean {
+  return a.year === b.year && a.month === b.month && a.day === b.day && a.hour === b.hour
+}
+
 /**
  * Enumerate the calendar frames of one time binding over its half-open
  * window, in the binding's timezone, and mark each frame's occupancy against
  * the observed times. A frame with no observation stays in the axis as
- * `occupied: false` — the 缺测 mark; gaps are never filled.
+ * `occupied: false` — the missing-observation mark; gaps are never filled.
  * @param binding - the validated time binding.
  * @param observedTimesMs - the epoch times observed (any order).
  * @returns the frames in ascending order.
@@ -152,7 +167,13 @@ export function framesOf(binding: TimeBinding, observedTimesMs: readonly number[
     if (error instanceof RangeError) throw new TimelineError('unknown-timezone', `Intl rejected the timezone ${binding.timezone}`)
     throw error
   }
-  const first = epochOfCivil(floorCivil(civilOf(fromMs, binding.timezone), binding.granularity), binding.timezone)
+  let first = epochOfCivil(floorCivil(civilOf(fromMs, binding.timezone), binding.granularity), binding.timezone)
+  if (binding.granularity === 'hour') {
+    const foldStart = first + 3_600_000
+    if (foldStart <= fromMs && sameCivil(civilOf(foldStart, binding.timezone), civilOf(fromMs, binding.timezone))) {
+      first = foldStart
+    }
+  }
   const sortedObserved = observedTimesMs.filter(ms => Number.isFinite(ms)).toSorted((a, b) => a - b)
   const frames: TimelineFrame[] = []
   let cursor = first
@@ -161,7 +182,19 @@ export function framesOf(binding: TimeBinding, observedTimesMs: readonly number[
     if (frames.length + 1 > MAX_TIMELINE_FRAMES) {
       throw new TimelineError('too-many-frames', `the window holds more than ${MAX_TIMELINE_FRAMES} ${binding.granularity} frames in ${binding.timezone}`)
     }
-    const next = epochOfCivil(nextCivil(civilOf(cursor, binding.timezone), binding.granularity), binding.timezone)
+    const cursorCivil = civilOf(cursor, binding.timezone)
+    let next: number
+    if (binding.granularity === 'hour') {
+      const foldNext = cursor + 3_600_000
+      next = sameCivil(civilOf(foldNext, binding.timezone), cursorCivil)
+        ? foldNext
+        : epochOfCivil(nextCivil(cursorCivil, binding.granularity), binding.timezone)
+    } else {
+      next = epochOfCivil(nextCivil(cursorCivil, binding.granularity), binding.timezone)
+    }
+    if (next <= cursor) {
+      throw new TimelineError('invalid-window', `timeline frame did not advance past ${cursor} in ${binding.timezone}`)
+    }
     const end = Math.min(next, toMs)
     while (observedAt < sortedObserved.length && (sortedObserved[observedAt] as number) < cursor) observedAt += 1
     const occupied = observedAt < sortedObserved.length && (sortedObserved[observedAt] as number) < end
@@ -206,8 +239,9 @@ export interface TimeAxisState {
  * @returns the axis state, paused.
  */
 export function createTimeAxis(frames: readonly TimelineFrame[], initialIndex = 0): TimeAxisState {
-  const index = Math.min(Math.max(initialIndex, 0), Math.max(frames.length - 1, 0))
-  return { frames, index, playing: false, visited: [index], changeCount: 0 }
+  const safeInitial = Number.isFinite(initialIndex) ? Math.trunc(initialIndex) : 0
+  const index = frames.length === 0 ? 0 : Math.min(Math.max(safeInitial, 0), frames.length - 1)
+  return { frames, index, playing: false, visited: frames.length > 0 ? [index] : [], changeCount: 0 }
 }
 
 /** Record a visit of `index`, keeping `visited` ascending and unique. */
@@ -236,18 +270,27 @@ export function axisStep(state: TimeAxisState, delta: 1 | -1): TimeAxisState {
  * @returns the next axis state (the same object when already showing that frame).
  */
 export function axisGoto(state: TimeAxisState, index: number): TimeAxisState {
-  const clamped = Math.min(Math.max(Math.trunc(index), 0), Math.max(state.frames.length - 1, 0))
+  if (state.frames.length === 0 || !Number.isFinite(index)) return state
+  const clamped = Math.min(Math.max(Math.trunc(index), 0), state.frames.length - 1)
   if (clamped === state.index) return state
   return withVisit(state, clamped)
 }
 
-/** Start playback. `axisAdvance` drives the frames; nothing here schedules. */
+/**
+ * Start playback. `axisAdvance` drives the frames; nothing here schedules.
+ * @param state - the current axis state.
+ * @returns the next axis state with `playing: true` when frames exist.
+ */
 export function axisPlay(state: TimeAxisState): TimeAxisState {
   if (state.frames.length === 0 || state.playing) return state
   return { ...state, playing: true }
 }
 
-/** Pause playback; the shown frame and history stay. */
+/**
+ * Pause playback; the shown frame and history stay.
+ * @param state - the current axis state.
+ * @returns the paused axis state.
+ */
 export function axisPause(state: TimeAxisState): TimeAxisState {
   if (!state.playing) return state
   return { ...state, playing: false }
@@ -267,7 +310,11 @@ export function axisAdvance(state: TimeAxisState): TimeAxisState {
   return { ...next, playing: true }
 }
 
-/** The frame the axis currently shows, or `undefined` on an empty axis. */
+/**
+ * The frame the axis currently shows, or `undefined` on an empty axis.
+ * @param state - the current axis state.
+ * @returns the currently selected timeline frame, or `undefined` when empty.
+ */
 export function currentFrame(state: TimeAxisState): TimelineFrame | undefined {
   return state.frames[state.index]
 }

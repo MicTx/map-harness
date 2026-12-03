@@ -19,7 +19,7 @@
 
 `SYMBOL_PRESETS` 是稳定 id 的预设表（`preset:<name>`）：marker 形状 × 色板基准 × 尺寸/透明度档位、四种线型、含半透明与仅描边两种面层档位、两种热力图档位。预设是工具边界的显式 resolve 步骤：id 展开为完整符号后再校验。
 
-## 投影变更词（meta v9 / state v22）
+## 投影变更词（meta v9 / state v23）
 
 三个变更词折叠进单一 `mapContainer` 投影，走既有 CAS/配对/幂等/撤销纪律：
 
@@ -30,7 +30,7 @@
 - `set-basemap`：`{ selection: BasemapSelection | null }`。`null` 只表示回到历史固定底图，不伪装成显式来源；逆变更为先前选择，兼容性在折叠层再次校验。
 - `set-imagery-display`：`{ display: ImageryDisplayState }`。三层显隐、近期影像透明度 `[0,1]` 与固定早期 Wayback release；可见早期影像必须绑定固定 release，逆变更为先前显示状态。
 
-层记录新增 `symbol`、`overrides`、`group`、`imagery` 与可选外置 `dataRef`，状态携带显式 `basemap`、`imageryDisplay` 与可选 `role`；`MAP_META_SCHEMA_VERSION` 9（v9 新增 `>= 16 KiB` 目录图层 `dataRef` 外置与 `STATE_SNAPSHOT`/`STATE_DELTA` 同步）、`MAP_PROJECTION_STATE_VERSION` 22（旧缓存行弃置重折叠）。v1–v8 记录照常解码；`set-basemap`、`set-imagery-display` 与其新字段只属 v8+，旧版本构建对新版记录只读拒绝。heatmap 与分类样式互斥、且要求全 Point 要素——工具与折叠双层拒绝。`role: 'user-annotation'` 只允许固定 `user-annotations` 层使用，普通模型变更词不得创建、替换、移动或移除该层。
+层记录新增 `symbol`、`overrides`、`group`、`imagery` 与可选外置 `dataRef`，状态携带显式 `basemap`、`imageryDisplay` 与可选 `role`；`MAP_META_SCHEMA_VERSION` 9（v9 新增 `>= 16 KiB` 目录图层 `dataRef` 外置与 `STATE_SNAPSHOT`/`STATE_DELTA` 同步）、`MAP_PROJECTION_STATE_VERSION` 23（旧缓存行弃置重折叠）。v1–v8 记录照常解码；`set-basemap`、`set-imagery-display` 与其新字段只属 v8+，旧版本构建对新版记录只读拒绝。heatmap 与分类样式互斥、且要求全 Point 要素——工具与折叠双层拒绝。`role: 'user-annotation'` 只允许固定 `user-annotations` 层使用，普通模型变更词不得创建、替换、移动或移除该层。
 
 ## 工具面
 
@@ -46,12 +46,12 @@
 
 ## 渲染与图例（browser 半）
 
-occurrence 按 R4 顺序解析符号（override > 分类 > symbol > 默认）：块/覆盖透明度进符号色 rgba、层级 `opacity` 走既有 `graphics.opacity` 通道自然相乘；`renderToken` 增 `symbolVersion`/`overridesVersion`/imagery 段，token 不变零重建。heatmap 层以客户端 `FeatureLayer`（source=同层数据、`objectIdField: '__fid'`）+ `HeatmapRenderer` 承载（同数据、仅换载体）；所有色带的零密度端点均透明，不覆盖底图，正密度沿所选色带着色；imagery 层渲染 `WebTileLayer`（visible/opacity 直映射）。
+occurrence 按解析优先级顺序解析符号（override > 分类 > symbol > 默认）：块/覆盖透明度进符号色 rgba、层级 `opacity` 走既有 `graphics.opacity` 通道自然相乘；`renderToken` 增 `symbolVersion`/`overridesVersion`/imagery 段，token 不变零重建。heatmap 层以客户端 `FeatureLayer`（source=同层数据、`objectIdField: '__fid'`）+ `HeatmapRenderer` 承载（同数据、仅换载体）；所有色带的零密度端点均透明，不覆盖底图，正密度沿所选色带着色；imagery 层渲染 `WebTileLayer`（visible/opacity 直映射）。
 
 ## 验证入口
 
 - `pnpm --filter @map-harness/map-layers run test`：契约正负例、版本令牌、预设等价、色板确定性。
-- `pnpm --filter @map-harness/map-container run test`：`layer-state.spec.mjs` 与 `annotation-state.spec.mjs`（折叠/撤销/幂等/version 门/受保护角色准入）、`imagery-display-state.spec.mjs` 与 `source-overlay-render.spec.mjs`（三层显示状态、版本边界与早期在下/近期在上的渲染顺序）、`occurrence.spec.mjs`（R4 顺序、块透明度、heatmap 交换、tile 通道、token 重绘）。
+- `pnpm --filter @map-harness/map-container run test`：`layer-state.spec.mjs` 与 `annotation-state.spec.mjs`（折叠/撤销/幂等/version 门/受保护角色准入）、`imagery-display-state.spec.mjs` 与 `source-overlay-render.spec.mjs`（三层显示状态、版本边界与早期在下/近期在上的渲染顺序）、`occurrence.spec.mjs`（符号解析优先级顺序、块透明度、heatmap 交换、tile 通道、token 重绘）。
 - `pnpm --filter @map-harness/map-tools run test`：`layer-tools.spec.mjs`（真实 Session+投影链路、expected_revision、取消零变更、collab 兼容往返、tile 准入）。
 - `snapshots/session/map-layer-styles`：真实 DeepSeek 录制的 `layer_set_state`+`layer_set_style` 链路，keyless 回放。
 

@@ -61,7 +61,11 @@ export function histogramOf(legend: LegendSpec, style: StyleSpec, values: readon
   return bins
 }
 
-/** The data identity for one layer: its catalog ref, or `display:<digest>` when added from a path. */
+/**
+ * The data identity for one layer: its catalog ref, or `display:<digest>` when added from a path.
+ * @param layer - layer references carried on the entry.
+ * @returns the canonical data identity string, or `null` when absent.
+ */
 export function dataRefOf(layer: { readonly resourceRef?: string; readonly artifactRef?: string; readonly displayDigest?: string }): string | null {
   if (layer.resourceRef !== undefined) return layer.resourceRef
   if (layer.artifactRef !== undefined) return layer.artifactRef
@@ -106,7 +110,12 @@ export function filterRevisionOf(filter: SelectionFilter): string {
   return `sel-${vizDigestOf(filter)}`
 }
 
-/** The id the table and the map highlight address one feature by: its GeoJSON `id`, else its stable position. */
+/**
+ * The id the table and the map highlight address one feature by: its GeoJSON `id`, else its stable position.
+ * @param feature - feature record carrying an optional `id`.
+ * @param index - zero-based feature index in layer order.
+ * @returns the stable feature id string.
+ */
 export function featureIdOf(feature: { readonly id?: unknown }, index: number): string {
   if (typeof feature.id === 'string' && feature.id.length > 0) return feature.id
   if (typeof feature.id === 'number') return `f-${feature.id}`
@@ -190,7 +199,9 @@ export function attributeRowsOf(features: readonly WorkbenchFeature[], fields: r
         const raw = feature.properties?.[field]
         if (raw === undefined || raw === null) return null
         if (typeof raw === 'number' || typeof raw === 'string') return raw
-        return String(raw)
+        if (typeof raw === 'boolean' || typeof raw === 'bigint') return String(raw)
+        if (typeof raw === 'object') return JSON.stringify(raw) ?? null
+        return null
       }),
     })
   }

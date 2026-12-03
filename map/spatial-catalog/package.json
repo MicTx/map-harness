@@ -27,13 +27,15 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~"
   },
+  "dependencies": {
+    "@map-harness/spatial-storage": "workspace:*"
+  },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-session-projection": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
-    "@map-harness/spatial-storage": "workspace:^",
     "zod": "^4.4.3"
   }
 }

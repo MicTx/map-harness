@@ -84,7 +84,10 @@ declare module '@deepseek-ai/cordis' {
  * @param config - validated plugin config.
  * @returns when the projection and frame service are ready.
  */
-export async function apply(ctx: Context, config: SpatialContextPluginConfig): Promise<void> {
+export async function apply(ctx: Context, config: SpatialContextPluginConfig = {}): Promise<void> {
+  if (typeof config !== 'object' || config === null || Array.isArray(config)) {
+    throw new TypeError('spatial-context config must be a plain object')
+  }
   const budget = resolveBudgetConfig(config.budget)
   const projection = await ctx.sessionProjections.register(spatialContextProjectionDefinition)
   const frameOf = (session: Session) => projection.stateOf(session)
@@ -93,10 +96,5 @@ export async function apply(ctx: Context, config: SpatialContextPluginConfig): P
     frameOf,
     admitSnapshot: createSnapshotAdmission(ctx, frameOf),
   }
-  ctx.effect(() => {
-    const unprovide = ctx.reflect.provide(SPATIAL_CONTEXT_SERVICE, service)
-    return () => {
-      void unprovide()
-    }
-  }, '@map-harness/spatial-context: service')
+  ctx.effect(() => ctx.reflect.provide(SPATIAL_CONTEXT_SERVICE, service), '@map-harness/spatial-context: service')
 }

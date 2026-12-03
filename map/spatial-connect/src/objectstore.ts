@@ -49,13 +49,17 @@ const S3_SERVICE = 's3'
 /** The terminal scope segment. */
 const SIGV4_TERMINATOR = 'aws4_request'
 
+/** Maximum S3 listing XML response size read into memory (1 MiB). */
+const MAX_OBJECT_STORE_RESPONSE_BYTES = 1024 * 1024
+
 /** Structural subset of `fetch` the connector needs; injectable for fixtures. */
 export interface ObjectStoreFetch {
   /** One request against the service endpoint. */
-  (url: string, init: { readonly method: string; readonly headers: Record<string, string>; readonly signal?: AbortSignal }): Promise<{
+  (url: string, init: { readonly method: string; readonly headers: Record<string, string>; readonly signal?: AbortSignal; readonly redirect?: 'error' }): Promise<{
     readonly ok: boolean
     readonly status: number
     readonly headers: { get(name: string): string | null }
+    readonly body?: { cancel?: () => Promise<void>; getReader?: () => ReadableStreamDefaultReader<Uint8Array> } | null
     text(): Promise<string>
   }>
 }
@@ -172,6 +176,56 @@ function xmlText(body: string, tag: string): string | undefined {
     .replace(/&amp;/g, '&')
 }
 
+class OversizeResponseError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'OversizeResponseError'
+  }
+}
+
+async function readBoundedText(
+  response: {
+    readonly headers: { get(name: string): string | null }
+    readonly body?: { cancel?: () => Promise<void>; getReader?: () => ReadableStreamDefaultReader<Uint8Array> } | null
+    text(): Promise<string>
+  },
+  maxBytes: number,
+): Promise<string> {
+  const contentLength = response.headers.get('content-length')
+  if (contentLength !== null) {
+    const declared = Number(contentLength)
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await response.body?.cancel?.()
+      throw new OversizeResponseError(`object-store response exceeds ${String(maxBytes)} bytes`)
+    }
+  }
+  if (typeof response.body?.getReader === 'function') {
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        total += value.byteLength
+        if (total > maxBytes) {
+          await reader.cancel()
+          throw new OversizeResponseError(`object-store response exceeds ${String(maxBytes)} bytes`)
+        }
+        chunks.push(value)
+      }
+    } finally {
+      reader.releaseLock()
+    }
+    return Buffer.concat(chunks).toString('utf8')
+  }
+  const text = await response.text()
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+    throw new OversizeResponseError(`object-store response exceeds ${String(maxBytes)} bytes`)
+  }
+  return text
+}
+
 /**
  * Verify one object-store connection and produce the report.
  * @param spec - the validated connection specification.
@@ -225,8 +279,8 @@ export async function verifyObjectStore(spec: ObjectStoreConnectionSpec, credent
   const requestHeaders = { ...headers, authorization: signed.authorization }
 
   try {
-    const response = await doFetch(requestUrl.toString(), { method: 'GET', headers: requestHeaders, signal: deadline })
-    const body = await response.text()
+    const response = await doFetch(requestUrl.toString(), { method: 'GET', headers: requestHeaders, signal: deadline, redirect: 'error' })
+    const body = await readBoundedText(response, MAX_OBJECT_STORE_RESPONSE_BYTES)
     if (response.status === 200) {
       const name = xmlText(body, 'Name')
       const keyCountText = xmlText(body, 'KeyCount')
@@ -270,6 +324,7 @@ export async function verifyObjectStore(spec: ObjectStoreConnectionSpec, credent
 /** Fold one caught failure onto outcome + detail; caller abort outranks the deadline. */
 function describeFailure(error: unknown, signal: AbortSignal | undefined): [ConnectionVerification['outcome'], string] {
   if (signal?.aborted === true) return ['aborted', 'verification aborted by the caller']
+  if (error instanceof OversizeResponseError) return ['protocol-violated', bounded(error.message)]
   if (error instanceof Error) {
     if (error.name === 'TimeoutError' || error.name === 'AbortError') return ['timeout', 'the verification deadline elapsed before the service answered']
     return ['unreachable', `transport failure (${error.name}): ${bounded(error.message)}`]

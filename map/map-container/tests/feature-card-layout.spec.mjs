@@ -89,7 +89,7 @@ test('field rows use the shared divider treatment and definition semantics', asy
   for (const row of rows) {
     assert.equal(row.querySelector('dt') === null || row.querySelector('dd') === null, false, 'each row keeps its label/value definition pair')
   }
-  assert.match(MAP_THEME_CSS, /\[data-map-feature-card\] dl > div \{[^}]*border-bottom: 1px solid var\(--map-border\)/)
+  assert.match(MAP_THEME_CSS, /\[data-map-feature-card\] dl > div \{[^}]*border-bottom: 0\.5px solid var\(--map-border\)/)
 })
 
 test('the feature card pairs its control with shared primitives', () => {

@@ -93,3 +93,17 @@ test('Pearson and Spearman match textbook examples with average-tie ranks', () =
   // Classic monotone set: ranks correlate perfectly even non-linearly.
   assert.ok(Math.abs(spearman([1, 2, 3, 4, 5], [1, 4, 9, 16, 25]) - 1) < 1e-12)
 })
+
+test('linalg guards reject ragged designs, invalid tQuantile params, and empty/mismatched pearson inputs', () => {
+  assert.equal(olsFit([[1, 2], [1]], [1, 2]), undefined)
+  assert.equal(olsFit([[1, Number.NaN], [1, 2]], [1, 2]), undefined)
+  assert.equal(solveLinear([[1, 2]], [1, 2]), undefined)
+  assert.equal(invertMatrix([[1, 2]]), undefined)
+  assert.throws(() => tQuantile(0, 5), RangeError)
+  assert.throws(() => tQuantile(1, 5), RangeError)
+  assert.throws(() => tQuantile(0.95, 0), RangeError)
+  assert.throws(() => tQuantile(0.95, Number.NaN), RangeError)
+  assert.equal(pearson([], []), undefined)
+  assert.equal(pearson([1, 2], [1]), undefined)
+  assert.equal(pearson([1, Number.NaN], [1, 2]), undefined)
+})

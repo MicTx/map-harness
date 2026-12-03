@@ -33,6 +33,7 @@ const messages: Readonly<Record<SourceCatalogFailureCode, string>> = {
 
 /** A source failure that never retains raw upstream/configuration details. */
 export class SourceCatalogError extends Error {
+  /** Machine-readable source failure code suitable for wire responses. */
   readonly code: SourceCatalogFailureCode
 
   /**

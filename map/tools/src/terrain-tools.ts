@@ -388,44 +388,15 @@ export const geoLineOfSight = defineTool({
   async execute(args, exec) {
     exec.signal.throwIfAborted()
     const rawArgs = args as Record<string, unknown>
-    const surfaceRef = requireString(rawArgs, 'surface_ref', 'bind one exact surface version res-…@vN')
-    const parsed = parseCatalogRef(surfaceRef)
-    if (parsed.kind !== 'resource') {
-      throw new SpatialError('INVALID_ARGUMENT', 'line of sight binds a registered surface resource (res-…@vN); artifacts are not terrain surfaces')
-    }
-    const vertical = resolveVertical(rawArgs)
-    const surfaceSigma = rawArgs.surface_sigma_m
-    if (typeof surfaceSigma !== 'number' || !Number.isFinite(surfaceSigma) || surfaceSigma < 0) {
-      throw new SpatialError('INVALID_ARGUMENT', 'surface_sigma_m is required (finite, nonnegative): the verdict is only as good as the declared surface accuracy')
-    }
+    const common = parseCommonTerrainArgs(rawArgs, 'line of sight')
     const endpointSigma = rawArgs.endpoint_sigma_m === undefined ? 0 : rawArgs.endpoint_sigma_m
     if (typeof endpointSigma !== 'number' || !Number.isFinite(endpointSigma) || endpointSigma < 0) {
       throw new SpatialError('INVALID_ARGUMENT', 'endpoint_sigma_m must be a finite nonnegative number')
-    }
-    const intervalRaw = rawArgs.sampling_interval_m
-    const intervalM = intervalRaw === undefined ? 25 : intervalRaw
-    if (typeof intervalM !== 'number' || !Number.isFinite(intervalM) || intervalM <= 0) {
-      throw new SpatialError('INVALID_ARGUMENT', 'sampling_interval_m must be a positive number')
     }
     const maxSamplesRaw = rawArgs.max_samples
     const maxSamples = maxSamplesRaw === undefined ? DEFAULT_MAX_SAMPLES : maxSamplesRaw
     if (typeof maxSamples !== 'number' || !Number.isInteger(maxSamples)) {
       throw new SpatialError('INVALID_ARGUMENT', 'max_samples must be an integer')
-    }
-    const curvatureRaw = rawArgs.curvature === undefined ? 'corrected' : rawArgs.curvature
-    if (curvatureRaw !== 'corrected' && curvatureRaw !== 'none') {
-      throw new SpatialError('INVALID_ARGUMENT', 'curvature must be "corrected" or "none"')
-    }
-    const refractionKRaw = rawArgs.refraction_k
-    if (refractionKRaw !== undefined && (typeof refractionKRaw !== 'number' || !Number.isFinite(refractionKRaw) || refractionKRaw < 0 || refractionKRaw >= 1)) {
-      throw new SpatialError('INVALID_ARGUMENT', 'refraction_k must be a finite number in [0, 1)')
-    }
-    const curvature: CurvatureCorrection = curvatureRaw === 'none'
-      ? { kind: 'none' }
-      : { kind: 'refraction-corrected', refractionK: refractionKRaw ?? DEFAULT_REFRACTION_K }
-    const elevationField = rawArgs.elevation_field === undefined ? 'elevation' : rawArgs.elevation_field
-    if (typeof elevationField !== 'string' || elevationField.length === 0) {
-      throw new SpatialError('INVALID_ARGUMENT', 'elevation_field must be a nonempty property name')
     }
 
     const session = sessionOf(exec)
@@ -434,10 +405,10 @@ export const geoLineOfSight = defineTool({
 
     const spec: TerrainSpec = {
       methodVersion: TERRAIN_METHOD_VERSION,
-      surface: { ref: surfaceRef, revision: 'pending-read', elevationField, horizontalCrs: 'EPSG:4326', vertical },
-      curvature,
-      accuracy: { surfaceMeters: surfaceSigma, observerMeters: endpointSigma, targetMeters: endpointSigma },
-      sampling: { intervalMeters: intervalM, maxSamples },
+      surface: { ref: common.surfaceRef, revision: 'pending-read', elevationField: common.elevationField, horizontalCrs: 'EPSG:4326', vertical: common.vertical },
+      curvature: common.curvature,
+      accuracy: { surfaceMeters: common.surfaceSigma, observerMeters: endpointSigma, targetMeters: endpointSigma },
+      sampling: { intervalMeters: common.intervalM, maxSamples },
       ...resolveControlPoints(rawArgs),
     }
     requireCleanSpec(validateTerrainSpec(spec))
@@ -445,35 +416,15 @@ export const geoLineOfSight = defineTool({
     const observer = resolveEndpoint(rawArgs, 'observer')
     const target = resolveEndpoint(rawArgs, 'target')
 
-    const { resource, bytes } = await catalog.readResourceBytes(surfaceRef, catalog.deploymentDomain(), MAX_TERRAIN_RESOURCE_BYTES)
-    const admitted = admitCollection(bytes, { enforceWgs84Range: true })
-    const built = buildTerrainSurface({ ...spec.surface, revision: resource.contentDigest, horizontalCrs: resource.nativeCrs }, admitted.collection.features as Parameters<typeof buildTerrainSurface>[1])
-    requireCleanSurface(built.issues)
-    const surface: TerrainSurface = built.surface as TerrainSurface
+    const { resource, surface, obstacles, resolvedSpec } = await prepareTerrainRun({
+      exec,
+      session,
+      catalog,
+      rawArgs,
+      surfaceRef: common.surfaceRef,
+      spec,
+    })
 
-    const obstacles = await resolveObstacleResources(catalog, rawArgs, surface)
-
-    // Optional display consistency: refuse an analysis whose terrain version
-    // differs from the loaded preview the caller names.
-    const layerId = rawArgs.layer_id
-    if (layerId !== undefined) {
-      if (typeof layerId !== 'string' || layerId.length === 0) throw new SpatialError('INVALID_ARGUMENT', 'layer_id must be a layer id')
-      const layer = mapServiceOf(exec).stateOf(session).layers.find(candidate => candidate.id === layerId)
-      if (layer === undefined) {
-        throw new SpatialError('INVALID_ARGUMENT', `unknown layer ${layerId}; map_get_state lists the loaded layers`)
-      }
-      if (layer.terrain === undefined) {
-        throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} is not a terrain preview; terrain_add_layer loads one`)
-      }
-      if (!revisionsMatch(
-        { ref: surfaceRef, revision: resource.contentDigest },
-        { ref: layer.terrain.surfaceRef, revision: layer.terrain.revision },
-      )) {
-        throw new SpatialError('TERRAIN_VERSION_CONFLICT', `layer ${layerId} displays ${layer.terrain.surfaceRef}@${layer.terrain.revision.slice(0, 12)} but this analysis resolved ${surfaceRef}@${resource.contentDigest.slice(0, 12)}; re-add the layer or pin the analysis to the displayed version`)
-      }
-    }
-
-    const resolvedSpec: TerrainSpec = { ...spec, surface: { ...spec.surface, revision: resource.contentDigest, horizontalCrs: resource.nativeCrs } }
     exec.signal.throwIfAborted()
     const run = computeLineOfSight(resolvedSpec, surface, obstacles.obstacles, observer, target)
     if (run.status === 'refused') {
@@ -483,28 +434,26 @@ export const geoLineOfSight = defineTool({
     const result = run.result
     // The artifact keeps the resolved spec and the full per-sample table
     // (result.samples); the model summary carries only the decimated profile.
-    const artifactBytes = new TextEncoder().encode(JSON.stringify({
-      spec: resolvedSpec,
-      spec_digest: result.specDigest,
-      result,
-    }))
-    const published = await catalog.publishArtifact({
-      bytes: artifactBytes,
-      inputRefs: [surfaceRef, ...obstacles.inputRefs],
-      method: { algorithm: 'line-of-sight', units: 'meters', parameters: { methodVersion: TERRAIN_METHOD_VERSION, specDigest: result.specDigest, curvature: curvature.kind } },
-      analysisCrs: resolvedSpec.surface.horizontalCrs,
+    const published = await publishTerrainArtifact({
+      catalog,
       sessionId: session.id,
       sourceCallSeq: pending.callSeq,
-      inputAuthorizations: [resource.authorization, ...obstacles.authorizations],
+      surfaceRef: common.surfaceRef,
+      resource,
+      obstacles,
+      resolvedSpec,
+      specDigest: result.specDigest,
+      result,
+      method: { algorithm: 'line-of-sight', units: 'meters', parameters: { methodVersion: TERRAIN_METHOD_VERSION, specDigest: result.specDigest, curvature: common.curvature.kind } },
     })
     const status = result.status === 'indeterminate' ? 'indeterminate' : 'succeeded'
     const meta = buildTerrainLosMeta({
       tool: 'geo_line_of_sight',
       status,
       methodVersion: TERRAIN_METHOD_VERSION,
-      surfaceRef,
+      surfaceRef: common.surfaceRef,
       surfaceRevision: resource.contentDigest,
-      vertical,
+      vertical: common.vertical,
       horizontalCrs: resolvedSpec.surface.horizontalCrs,
       specDigest: result.specDigest,
       headline: {
@@ -518,6 +467,7 @@ export const geoLineOfSight = defineTool({
       artifactRefs: [published.artifact.ref],
       limitations: [...result.limitations],
     })
+    const { surfaceRef, vertical } = common
     return {
       status: result.status,
       surface: { ref: surfaceRef, revision: resource.contentDigest, vertical, horizontal_crs: resolvedSpec.surface.horizontalCrs },
@@ -543,6 +493,125 @@ export const geoLineOfSight = defineTool({
     } as unknown as JsonValue
   },
 })
+
+/** Common validated scalar/surface options shared by `geo_line_of_sight` and `terrain_viewshed`. */
+function parseCommonTerrainArgs(rawArgs: Record<string, unknown>, toolLabel: string): {
+  readonly surfaceRef: string
+  readonly vertical: ReturnType<typeof resolveVertical>
+  readonly surfaceSigma: number
+  readonly intervalM: number
+  readonly curvature: CurvatureCorrection
+  readonly elevationField: string
+} {
+  const surfaceRef = requireString(rawArgs, 'surface_ref', 'bind one exact surface version res-…@vN')
+  const parsed = parseCatalogRef(surfaceRef)
+  if (parsed.kind !== 'resource') {
+    throw new SpatialError('INVALID_ARGUMENT', `${toolLabel} binds a registered surface resource (res-…@vN); artifacts are not terrain surfaces`)
+  }
+  const vertical = resolveVertical(rawArgs)
+  const surfaceSigma = rawArgs.surface_sigma_m
+  if (typeof surfaceSigma !== 'number' || !Number.isFinite(surfaceSigma) || surfaceSigma < 0) {
+    throw new SpatialError('INVALID_ARGUMENT', 'surface_sigma_m is required (finite, nonnegative): the verdict is only as good as the declared surface accuracy')
+  }
+  const intervalRaw = rawArgs.sampling_interval_m
+  const intervalM = intervalRaw === undefined ? 25 : intervalRaw
+  if (typeof intervalM !== 'number' || !Number.isFinite(intervalM) || intervalM <= 0) {
+    throw new SpatialError('INVALID_ARGUMENT', 'sampling_interval_m must be a positive number')
+  }
+  const curvatureRaw = rawArgs.curvature === undefined ? 'corrected' : rawArgs.curvature
+  if (curvatureRaw !== 'corrected' && curvatureRaw !== 'none') {
+    throw new SpatialError('INVALID_ARGUMENT', 'curvature must be "corrected" or "none"')
+  }
+  const refractionKRaw = rawArgs.refraction_k
+  if (refractionKRaw !== undefined && (typeof refractionKRaw !== 'number' || !Number.isFinite(refractionKRaw) || refractionKRaw < 0 || refractionKRaw >= 1)) {
+    throw new SpatialError('INVALID_ARGUMENT', 'refraction_k must be a finite number in [0, 1)')
+  }
+  const curvature: CurvatureCorrection = curvatureRaw === 'none'
+    ? { kind: 'none' }
+    : { kind: 'refraction-corrected', refractionK: refractionKRaw ?? DEFAULT_REFRACTION_K }
+  const elevationField = rawArgs.elevation_field === undefined ? 'elevation' : rawArgs.elevation_field
+  if (typeof elevationField !== 'string' || elevationField.length === 0) {
+    throw new SpatialError('INVALID_ARGUMENT', 'elevation_field must be a nonempty property name')
+  }
+  return { surfaceRef, vertical, surfaceSigma, intervalM, curvature, elevationField }
+}
+
+/** Load the surface, resolve optional obstacles, verify any preview layer revision, and finalize the spec. */
+async function prepareTerrainRun(options: {
+  readonly exec: ToolRunContext
+  readonly session: ReturnType<typeof sessionOf>
+  readonly catalog: ReturnType<typeof catalogServiceOf>
+  readonly rawArgs: Record<string, unknown>
+  readonly surfaceRef: string
+  readonly spec: TerrainSpec
+}) {
+  const { exec, session, catalog, rawArgs, surfaceRef, spec } = options
+  const { resource, bytes } = await catalog.readResourceBytes(surfaceRef, catalog.deploymentDomain(), MAX_TERRAIN_RESOURCE_BYTES)
+  const admitted = admitCollection(bytes, { enforceWgs84Range: true })
+  const built = buildTerrainSurface(
+    { ...spec.surface, revision: resource.contentDigest, horizontalCrs: resource.nativeCrs },
+    admitted.collection.features as Parameters<typeof buildTerrainSurface>[1],
+  )
+  requireCleanSurface(built.issues)
+  const surface: TerrainSurface = built.surface as TerrainSurface
+  const obstacles = await resolveObstacleResources(catalog, rawArgs, surface)
+
+  // Optional display consistency: refuse an analysis whose terrain version
+  // differs from the loaded preview the caller names.
+  const layerId = rawArgs.layer_id
+  if (layerId !== undefined) {
+    if (typeof layerId !== 'string' || layerId.length === 0) throw new SpatialError('INVALID_ARGUMENT', 'layer_id must be a layer id')
+    const layer = mapServiceOf(exec).stateOf(session).layers.find(candidate => candidate.id === layerId)
+    if (layer === undefined) {
+      throw new SpatialError('INVALID_ARGUMENT', `unknown layer ${layerId}; map_get_state lists the loaded layers`)
+    }
+    if (layer.terrain === undefined) {
+      throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} is not a terrain preview; terrain_add_layer loads one`)
+    }
+    if (!revisionsMatch(
+      { ref: surfaceRef, revision: resource.contentDigest },
+      { ref: layer.terrain.surfaceRef, revision: layer.terrain.revision },
+    )) {
+      throw new SpatialError('TERRAIN_VERSION_CONFLICT', `layer ${layerId} displays ${layer.terrain.surfaceRef}@${layer.terrain.revision.slice(0, 12)} but this analysis resolved ${surfaceRef}@${resource.contentDigest.slice(0, 12)}; re-add the layer or pin the analysis to the displayed version`)
+    }
+  }
+
+  const resolvedSpec: TerrainSpec = {
+    ...spec,
+    surface: { ...spec.surface, revision: resource.contentDigest, horizontalCrs: resource.nativeCrs },
+  }
+  return { resource, surface, obstacles, resolvedSpec }
+}
+
+/** Publish a terrain run's resolved spec and full sample table as an immutable catalog artifact. */
+async function publishTerrainArtifact(options: {
+  readonly catalog: ReturnType<typeof catalogServiceOf>
+  readonly sessionId: string
+  readonly sourceCallSeq: number
+  readonly surfaceRef: string
+  readonly resource: { readonly authorization: string }
+  readonly obstacles: ResolvedObstacles
+  readonly resolvedSpec: TerrainSpec
+  readonly specDigest: string
+  readonly result: unknown
+  readonly method: { readonly algorithm: string; readonly units: string; readonly parameters: Readonly<Record<string, string | number>> }
+}) {
+  const { catalog, sessionId, sourceCallSeq, surfaceRef, resource, obstacles, resolvedSpec, specDigest, result, method } = options
+  const artifactBytes = new TextEncoder().encode(JSON.stringify({
+    spec: resolvedSpec,
+    spec_digest: specDigest,
+    result,
+  }))
+  return catalog.publishArtifact({
+    bytes: artifactBytes,
+    inputRefs: [surfaceRef, ...obstacles.inputRefs],
+    method,
+    analysisCrs: resolvedSpec.surface.horizontalCrs,
+    sessionId,
+    sourceCallSeq,
+    inputAuthorizations: [resource.authorization, ...obstacles.authorizations],
+  })
+}
 
 /** Resolve the optional building/voxel obstacle bindings from raw args. */
 async function resolveObstacleResources(
@@ -672,16 +741,7 @@ export const terrainViewshed = defineTool({
   async execute(args, exec) {
     exec.signal.throwIfAborted()
     const rawArgs = args as Record<string, unknown>
-    const surfaceRef = requireString(rawArgs, 'surface_ref', 'bind one exact surface version res-…@vN')
-    const parsed = parseCatalogRef(surfaceRef)
-    if (parsed.kind !== 'resource') {
-      throw new SpatialError('INVALID_ARGUMENT', 'the viewshed binds a registered surface resource (res-…@vN); artifacts are not terrain surfaces')
-    }
-    const vertical = resolveVertical(rawArgs)
-    const surfaceSigma = rawArgs.surface_sigma_m
-    if (typeof surfaceSigma !== 'number' || !Number.isFinite(surfaceSigma) || surfaceSigma < 0) {
-      throw new SpatialError('INVALID_ARGUMENT', 'surface_sigma_m is required (finite, nonnegative): the verdict is only as good as the declared surface accuracy')
-    }
+    const common = parseCommonTerrainArgs(rawArgs, 'the viewshed')
     const radiusRaw = rawArgs.radius_m
     if (typeof radiusRaw !== 'number' || !Number.isFinite(radiusRaw) || radiusRaw <= 0) {
       throw new SpatialError('INVALID_ARGUMENT', 'radius_m must be a positive finite number of meters')
@@ -691,18 +751,9 @@ export const terrainViewshed = defineTool({
     if (typeof maxTargets !== 'number' || !Number.isInteger(maxTargets)) {
       throw new SpatialError('INVALID_ARGUMENT', 'max_targets must be an integer')
     }
-    const intervalRaw = rawArgs.sampling_interval_m
-    const intervalM = intervalRaw === undefined ? 25 : intervalRaw
-    if (typeof intervalM !== 'number' || !Number.isFinite(intervalM) || intervalM <= 0) {
-      throw new SpatialError('INVALID_ARGUMENT', 'sampling_interval_m must be a positive number')
-    }
-    const curvatureRaw = rawArgs.curvature === undefined ? 'corrected' : rawArgs.curvature
-    if (curvatureRaw !== 'corrected' && curvatureRaw !== 'none') {
-      throw new SpatialError('INVALID_ARGUMENT', 'curvature must be "corrected" or "none"')
-    }
-    const elevationField = rawArgs.elevation_field === undefined ? 'elevation' : rawArgs.elevation_field
-    if (typeof elevationField !== 'string' || elevationField.length === 0) {
-      throw new SpatialError('INVALID_ARGUMENT', 'elevation_field must be a nonempty property name')
+    const endpointSigma = rawArgs.endpoint_sigma_m === undefined ? 0 : rawArgs.endpoint_sigma_m
+    if (typeof endpointSigma !== 'number' || !Number.isFinite(endpointSigma) || endpointSigma < 0) {
+      throw new SpatialError('INVALID_ARGUMENT', 'endpoint_sigma_m must be a finite nonnegative number')
     }
 
     const session = sessionOf(exec)
@@ -711,12 +762,10 @@ export const terrainViewshed = defineTool({
 
     const spec: TerrainSpec = {
       methodVersion: TERRAIN_METHOD_VERSION,
-      surface: { ref: surfaceRef, revision: 'pending-read', elevationField, horizontalCrs: 'EPSG:4326', vertical },
-      curvature: curvatureRaw === 'none'
-        ? { kind: 'none' }
-        : { kind: 'refraction-corrected', refractionK: rawArgs.refraction_k === undefined ? DEFAULT_REFRACTION_K : rawArgs.refraction_k as number },
-      accuracy: { surfaceMeters: surfaceSigma, observerMeters: rawArgs.endpoint_sigma_m === undefined ? 0 : rawArgs.endpoint_sigma_m as number, targetMeters: 0 },
-      sampling: { intervalMeters: intervalM, maxSamples: DEFAULT_MAX_SAMPLES },
+      surface: { ref: common.surfaceRef, revision: 'pending-read', elevationField: common.elevationField, horizontalCrs: 'EPSG:4326', vertical: common.vertical },
+      curvature: common.curvature,
+      accuracy: { surfaceMeters: common.surfaceSigma, observerMeters: endpointSigma, targetMeters: 0 },
+      sampling: { intervalMeters: common.intervalM, maxSamples: DEFAULT_MAX_SAMPLES },
       ...resolveControlPoints(rawArgs),
     }
     requireCleanSpec(validateTerrainSpec(spec))
@@ -726,33 +775,15 @@ export const terrainViewshed = defineTool({
       throw new SpatialError('INVALID_ARGUMENT', 'terrain_viewshed takes radius_m, not a single target; use geo_line_of_sight for one sightline')
     }
 
-    const { resource, bytes } = await catalog.readResourceBytes(surfaceRef, catalog.deploymentDomain(), MAX_TERRAIN_RESOURCE_BYTES)
-    const admitted = admitCollection(bytes, { enforceWgs84Range: true })
-    const built = buildTerrainSurface({ ...spec.surface, revision: resource.contentDigest, horizontalCrs: resource.nativeCrs }, admitted.collection.features as Parameters<typeof buildTerrainSurface>[1])
-    requireCleanSurface(built.issues)
-    const surface: TerrainSurface = built.surface as TerrainSurface
+    const { resource, surface, obstacles, resolvedSpec } = await prepareTerrainRun({
+      exec,
+      session,
+      catalog,
+      rawArgs,
+      surfaceRef: common.surfaceRef,
+      spec,
+    })
 
-    const obstacles = await resolveObstacleResources(catalog, rawArgs, surface)
-
-    const layerId = rawArgs.layer_id
-    if (layerId !== undefined) {
-      if (typeof layerId !== 'string' || layerId.length === 0) throw new SpatialError('INVALID_ARGUMENT', 'layer_id must be a layer id')
-      const layer = mapServiceOf(exec).stateOf(session).layers.find(candidate => candidate.id === layerId)
-      if (layer === undefined) {
-        throw new SpatialError('INVALID_ARGUMENT', `unknown layer ${layerId}; map_get_state lists the loaded layers`)
-      }
-      if (layer.terrain === undefined) {
-        throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} is not a terrain preview; terrain_add_layer loads one`)
-      }
-      if (!revisionsMatch(
-        { ref: surfaceRef, revision: resource.contentDigest },
-        { ref: layer.terrain.surfaceRef, revision: layer.terrain.revision },
-      )) {
-        throw new SpatialError('TERRAIN_VERSION_CONFLICT', `layer ${layerId} displays ${layer.terrain.surfaceRef}@${layer.terrain.revision.slice(0, 12)} but this analysis resolved ${surfaceRef}@${resource.contentDigest.slice(0, 12)}; re-add the layer or pin the analysis to the displayed version`)
-      }
-    }
-
-    const resolvedSpec: TerrainSpec = { ...spec, surface: { ...spec.surface, revision: resource.contentDigest, horizontalCrs: resource.nativeCrs } }
     exec.signal.throwIfAborted()
     const run = computeViewshed(resolvedSpec, surface, obstacles.obstacles, observer, radiusRaw, maxTargets)
     if (run.status === 'refused') {
@@ -760,19 +791,17 @@ export const terrainViewshed = defineTool({
     }
     exec.signal.throwIfAborted()
     const result = run.result
-    const artifactBytes = new TextEncoder().encode(JSON.stringify({
-      spec: resolvedSpec,
-      spec_digest: result.specDigest,
-      result,
-    }))
-    const published = await catalog.publishArtifact({
-      bytes: artifactBytes,
-      inputRefs: [surfaceRef, ...obstacles.inputRefs],
-      method: { algorithm: 'area-viewshed', units: 'meters', parameters: { methodVersion: TERRAIN_METHOD_VERSION, specDigest: result.specDigest, radiusM: radiusRaw, maxTargets } },
-      analysisCrs: resolvedSpec.surface.horizontalCrs,
+    const published = await publishTerrainArtifact({
+      catalog,
       sessionId: session.id,
       sourceCallSeq: pending.callSeq,
-      inputAuthorizations: [resource.authorization, ...obstacles.authorizations],
+      surfaceRef: common.surfaceRef,
+      resource,
+      obstacles,
+      resolvedSpec,
+      specDigest: result.specDigest,
+      result,
+      method: { algorithm: 'area-viewshed', units: 'meters', parameters: { methodVersion: TERRAIN_METHOD_VERSION, specDigest: result.specDigest, radiusM: radiusRaw, maxTargets } },
     })
     const artifactRef = published.artifact.ref
     const nearRows = result.targets.slice(0, 24).map((target: (typeof result.targets)[number]) => ({
@@ -784,7 +813,7 @@ export const terrainViewshed = defineTool({
     }))
     const payload: JsonValue = {
       artifact_ref: artifactRef,
-      surface_ref: surfaceRef,
+      surface_ref: common.surfaceRef,
       method_version: result.methodVersion,
       radius_m: result.radiusM,
       lattice_step_m: Math.round(result.latticeStepM * 10) / 10,
@@ -798,9 +827,9 @@ export const terrainViewshed = defineTool({
         tool: 'terrain_viewshed',
         status: 'succeeded',
         methodVersion: TERRAIN_METHOD_VERSION,
-        surfaceRef,
+        surfaceRef: common.surfaceRef,
         surfaceRevision: resource.contentDigest,
-        vertical,
+        vertical: common.vertical,
         horizontalCrs: resolvedSpec.surface.horizontalCrs,
         specDigest: result.specDigest,
         headline: { verdict: 'viewshed', obstructionDistanceM: null, obstructionSource: null },

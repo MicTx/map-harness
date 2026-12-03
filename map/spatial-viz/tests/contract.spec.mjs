@@ -12,6 +12,7 @@ import {
   MIN_VIZ_CLASSES,
   VIZ_METHOD_VERSION,
   buildStyle,
+  isTimestamp,
   legendOf,
   paletteOf,
   stableStringify,
@@ -198,4 +199,11 @@ test('the legend derives from the style and never re-decides colors or units', (
   assert.deepEqual(underflow, { kind: 'underflow', color: DEFAULT_OVERFLOW_COLOR })
   assert.deepEqual(overflow, { kind: 'overflow', color: DEFAULT_OVERFLOW_COLOR })
   assert.deepEqual(missing, { kind: 'missing', color: DEFAULT_MISSING_COLOR })
+})
+
+test('isTimestamp rejects impossible calendar dates like Feb 30', () => {
+  assert.equal(isTimestamp('2026-02-30T00:00:00Z'), false)
+  assert.equal(isTimestamp('2026-02-29T00:00:00Z'), false)
+  assert.equal(isTimestamp('2024-02-29T00:00:00Z'), true)
+  assert.equal(isTimestamp('2026-01-01T00:00:00Z'), true)
 })

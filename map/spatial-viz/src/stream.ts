@@ -45,7 +45,27 @@ export interface ScanLimits {
 export type ScannedFeature = Record<string, unknown>
 
 const HEADER_WINDOW = 64 * 1024
-const DECODER = new TextDecoder('utf-8', { fatal: false })
+
+type HeaderState =
+  | 'before-root'
+  | 'obj-key-or-end'
+  | 'obj-key'
+  | 'read-key'
+  | 'obj-colon'
+  | 'obj-value-start'
+  | 'read-type-string'
+  | 'skip-string'
+  | 'skip-composite'
+  | 'skip-primitive'
+  | 'obj-comma-or-end'
+
+function isJsonWhitespace(char: string): boolean {
+  return char === ' ' || char === '\n' || char === '\r' || char === '\t'
+}
+
+function isPrimitiveStart(char: string): boolean {
+  return char === '-' || (char >= '0' && char <= '9') || char === 't' || char === 'f' || char === 'n'
+}
 
 /**
  * Scan a FeatureCollection byte stream feature by feature. Header shape
@@ -96,14 +116,41 @@ export function createFeatureCollectionScanner(
   }
 }
 
+function assertNeverHeaderState(state: never): never {
+  throw new StreamScanFailure('invalid-collection-shape', `unexpected header state: ${String(state)}`)
+}
+
+function parseJsonToken(slice: string): unknown {
+  try {
+    return JSON.parse(slice)
+  } catch {
+    throw new StreamScanFailure('invalid-collection-shape', 'the header window contains malformed JSON')
+  }
+}
+
 class ScannerState {
   private readonly limits: ScanLimits
   private readonly visit: (feature: ScannedFeature) => void
+  private readonly decoder = new TextDecoder('utf-8', { fatal: false })
   private text = ''
   private totalBytes = 0
   private phase: 'header' | 'features' | 'done' = 'header'
   private featureCount = 0
+  private headerIndex = 0
+  private headerState: HeaderState = 'before-root'
+  private tokenStart = 0
+  private escaped = false
+  private currentKey = ''
+  private skipStack: ('{' | '[')[] = []
+  private skipInString = false
+  private skipEscaped = false
+  private hasFeatureCollectionType = false
+  private featuresBracketAt = -1
 
+  /**
+   * @param limits - byte ceiling enforced on incoming chunks.
+   * @param visit - callback invoked with each parsed feature object.
+   */
   constructor(limits: ScanLimits, visit: (feature: ScannedFeature) => void) {
     this.limits = limits
     this.visit = visit
@@ -115,7 +162,8 @@ class ScannerState {
     if (this.totalBytes > this.limits.maxBytes) {
       throw new StreamScanFailure('stream-byte-limit-exceeded', `the stream exceeded the ${String(this.limits.maxBytes)} byte scan limit`)
     }
-    this.text += DECODER.decode(chunk, { stream: true })
+    if (this.phase === 'done') return
+    this.text += this.decoder.decode(chunk, { stream: true })
     if (this.phase === 'header') {
       this.scanHeader()
     }
@@ -126,7 +174,9 @@ class ScannerState {
 
   /** Close the stream: a valid header must have opened, and the array closed cleanly. */
   finish(): number {
-    this.text += DECODER.decode()
+    if (this.phase !== 'done') {
+      this.text += this.decoder.decode()
+    }
     if (this.phase === 'header') {
       this.scanHeader()
       if (this.phase === 'header') {
@@ -140,31 +190,187 @@ class ScannerState {
     return this.featureCount
   }
 
-  /** Validate the bounded header and locate the features array opening. */
+  /** Incrementally scan top-level JSON keys in the bounded header window in O(N) time. */
   private scanHeader(): void {
-    const typeAt = this.text.indexOf('"FeatureCollection"')
-    if (typeAt < 0) {
-      if (this.text.length > HEADER_WINDOW) {
-        throw new StreamScanFailure('invalid-collection-shape', 'the header window does not declare a FeatureCollection')
+    for (; this.headerIndex < this.text.length; this.headerIndex += 1) {
+      const i = this.headerIndex
+      if (i >= HEADER_WINDOW) {
+        throw new StreamScanFailure(
+          'invalid-collection-shape',
+          this.hasFeatureCollectionType
+            ? 'the header window does not declare a features array'
+            : 'the header window does not declare a FeatureCollection',
+        )
       }
-      return
-    }
-    const featuresKey = this.text.indexOf('"features"', typeAt)
-    if (featuresKey < 0) {
-      if (this.text.length > HEADER_WINDOW) {
-        throw new StreamScanFailure('invalid-collection-shape', 'the header window does not declare a features array')
+      const char = this.text[i]!
+      switch (this.headerState) {
+        case 'before-root':
+          if (isJsonWhitespace(char)) break
+          if (char !== '{') {
+            throw new StreamScanFailure('invalid-collection-shape', 'the header window does not start with a JSON object')
+          }
+          this.headerState = 'obj-key-or-end'
+          break
+        case 'obj-key-or-end':
+          if (isJsonWhitespace(char)) break
+          if (char === '}') {
+            throw new StreamScanFailure('invalid-collection-shape', 'the header window does not declare a FeatureCollection')
+          }
+          if (char !== '"') {
+            throw new StreamScanFailure('invalid-collection-shape', 'the header window contains malformed JSON')
+          }
+          this.tokenStart = i
+          this.escaped = false
+          this.headerState = 'read-key'
+          break
+        case 'obj-key':
+          if (isJsonWhitespace(char)) break
+          if (char !== '"') {
+            throw new StreamScanFailure('invalid-collection-shape', 'the header window contains malformed JSON')
+          }
+          this.tokenStart = i
+          this.escaped = false
+          this.headerState = 'read-key'
+          break
+        case 'read-key':
+          if (this.escaped) {
+            this.escaped = false
+          } else if (char === '\\') {
+            this.escaped = true
+          } else if (char === '"') {
+            const parsedKey = parseJsonToken(this.text.slice(this.tokenStart, i + 1))
+            if (typeof parsedKey !== 'string') {
+              throw new StreamScanFailure('invalid-collection-shape', 'the header window contains malformed JSON')
+            }
+            this.currentKey = parsedKey
+            this.headerState = 'obj-colon'
+          }
+          break
+        case 'obj-colon':
+          if (isJsonWhitespace(char)) break
+          if (char !== ':') {
+            throw new StreamScanFailure('invalid-collection-shape', 'the header window contains malformed JSON')
+          }
+          this.headerState = 'obj-value-start'
+          break
+        case 'obj-value-start':
+          if (isJsonWhitespace(char)) break
+          if (this.currentKey === 'type') {
+            if (char !== '"') {
+              throw new StreamScanFailure('invalid-collection-shape', 'the header window does not declare a FeatureCollection')
+            }
+            this.tokenStart = i
+            this.escaped = false
+            this.headerState = 'read-type-string'
+          } else if (this.currentKey === 'features') {
+            if (char !== '[') {
+              throw new StreamScanFailure('invalid-collection-shape', 'the features key carries no array')
+            }
+            if (this.featuresBracketAt >= 0) {
+              throw new StreamScanFailure('invalid-collection-shape', 'the header window declares duplicate features arrays')
+            }
+            this.featuresBracketAt = i
+            if (this.hasFeatureCollectionType) {
+              this.text = this.text.slice(this.featuresBracketAt + 1)
+              this.phase = 'features'
+              return
+            }
+            this.skipStack = ['[']
+            this.skipInString = false
+            this.skipEscaped = false
+            this.headerState = 'skip-composite'
+          } else if (char === '"') {
+            this.escaped = false
+            this.headerState = 'skip-string'
+          } else if (char === '{' || char === '[') {
+            this.skipStack = [char]
+            this.skipInString = false
+            this.skipEscaped = false
+            this.headerState = 'skip-composite'
+          } else if (isPrimitiveStart(char)) {
+            this.tokenStart = i
+            this.headerState = 'skip-primitive'
+          } else {
+            throw new StreamScanFailure('invalid-collection-shape', 'the header window contains malformed JSON')
+          }
+          break
+        case 'read-type-string':
+          if (this.escaped) {
+            this.escaped = false
+          } else if (char === '\\') {
+            this.escaped = true
+          } else if (char === '"') {
+            const parsedType = parseJsonToken(this.text.slice(this.tokenStart, i + 1))
+            if (parsedType !== 'FeatureCollection') {
+              throw new StreamScanFailure('invalid-collection-shape', 'the header window does not declare a FeatureCollection')
+            }
+            this.hasFeatureCollectionType = true
+            if (this.featuresBracketAt >= 0) {
+              this.text = this.text.slice(this.featuresBracketAt + 1)
+              this.phase = 'features'
+              return
+            }
+            this.headerState = 'obj-comma-or-end'
+          }
+          break
+        case 'skip-string':
+          if (this.escaped) {
+            this.escaped = false
+          } else if (char === '\\') {
+            this.escaped = true
+          } else if (char === '"') {
+            this.headerState = 'obj-comma-or-end'
+          }
+          break
+        case 'skip-composite':
+          if (this.skipInString) {
+            if (this.skipEscaped) {
+              this.skipEscaped = false
+            } else if (char === '\\') {
+              this.skipEscaped = true
+            } else if (char === '"') {
+              this.skipInString = false
+            }
+          } else if (char === '"') {
+            this.skipInString = true
+          } else if (char === '{' || char === '[') {
+            this.skipStack.push(char)
+          } else if (char === '}' || char === ']') {
+            const open = this.skipStack.pop()
+            if ((char === '}' && open !== '{') || (char === ']' && open !== '[')) {
+              throw new StreamScanFailure('invalid-collection-shape', 'the header window contains malformed JSON')
+            }
+            if (this.skipStack.length === 0) {
+              this.headerState = 'obj-comma-or-end'
+            }
+          }
+          break
+        case 'skip-primitive':
+          if (isJsonWhitespace(char)) {
+            parseJsonToken(this.text.slice(this.tokenStart, i))
+            this.headerState = 'obj-comma-or-end'
+          } else if (char === ',') {
+            parseJsonToken(this.text.slice(this.tokenStart, i))
+            this.headerState = 'obj-key'
+          } else if (char === '}') {
+            parseJsonToken(this.text.slice(this.tokenStart, i))
+            throw new StreamScanFailure('invalid-collection-shape', 'the header window does not declare a FeatureCollection')
+          }
+          break
+        case 'obj-comma-or-end':
+          if (isJsonWhitespace(char)) break
+          if (char === ',') {
+            this.headerState = 'obj-key'
+          } else if (char === '}') {
+            throw new StreamScanFailure('invalid-collection-shape', 'the header window does not declare a FeatureCollection')
+          } else {
+            throw new StreamScanFailure('invalid-collection-shape', 'the header window contains malformed JSON')
+          }
+          break
+        default:
+          assertNeverHeaderState(this.headerState)
       }
-      return
     }
-    const arrayAt = this.text.indexOf('[', featuresKey)
-    if (arrayAt < 0) {
-      if (this.text.length > HEADER_WINDOW + 16) {
-        throw new StreamScanFailure('invalid-collection-shape', 'the features key carries no array')
-      }
-      return
-    }
-    this.text = this.text.slice(arrayAt + 1)
-    this.phase = 'features'
   }
 
   /** Extract and deliver complete feature objects from the buffered text. */
@@ -179,18 +385,24 @@ class ScannerState {
         this.phase = 'done'
         return
       }
+      if (first !== '{') {
+        throw new StreamScanFailure('invalid-feature-json', `feature ${String(this.featureCount)} is not a JSON object`)
+      }
       const end = balancedObjectEnd(this.text)
       if (end < 0) return
       const featureText = this.text.slice(0, end + 1)
       this.text = this.text.slice(end + 1)
-      let feature: ScannedFeature
+      let parsed: unknown
       try {
-        feature = JSON.parse(featureText) as ScannedFeature
+        parsed = JSON.parse(featureText)
       } catch {
         throw new StreamScanFailure('invalid-feature-json', `feature ${String(this.featureCount)} is not parseable JSON`)
       }
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        throw new StreamScanFailure('invalid-feature-json', `feature ${String(this.featureCount)} is not a JSON object`)
+      }
       this.featureCount += 1
-      this.visit(feature)
+      this.visit(parsed as ScannedFeature)
     }
   }
 }

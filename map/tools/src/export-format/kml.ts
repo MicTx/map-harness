@@ -11,7 +11,11 @@ import type { GeoJsonFeatureCollection } from '@map-harness/map-container'
 /** How Multi* geometries serialize. */
 export type KmlGeometryMode = 'first-geometry' | 'per-part'
 
-/** Escape one XML text node. */
+/**
+ * Escape one XML text node.
+ * @param value - raw text value to escape.
+ * @returns XML-escaped string safe for text nodes and quoted attributes.
+ */
 export function xmlEscape(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 }
@@ -102,7 +106,13 @@ export function kmlDocumentOf(collection: GeoJsonFeatureCollection, options: {
       skipped += 1
       continue
     }
-    const title = xmlEscape(String(feature.properties?.name ?? options.fallbackName))
+    const rawName = feature.properties?.name
+    const displayName = typeof rawName === 'string' || typeof rawName === 'number' || typeof rawName === 'boolean'
+      ? String(rawName)
+      : rawName !== undefined && rawName !== null
+        ? JSON.stringify(rawName)
+        : options.fallbackName
+    const title = xmlEscape(displayName)
     const extended = Object.entries(feature.properties ?? {})
       .filter(([, value]) => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
       .map(([key, value]) => `<Data name="${xmlEscape(key)}"><value>${xmlEscape(String(value))}</value></Data>`)

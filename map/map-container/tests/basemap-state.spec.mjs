@@ -49,7 +49,7 @@ function settle(state, callSeq, callId, change, identity = {}, targetRevision = 
 
 test('state v14 keeps legacy null explicit and rejects old cache rows', () => {
   const state = initialMapProjectionState()
-  assert.equal(MAP_PROJECTION_STATE_VERSION, 22)
+  assert.equal(MAP_PROJECTION_STATE_VERSION, 23)
   assert.equal(MAP_META_SCHEMA_VERSION, 9)
   assert.equal(state.basemap, null)
   assert.equal(mapProjectionStateSchema.safeParse(state).success, true)

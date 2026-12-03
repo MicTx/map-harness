@@ -249,6 +249,7 @@ function MapSurface({ status, rail, children }: { readonly status?: ReactNode; r
 /** Real-click surface for the vendor control groups; writes land in a DOM readout. */
 function MapboxControlsAudit(): ReactNode {
   const [calls, setCalls] = useState<string[]>([])
+  const [attributionHeight, setAttributionHeight] = useState<number | null>(null)
   const occurrence = useMemo<MapOccurrence>(() => ({
     ...noopOccurrence(),
     mapControlState: () => ({ rotation: 30, scaleLabel: '5 km', zoom: 10 }),
@@ -258,8 +259,11 @@ function MapboxControlsAudit(): ReactNode {
   return <div data-map-container="">
     <span data-mapbox-control-calls="">{calls.join(',')}</span>
     <div data-map-canvas=""><div className="esri-view-attribution">Esri, HERE, Garmin, FAO, NOAA, USGS</div></div>
-    <div data-map-overlay-content="">
-      <MapboxControls occurrence={() => occurrence} t={translate} />
+    <div
+      data-map-overlay-content=""
+      style={attributionHeight === null ? undefined : ({ '--map-attribution-height': `${attributionHeight}px` } as React.CSSProperties)}
+    >
+      <MapboxControls occurrence={() => occurrence} t={translate} onAttributionHeightChange={setAttributionHeight} />
     </div>
   </div>
 }

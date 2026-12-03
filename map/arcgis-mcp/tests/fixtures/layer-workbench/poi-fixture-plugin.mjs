@@ -13,8 +13,36 @@ import { join } from 'node:path'
 /** The fixture host the composition's spatial-connect `baseUrl` names. */
 export const FIXTURE_HOST = 'tianditu.layer-workbench.invalid'
 
-/** The single fixture response the search leg records and replays. */
-const PAGE = JSON.parse(readFileSync(join(fileURLToPath(new URL('.', import.meta.url)), 'poi', 'page-1.json'), 'utf8'))
+/** The fixture pages the search leg records and replays. */
+const FIXTURE_DIR = fileURLToPath(new URL('.', import.meta.url))
+const PAGE_1 = JSON.parse(readFileSync(join(FIXTURE_DIR, 'poi', 'page-1.json'), 'utf8'))
+const PAGE_2 = JSON.parse(readFileSync(join(FIXTURE_DIR, 'poi', 'page-2.json'), 'utf8'))
+
+function paginatePoiResponse(postStrRaw) {
+  let start = 0
+  let count = PAGE_1.body.pois.length
+  if (typeof postStrRaw === 'string' && postStrRaw.length > 0) {
+    let parsed
+    try {
+      parsed = JSON.parse(postStrRaw)
+    } catch (_invalidPostStr) {
+      // Fall back to page-1 bounds when postStr is malformed.
+    }
+    if (Number.isInteger(Number(parsed?.start)) && Number(parsed.start) >= 0) {
+      start = Number(parsed.start)
+    }
+    if (Number.isInteger(Number(parsed?.count)) && Number(parsed.count) > 0) {
+      count = Number(parsed.count)
+    }
+  }
+  const allPois = [...PAGE_1.body.pois, ...PAGE_2.body.pois]
+  const pageLimit = start < PAGE_1.body.pois.length ? Math.min(count, PAGE_1.body.pois.length - start) : count
+  return {
+    status: PAGE_1.body.status,
+    count: String(allPois.length),
+    pois: allPois.slice(start, start + pageLimit),
+  }
+}
 
 /** Install the process-local Tianditu search transport. */
 export function apply(ctx) {
@@ -28,7 +56,7 @@ export function apply(ctx) {
     }
     if (++requests > 3) throw new Error('layer-workbench search fixture exceeded its three-request budget')
     init?.signal?.throwIfAborted()
-    return new Response(JSON.stringify(PAGE.body), {
+    return new Response(JSON.stringify(paginatePoiResponse(url.searchParams.get('postStr'))), {
       status: 200,
       headers: { 'content-type': 'application/json' },
     })

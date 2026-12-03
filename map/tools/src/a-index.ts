@@ -7,12 +7,13 @@
  */
 
 
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-ptc-runtime'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { withPresentation } from './presentation/index.ts'
+import { withSpatialToolTelemetry } from './telemetry.ts'
 import { mapAddLayer, mapRemoveLayer, mapSetView, mapSetMode, mapGetState, mapFitView, mapDraw, mapLocate, mapListBasemaps, mapSetBasemap, mapSetImagery } from './map-tools.ts'
 import { layerSetState, layerSetStyle } from './layer-tools.ts'
 import { mapObserve } from './observation-tools.ts'
@@ -44,7 +45,7 @@ import { terrainAddLayer, geoLineOfSight, terrainViewshed, terrainSlope } from '
 import { streamOpen, streamAdvance, streamPause, streamResume, streamMaterialize } from './stream-tools.ts'
 import { scaleIngest, scaleRead, scaleScan } from './scale-tools.ts'
 import { createSpatialMcpToolDefinitions } from './mcp-tools.ts'
-import { ARCGIS_MCP_SERVICE } from './mcp-service.ts'
+import { ARCGIS_MCP_SERVICE, type ArcgisMcpService } from './mcp-service.ts'
 import { createMapRunCodeTool } from './ptc-tool.ts'
 import { SPATIAL_MCP_TOOL_NAMES, type SpatialToolName } from './spatial-catalog.ts'
 import { teammateMapWriteGuard } from './team-scope.ts'
@@ -156,76 +157,28 @@ export const DIRECT_SPATIAL_HANDLERS: Record<SpatialToolName, ToolDefinition> = 
   scale_scan: scaleScan,
 }
 
-interface OptionalSpatialObservability {
-  recordOperation?(input: {
-    readonly plane: 'catalog' | 'run' | 'data' | 'render' | 'process' | 'provider'
-    readonly outcome: 'succeeded' | 'failed'
-    readonly segment?: 'compute' | 'scan' | 'commit' | 'render'
-    readonly latencyMs?: number
-    readonly code?: 'INTERNAL_FAILURE'
-    readonly detail?: string
-  }): void
-}
-
-function recordToolTelemetry(
-  ctx: Context,
-  toolName: string,
-  outcome: 'succeeded' | 'failed',
-  latencyMs: number,
-  detail?: string,
-): void {
-  try {
-    const obs = ctx.get('spatialObservability', false) as OptionalSpatialObservability | undefined
-    if (obs?.recordOperation === undefined) return
-    const plane = toolName.startsWith('catalog_')
-      ? 'catalog'
-      : toolName.startsWith('run_')
-        ? 'run'
-        : toolName.startsWith('scale_') || toolName.startsWith('data_') || toolName.startsWith('stream_')
-          ? 'data'
-          : toolName.startsWith('map_') || toolName.startsWith('layer_') || toolName.startsWith('viz_')
-            ? 'render'
-            : 'process'
-    obs.recordOperation({
-      plane,
-      outcome,
-      segment: 'compute',
-      latencyMs,
-      ...(detail === undefined ? {} : { detail }),
-    })
-  } catch {
-    // Telemetry failure must never abort or delay a spatial tool call.
-  }
-}
-
-function withTelemetry(ctx: Context, tool: ToolDefinition): ToolDefinition {
-  return {
-    ...tool,
-    async execute(...callArgs: Parameters<ToolDefinition['execute']>) {
-      const startedAt = process.hrtime.bigint()
-      try {
-        const result = await tool.execute(...callArgs)
-        const latencyMs = Number(process.hrtime.bigint() - startedAt) / 1e6
-        const isError = typeof result === 'object' && result !== null && 'isError' in result
-          && (result as { readonly isError?: unknown }).isError === true
-        recordToolTelemetry(ctx, tool.name, isError ? 'failed' : 'succeeded', latencyMs)
-        return result
-      } catch (error: unknown) {
-        const latencyMs = Number(process.hrtime.bigint() - startedAt) / 1e6
-        recordToolTelemetry(ctx, tool.name, 'failed', latencyMs, error instanceof Error ? error.message : 'tool failed')
-        throw error
-      }
-    },
-  }
-}
-
 /** Resolve the spatial catalog for this agent composition. */
-function resolveSpatialTools(ctx: Context): readonly ToolDefinition[] {
-  const service = ctx.get(ARCGIS_MCP_SERVICE)
+function resolveSpatialTools(
+  ctx: Context,
+  service: ArcgisMcpService | undefined = ctx.get(ARCGIS_MCP_SERVICE),
+): readonly ToolDefinition[] {
   const tools = service !== undefined
     ? createSpatialMcpToolDefinitions(ctx, service)
     : SPATIAL_MCP_TOOL_NAMES.map((toolName) => withPresentation(DIRECT_SPATIAL_HANDLERS[toolName]))
-  return tools.map(tool => withTelemetry(ctx, tool))
+  return tools.map(tool => withSpatialToolTelemetry(ctx, tool))
+}
+
+function selectExposedTools(
+  spatialTools: readonly ToolDefinition[],
+  toolSurface: ToolSurfaceMode,
+): readonly ToolDefinition[] {
+  return toolSurface === 'full'
+    ? spatialTools
+    : [
+      ...spatialTools.filter(tool => CORE_SPATIAL_TOOL_SET.has(tool.name as SpatialToolName)),
+      createSpatialToolSearchTool(spatialTools),
+      createSpatialToolCallTool(spatialTools),
+    ]
 }
 
 /**
@@ -234,30 +187,76 @@ function resolveSpatialTools(ctx: Context): readonly ToolDefinition[] {
  * core map/layer/observation/catalog/export tools stay top-level alongside
  * `spatial_tool_search` and `spatial_tool_call`; `full` mode exposes all 75
  * catalog tools directly. `map_run_code` always binds the full 75-tool catalog.
+ * Subscribes to late `ARCGIS_MCP_SERVICE` registration without duplicate tools.
  * @param ctx - the host root context carrying the tool registry.
  * @param config - optional plugin configuration selecting `toolSurface`.
  */
 export function apply(ctx: Context, config: MapToolsConfig = {}): void {
   const parsed = Config.parse(config)
   const toolSurface: ToolSurfaceMode = parsed?.toolSurface ?? 'compact'
-  const spatialTools = resolveSpatialTools(ctx)
-  const exposedTools = toolSurface === 'full'
-    ? spatialTools
-    : [
-      ...spatialTools.filter(tool => CORE_SPATIAL_TOOL_SET.has(tool.name as SpatialToolName)),
-      createSpatialToolSearchTool(spatialTools),
-      createSpatialToolCallTool(spatialTools),
-    ]
-  ctx.effect(function* () {
-    for (const tool of exposedTools) yield ctx.tools.register(tool)
-    yield ctx.tools.guard(teammateMapWriteGuard)
+  let activeService = ctx.get(ARCGIS_MCP_SERVICE) ?? ctx[Context.root].get(ARCGIS_MCP_SERVICE)
+  let spatialTools = resolveSpatialTools(ctx, activeService)
+  let surfaceDisposers: (() => void)[] = []
+  let ptcCtxRef: Context | undefined
+  let ptcDisposer: (() => void) | undefined
+
+  const disposeSurface = (): void => {
+    ptcDisposer?.()
+    ptcDisposer = undefined
+    while (surfaceDisposers.length > 0) {
+      surfaceDisposers.pop()?.()
+    }
+  }
+
+  const mountPtcTool = (): void => {
+    ptcDisposer?.()
+    ptcDisposer = undefined
+    if (ptcCtxRef === undefined) return
+    const targetCtx = ptcCtxRef
+    const mapRunCode = createMapRunCodeTool(targetCtx, targetCtx.ptcRuntime, spatialTools)
+    ptcDisposer = targetCtx.tools.register(mapRunCode, {
+      when: ({ agent }) => agent === undefined || targetCtx.get('agentPresets', false)?.composedPreset(agent.ctx) !== 'ptc',
+    })
+  }
+
+  const mountSurface = (): void => {
+    disposeSurface()
+    spatialTools = resolveSpatialTools(ctx, activeService)
+    const exposedTools = selectExposedTools(spatialTools, toolSurface)
+    try {
+      for (const tool of exposedTools) surfaceDisposers.push(ctx.tools.register(tool))
+      surfaceDisposers.push(ctx.tools.guard(teammateMapWriteGuard))
+      mountPtcTool()
+    } catch (error: unknown) {
+      disposeSurface()
+      throw error
+    }
+  }
+
+  ctx.effect(() => {
+    mountSurface()
+    const offService = ctx[Context.root].on('internal/service', (serviceName: string) => {
+      if (serviceName !== ARCGIS_MCP_SERVICE) return
+      const nextService = ctx.get(ARCGIS_MCP_SERVICE) ?? ctx[Context.root].get(ARCGIS_MCP_SERVICE)
+      if (nextService === activeService) return
+      activeService = nextService
+      mountSurface()
+    })
+    return () => {
+      offService()
+      disposeSurface()
+    }
   }, '@map-harness/map-tools: tools')
+
   ctx.inject(['ptcRuntime'], (ptcCtx) => {
-    ptcCtx.effect(function* () {
-      const mapRunCode = createMapRunCodeTool(ptcCtx, ptcCtx.ptcRuntime, spatialTools)
-      yield ptcCtx.tools.register(mapRunCode, {
-        when: ({ agent }) => agent === undefined || ptcCtx.get('agentPresets', false)?.composedPreset(agent.ctx) !== 'ptc',
-      })
+    ptcCtx.effect(() => {
+      ptcCtxRef = ptcCtx
+      mountPtcTool()
+      return () => {
+        ptcDisposer?.()
+        ptcDisposer = undefined
+        if (ptcCtxRef === ptcCtx) ptcCtxRef = undefined
+      }
     }, '@map-harness/map-tools: map_run_code')
   })
 }

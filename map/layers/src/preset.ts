@@ -4,7 +4,7 @@
  * shape/pattern/ramp vocabulary. A preset is an explicit resolve step — the
  * tool boundary expands the id into the full symbol and re-validates it
  * before anything enters the projection, so no implicit defaulting happens
- * downstream. Transparency tiers are first-class (the「半透明」presets carry
+ * downstream. Transparency tiers are first-class (translucent presets carry
  * block opacity).
  *
  * @module @map-harness/map-layers/preset

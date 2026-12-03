@@ -53,7 +53,7 @@ export const SIZE_MAX_PX = 20
  * @returns the point diameter in pixels.
  */
 export function sizeForClass(classIndex: number, classCount: number): number {
-  if (classCount <= 1) return SIZE_MIN_PX
+  if (!Number.isFinite(classIndex) || !Number.isFinite(classCount) || classCount <= 1) return SIZE_MIN_PX
   const clamped = Math.min(Math.max(classIndex, 0), classCount - 1)
   return Math.round(SIZE_MIN_PX + ((SIZE_MAX_PX - SIZE_MIN_PX) * clamped) / (classCount - 1))
 }

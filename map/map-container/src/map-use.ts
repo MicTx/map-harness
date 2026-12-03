@@ -47,7 +47,11 @@ export interface MapUseViewTarget {
 /** The affine coefficients `[a,b,c,d,e,f]`. */
 type Affine = readonly [number, number, number, number, number, number]
 
-/** Read the observation's usable 2D affine transform, or name why it is absent. */
+/**
+ * Read the observation's usable 2D affine transform, or name why it is absent.
+ * @param record - accepted observation record.
+ * @returns affine coefficients and zoom, or a refusal code.
+ */
 export function affineOfObservation(record: MapObservationRecord): { readonly affine: Affine; readonly zoom: number } | MapUseMathRefusal {
   const georeference = record.georeference
   if (record.camera === null || record.camera.mode !== 'map') return 'unsupported-georeference'
@@ -57,19 +61,37 @@ export function affineOfObservation(record: MapObservationRecord): { readonly af
   return { affine: georeference.coefficients, zoom: zoomFromScale(record.camera.scale) }
 }
 
-/** Evaluate one affine at an output-image pixel. */
+/**
+ * Evaluate one affine at an output-image pixel.
+ * @param affine - 6-element 2D affine coefficients `[a, b, c, d, e, f]`.
+ * @param u - output-image horizontal pixel coordinate.
+ * @param v - output-image vertical pixel coordinate.
+ * @returns display-plane coordinate `[x, y]`.
+ */
 export function displayPointOf(affine: Affine, u: number, v: number): readonly [number, number] {
   return [affine[0] * u + affine[1] * v + affine[2], affine[3] * u + affine[4] * v + affine[5]]
 }
 
-/** Whether one output-image pixel lies inside the observation's map-content rectangle. */
+/**
+ * Whether one output-image pixel lies inside the observation's map-content rectangle.
+ * @param record - accepted observation record.
+ * @param u - output-image horizontal pixel coordinate.
+ * @param v - output-image vertical pixel coordinate.
+ * @returns `true` when `(u, v)` is finite and inside `record.mapContentRect`.
+ */
 export function imagePointInMapContent(record: MapObservationRecord, u: number, v: number): boolean {
   const rect = record.mapContentRect
   return Number.isFinite(u) && Number.isFinite(v)
     && u >= rect.x && u < rect.x + rect.width && v >= rect.y && v < rect.y + rect.height
 }
 
-/** Convert one output-image pixel to the live view's CSS pixel space. */
+/**
+ * Convert one output-image pixel to the live view's CSS pixel space.
+ * @param record - accepted observation record.
+ * @param u - output-image horizontal pixel coordinate.
+ * @param v - output-image vertical pixel coordinate.
+ * @returns CSS pixel coordinate `[x, y]` or a math refusal code.
+ */
 export function cssPointOf(record: MapObservationRecord, u: number, v: number): readonly [number, number] | MapUseMathRefusal {
   if (!Number.isFinite(u) || !Number.isFinite(v)) return 'invalid-argument'
   if (!imagePointInMapContent(record, u, v)) return 'outside-map'
@@ -81,7 +103,12 @@ export function cssPointOf(record: MapObservationRecord, u: number, v: number): 
   ]
 }
 
-/** Convert one display coordinate to WGS84 for the supported geographic/Web-Mercator WKIDs. */
+/**
+ * Convert one display coordinate to WGS84 for the supported geographic/Web-Mercator WKIDs.
+ * @param point - display-plane coordinate `[x, y]`.
+ * @param wkid - spatial reference WKID of `point`.
+ * @returns WGS84 `[lon, lat]` or a math refusal code.
+ */
 export function wgs84OfDisplayPoint(point: readonly [number, number], wkid: number): readonly [number, number] | MapUseMathRefusal {
   const [x, y] = point
   if (!Number.isFinite(x) || !Number.isFinite(y)) return 'invalid-argument'
@@ -108,6 +135,10 @@ function clampZoom(value: number): number {
 /**
  * Compute the camera target for a pan. Positive `dxPx/dyPx` follow a pointer
  * drag, so the camera centre moves opposite the world-space image delta.
+ * @param record - accepted observation record.
+ * @param dxPx - horizontal pan vector in output-image pixels.
+ * @param dyPx - vertical pan vector in output-image pixels.
+ * @returns target camera state or a math refusal code.
  */
 export function panTargetOf(
   record: MapObservationRecord,
@@ -140,6 +171,10 @@ export function panTargetOf(
 /**
  * Compute the camera target for an anchored zoom. The anchor's world point
  * stays fixed; positive `deltaZoom` zooms in.
+ * @param record - accepted observation record.
+ * @param deltaZoom - zoom delta bounded by {@link MAX_MAP_USE_ZOOM_DELTA}.
+ * @param anchor - optional anchor pixel `[u, v]` in output-image coordinates; defaults to map-content center.
+ * @returns target camera state or a math refusal code.
  */
 export function zoomTargetOf(
   record: MapObservationRecord,
@@ -176,7 +211,11 @@ export function zoomTargetOf(
   return { center, zoom: appliedZoom, wkid: camera.wkid, scale: scaleFromZoom(appliedZoom), rotation: camera.rotation }
 }
 
-/** Parse the raw `map_use` argument text into one validated action. */
+/**
+ * Parse the raw `map_use` argument text into one validated action.
+ * @param raw - raw JSON argument text from `tool/call`.
+ * @returns validated {@link MapUseAction}, or `null` when malformed or containing unexpected keys.
+ */
 export function parseMapUseArguments(raw: string): MapUseAction | null {
   let value: unknown
   try {
@@ -257,6 +296,10 @@ function fieldTextOf(value: unknown): string | undefined {
  * Build one bounded, whitelisted hit record from a raw SDK graphic attribute
  * record. Only scalar fields with bounded names enter; object/array values
  * and prototype keys never do.
+ * @param identity - layer and feature identity of the clicked graphic.
+ * @param attributes - raw SDK graphic attributes.
+ * @param labelField - preferred title attribute key, or `null`.
+ * @returns bounded {@link MapInteractionHit} payload.
  */
 export function interactionHitOf(
   identity: { readonly layerId: string; readonly layerName: string; readonly featureId: string },

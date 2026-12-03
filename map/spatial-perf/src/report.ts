@@ -142,6 +142,7 @@ export interface PerfBenchmarkReport {
 /**
  * Capture the running environment. Throws nothing: an unresolvable git ref
  * records `null` rather than fabricating one.
+ * @returns the captured hardware, OS, Node, and git environment record.
  */
 export function capturePerfEnvironment(): PerfEnvironment {
   let gitRef: string | null = null
@@ -165,7 +166,15 @@ export function capturePerfEnvironment(): PerfEnvironment {
   }
 }
 
-/** One gate evaluation from a measured value, a threshold, and a direction. */
+/**
+ * One gate evaluation from a measured value, a threshold, and a direction.
+ * @param gate - human-readable gate label.
+ * @param measured - observed metric value.
+ * @param threshold - recorded gate threshold.
+ * @param direction - pass predicate (`>=` floor or `<=` ceiling).
+ * @param unit - display unit string.
+ * @returns evaluated absolute gate record.
+ */
 export function evaluateGate(
   gate: string,
   measured: number,
@@ -188,7 +197,17 @@ export function evaluateGate(
   }
 }
 
-/** Evaluate a throughput ratio without recomputing its paired median. */
+/**
+ * Evaluate a throughput ratio without recomputing its paired median.
+ * @param gate - human-readable gate label.
+ * @param measured - median paired target/probe ratio.
+ * @param numerator - median uncalibrated target throughput.
+ * @param denominator - median calibration probe throughput.
+ * @param floor - minimum passing ratio threshold.
+ * @param unit - display unit string.
+ * @param section - calibration section paired with this gate.
+ * @returns evaluated calibrated-ratio gate record.
+ */
 export function evaluateRatioGate(
   gate: string,
   measured: number,
@@ -213,17 +232,26 @@ export function evaluateRatioGate(
   }
 }
 
-/** The gates' overall verdict. */
+/**
+ * The gates' overall verdict.
+ * @param gates - evaluated benchmark gates.
+ * @returns `true` when every gate passed.
+ */
 export function gatesPass(gates: readonly PerfBenchmarkGate[]): boolean {
   return gates.every(gate => gate.passed)
 }
 
-/** The stable identity fields two reports must share before comparing (different workloads are not comparable). */
+/**
+ * The stable identity fields two reports must share before comparing (different workloads are not comparable).
+ * @param current - the current benchmark report.
+ * @param baseline - the baseline benchmark report.
+ * @returns `true` when both reports share method version, arch, seed, and workload set.
+ */
 export function comparableWith(current: PerfBenchmarkReport, baseline: PerfBenchmarkReport): boolean {
   return current.methodVersion === baseline.methodVersion
     && current.environment.arch === baseline.environment.arch
     && current.workload.seed === baseline.workload.seed
-    && Object.keys(current.workloads).join(',') === Object.keys(baseline.workloads).join(',')
+    && Object.keys(current.workloads).sort().join(',') === Object.keys(baseline.workloads).sort().join(',')
 }
 
 /**

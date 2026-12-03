@@ -2,7 +2,7 @@
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { buildMapChangeMeta, validateMapChangeCandidate, type MapContainerService, type MapPendingCall, type MapProjectedLayer } from '@map-harness/map-container'
-import type { Footprint, FootprintResult, SpatialFootprintsService } from '@map-harness/spatial-connect/src/footprints-contract.ts'
+import type { Footprint, FootprintResult, SpatialFootprintsService } from '@map-harness/spatial-connect'
 import { SpatialError } from './spatial-errors.ts'
 import { serviceOf } from './service-context.ts'
 import { catalogServiceOf, sessionOf } from './catalog-tools.ts'
@@ -42,6 +42,9 @@ function intersection(a: readonly [number, number, number, number], b: readonly 
 /**
  * Rank footprints against the candidate bbox: contains-centroid first, then overlap ratio. Every footprint is
  * returned; nothing is merged or dropped, because the choice of what the facility *is* belongs to the person.
+ * @param page - footprint query result returned by the footprints provider.
+ * @param candidate - candidate rectangle `[west, south, east, north]`.
+ * @returns ranked selection metrics for each footprint feature.
  */
 export function selectFootprints(page: FootprintResult, candidate: readonly [number, number, number, number]): Selection[] {
   const centroid: [number, number] = [(candidate[0] + candidate[2]) / 2, (candidate[1] + candidate[3]) / 2]
@@ -56,7 +59,11 @@ export function selectFootprints(page: FootprintResult, candidate: readonly [num
   return rows.sort((left, right) => Number(right.containsCentroid) - Number(left.containsCentroid) || right.overlapRatio - left.overlapRatio)
 }
 
-/** Square metres of a lon/lat bbox at its mid-latitude; an approximation for ranking and display only. */
+/**
+ * Square metres of a lon/lat bbox at its mid-latitude; an approximation for ranking and display only.
+ * @param bbox - bounding box `[west, south, east, north]` in WGS84 degrees.
+ * @returns approximate area in square meters.
+ */
 export function bboxAreaM2(bbox: readonly [number, number, number, number]): number {
   const [west, south, east, north] = bbox
   const rad = Math.PI / 180

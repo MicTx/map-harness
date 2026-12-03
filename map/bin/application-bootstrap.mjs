@@ -114,12 +114,17 @@ function profileInvocation(argv) {
 
 const resolveEntry = () => resolveMapEntry({ programRoot, identity: identity(), fixedWorker: args[0] === '--map-harness-internal-worker' || (aclRunner !== undefined && args[0] === aclRunner) })
 const publicArgs = (args[0] === '--web-onboarding' ? args.slice(1) : args).filter(arg => arg !== '--no-onboarding')
-const publicDiagnostic = args[0] !== 'manage' && !args[0]?.startsWith('--application-')
-  && args[0] !== '--map-harness-internal-worker' && mapEntryMode(publicArgs) === 'diagnostic'
-if (publicDiagnostic) {
+const publicMode = args[0] !== 'manage' && !args[0]?.startsWith('--application-')
+  && args[0] !== '--map-harness-internal-worker' ? mapEntryMode(publicArgs) : 'service'
+if (publicMode === 'diagnostic') {
   if (publicArgs.some(arg => ['--version', '-v', '-V'].includes(arg))) console.log(`map-harness v${manifest.version}`)
   else if (publicArgs.some(arg => ['--help', '-h'].includes(arg))) printHelp()
   else await runDiagnostic(publicArgs)
+} else if (publicMode === 'prepare') {
+  if (args.length !== 1 || args[0] !== '--prepare') {
+    throw new MapHomeError('MAP_ENTRY_ARGUMENT', '--prepare cannot be combined with other options.')
+  }
+  await prepareApplication()
 } else if (args[0] === '--web-onboarding') {
   const entry = resolveEntry()
   const { mainWebOnboarding } = await import('./web-onboarding.mjs')
@@ -279,6 +284,33 @@ export function initializeInstalledProfile(spec) {
     const temporary = join(preset, `.${file}-${process.pid}.tmp`)
     writeFileSync(temporary, readFileSync(join(root, 'map-presets', file)), { mode: 0o600 })
     renameSync(temporary, destination)
+  }
+}
+
+/**
+ * Admit the data home, acquire the exclusive writer lock, initialize the installed profile,
+ * and release the lock without booting the runtime.
+ * @returns {Promise<void>} settles after lock release.
+ */
+async function prepareApplication() {
+  const entry = resolveEntry()
+  entry.spec = prepareMapInstance(entry.spec)
+  applyMapEnvironment({ ...mapEntryEnvironment(entry, programRoot), MAPHARNESS_COMPILED_APP: '1' })
+  let lease
+  try {
+    lease = await acquireInstanceLock(entry.spec, { version: manifest.version })
+  } catch (error) {
+    if (error instanceof MapHomeError) {
+      console.error(`map-harness: ${error.code}: ${error.message}`)
+      process.exitCode = 3
+      return
+    }
+    throw error
+  }
+  try {
+    initializeInstalledProfile(entry.spec)
+  } finally {
+    await lease.release()
   }
 }
 

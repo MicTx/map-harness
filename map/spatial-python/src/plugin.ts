@@ -34,10 +34,10 @@ export const inject: readonly string[] = []
 /** Schemastery configuration validator keeping `enabled` opt-in (`false` by default). */
 export const Config: z<SpatialPythonPluginConfig> = z.object({
   enabled: z.boolean().default(false),
-  pythonBin: z.string().default('python3'),
-  timeoutMs: z.number().min(100).max(60_000).default(DEFAULT_PYTHON_TIMEOUT_MS),
-  maxPayloadBytes: z.number().min(1024).max(16 * 1024 * 1024).default(DEFAULT_PYTHON_MAX_PAYLOAD_BYTES),
-  maxStdoutBytes: z.number().min(1024).max(16 * 1024 * 1024).default(DEFAULT_PYTHON_MAX_STDOUT_BYTES),
+  pythonBin: z.string().min(1).pattern(/\S/).default('python3'),
+  timeoutMs: z.number().step(1).min(100).max(60_000).default(DEFAULT_PYTHON_TIMEOUT_MS),
+  maxPayloadBytes: z.number().step(1).min(1024).max(16 * 1024 * 1024).default(DEFAULT_PYTHON_MAX_PAYLOAD_BYTES),
+  maxStdoutBytes: z.number().step(1).min(1024).max(16 * 1024 * 1024).default(DEFAULT_PYTHON_MAX_STDOUT_BYTES),
 })
 
 /**
@@ -54,7 +54,9 @@ export function apply(ctx: Context, config: SpatialPythonPluginConfig): void {
     maxStdoutBytes: config.maxStdoutBytes,
   })
   ctx.effect(function* () {
-    yield () => service.close()
+    yield async () => {
+      await service.close()
+    }
     yield ctx.reflect.provide(SPATIAL_PYTHON_SERVICE, service)
   }, '@map-harness/spatial-python: service')
 }

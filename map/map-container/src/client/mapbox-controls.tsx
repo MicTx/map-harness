@@ -4,7 +4,7 @@
  * occurrence owns every camera write so the controls never stage map state.
  * @module @map-harness/map-container/client/mapbox-controls
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import type { MapControlState, MapOccurrence } from './face.ts'
 
@@ -13,10 +13,9 @@ export interface MapboxControlsProps {
   /** Resolves the live occurrence; a missing occurrence disables camera writes. */
   readonly occurrence: () => MapOccurrence | null
   readonly t: TranslateNS<'mapContainer'>
+  /** Receives the measured attribution footer height in px (`null` when absent). */
+  readonly onAttributionHeightChange?: (heightPx: number | null) => void
 }
-
-/** Camera polling interval; matches the occurrence's other live read loops. */
-const POLL_MS = 250
 
 /**
  * Render NavigationControl, FullscreenControl, ScaleControl, and the compact
@@ -24,37 +23,32 @@ const POLL_MS = 250
  * @param props - occurrence resolver and locale dictionary.
  * @returns the four control groups over the map instance.
  */
-export function MapboxControls({ occurrence, t }: MapboxControlsProps): ReactNode {
+export function MapboxControls({ occurrence, t, onAttributionHeightChange }: MapboxControlsProps): ReactNode {
   const root = useRef<HTMLDivElement | null>(null)
   const [state, setState] = useState<MapControlState | null>(null)
   const [attributionOpen, setAttributionOpen] = useState(false)
   const [attributionText, setAttributionText] = useState('')
   const [fullscreen, setFullscreen] = useState(false)
+  const onAttributionHeightChangeRef = useRef(onAttributionHeightChange)
+  onAttributionHeightChangeRef.current = onAttributionHeightChange
 
   useEffect(() => {
-    const read = (): void => { setState(occurrence()?.mapControlState() ?? null) }
-    read()
-    const timer = globalThis.setInterval(read, POLL_MS)
-    return () => globalThis.clearInterval(timer)
+    const active = occurrence()
+    setState(active?.mapControlState() ?? null)
+    return active?.subscribeControlState?.(setState)
   }, [occurrence])
-
-  useEffect(() => {
-    const icon = root.current?.querySelector<HTMLElement>('[data-mapbox-ctrl-compass] > [data-mapbox-ctrl-icon]')
-    icon?.style.setProperty('--mapbox-compass-rotation', `${-(state?.rotation ?? 0)}deg`)
-  }, [state])
 
   useEffect(() => {
     const controls = root.current
     const canvas = controls?.closest('[data-map-container]')?.querySelector('[data-map-canvas]')
-    const overlay = controls?.parentElement
     if (controls === null || canvas == null) return
     let attribution: Element | null = null
     const measure = (): void => {
       const height = attribution?.getBoundingClientRect().height ?? 0
-      if (height > 0) controls.style.setProperty('--map-attribution-height', `${Math.ceil(height)}px`)
+      const rounded = height > 0 ? Math.ceil(height) : null
+      if (rounded !== null) controls.style.setProperty('--map-attribution-height', `${rounded}px`)
       else controls.style.removeProperty('--map-attribution-height')
-      if (height > 0) overlay?.style.setProperty('--map-attribution-height', `${Math.ceil(height)}px`)
-      else overlay?.style.removeProperty('--map-attribution-height')
+      onAttributionHeightChangeRef.current?.(rounded)
     }
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
     const refresh = (changes?: MutationRecord[]): void => {
@@ -75,7 +69,7 @@ export function MapboxControls({ occurrence, t }: MapboxControlsProps): ReactNod
       observer?.disconnect()
       resize?.disconnect()
       controls.style.removeProperty('--map-attribution-height')
-      overlay?.style.removeProperty('--map-attribution-height')
+      onAttributionHeightChangeRef.current?.(null)
     }
   }, [])
 
@@ -102,6 +96,8 @@ export function MapboxControls({ occurrence, t }: MapboxControlsProps): ReactNod
     else void container.requestFullscreen?.()
   }
 
+  const compassIconStyle = { '--mapbox-compass-rotation': `${-(state?.rotation ?? 0)}deg` } as CSSProperties
+
   return (
     <div ref={root} data-mapbox-controls="">
       <div data-mapbox-ctrl-top-right="">
@@ -113,7 +109,7 @@ export function MapboxControls({ occurrence, t }: MapboxControlsProps): ReactNod
             <span data-mapbox-ctrl-icon="" aria-hidden="true" />
           </button>
           <button type="button" data-mapbox-ctrl-compass="" aria-label={t('control.compass')} title={t('control.compass')} onClick={() => camera(target => { target.resetBearing() })}>
-            <span data-mapbox-ctrl-icon="" aria-hidden="true" />
+            <span data-mapbox-ctrl-icon="" aria-hidden="true" style={compassIconStyle} />
           </button>
         </div>
         <div data-mapbox-ctrl="" data-mapbox-ctrl-group="">
@@ -123,7 +119,7 @@ export function MapboxControls({ occurrence, t }: MapboxControlsProps): ReactNod
         </div>
       </div>
       <div data-mapbox-ctrl-bottom-left="">
-        <div data-mapbox-ctrl="" data-mapbox-ctrl-scale="" role="status" aria-label={t('control.scale')} style={{ width: '100px' }}>
+        <div data-mapbox-ctrl="" data-mapbox-ctrl-scale="" role="status" aria-label={t('control.scale')}>
           {state?.scaleLabel ?? ''}
         </div>
       </div>

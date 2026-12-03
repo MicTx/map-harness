@@ -30,6 +30,7 @@
   },
   "scripts": {
     "build": "tsc -b tsconfig.json && tsdown",
+    "test": "node --test --experimental-strip-types tests/*.spec.mjs",
     "watch": "tsdown --watch"
   },
   "files": [
@@ -47,7 +48,6 @@
     "@deepseek-ai/dsh-client-ui-sidebar": "workspace:*",
     "@deepseek-ai/dsh-client-ui-conversation": "workspace:*",
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
-    "@types/react": "~18.3.1",
     "react": "^18.2.0"
   }
 }

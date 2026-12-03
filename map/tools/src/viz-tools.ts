@@ -365,6 +365,7 @@ export const vizCreateStyle = defineTool({
     // feature at a time, bounded memory); registered-cap versions keep the
     // original in-memory path byte for byte.
     let values: number[]
+    let style: BuiltStyle
     if (resolved.resource.byteCount > MAX_VIZ_INMEMORY_BYTES) {
       if (resolved.resource.byteCount > MAX_VIZ_STREAM_BYTES) {
         throw new SpatialError('INVALID_ARGUMENT', `resource ${resourceRef} (${String(resolved.resource.byteCount)} bytes) exceeds the ${String(MAX_VIZ_STREAM_BYTES)} byte streaming classification limit`)
@@ -390,16 +391,16 @@ export const vizCreateStyle = defineTool({
       if (inputs.timeBinding !== undefined && !timeValid) {
         throw new SpatialError('INVALID_ARGUMENT', `time field ${inputs.timeBinding.timeField} carries no parsable timestamps in this layer`)
       }
+      style = styleFromValues(inputs, values)
     } else {
       const { bytes } = await catalog.readResourceBytes(resourceRef, catalog.deploymentDomain(), MAX_VIZ_RESOURCE_BYTES)
       const admitted = admitCollection(bytes, { enforceWgs84Range: true })
       const collection = admitted.collection as GeoJsonFeatureCollection
       values = measuredValuesOf(collection, inputs)
       exec.signal.throwIfAborted()
-      const styleDraft = styleFromValues(inputs, values)
-      if (styleDraft.timeBinding !== undefined) requireSomeTime(collection, styleDraft.timeBinding)
+      style = styleFromValues(inputs, values)
+      if (style.timeBinding !== undefined) requireSomeTime(collection, style.timeBinding)
     }
-    const style = styleFromValues(inputs, values)
     const counts = countClasses(style, values)
     const styleBytes = new TextEncoder().encode(JSON.stringify({ style, legend: legendOf(style) }))
     const published = await catalog.publishArtifact({
@@ -811,12 +812,16 @@ export const vizDensity = defineTool({
     if (!Number.isFinite(radiusKm) || radiusKm < 0.01 || radiusKm > 500) {
       throw new SpatialError('INVALID_ARGUMENT', 'radius_km must be a number in [0.01, 500]')
     }
-    const map = serviceOf<{ stateOf(session: unknown): { layers: readonly { id: string; sourceCrs?: string; data?: GeoJsonFeatureCollection; dataRef?: MapLayerDataRef; resourceRef?: string }[] } }>(exec, 'map')
+    const map = serviceOf<{ stateOf(session: unknown): { layers: readonly { id: string; sourceCrs?: string; data?: GeoJsonFeatureCollection; dataRef?: MapLayerDataRef; resourceRef?: string; artifactRef?: string }[] } }>(exec, 'map')
     if (map === undefined) throw new Error('map container service unavailable in this process')
     const session = sessionOf(exec)
     const layer = map.stateOf(session).layers.find(candidate => candidate.id === layerId)
     if (layer === undefined) {
       throw new SpatialError('INVALID_ARGUMENT', `unknown layer ${layerId}; map_get_state lists the loaded layers`)
+    }
+    const sourceRef = layer.resourceRef ?? layer.artifactRef
+    if (sourceRef === undefined) {
+      throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} was loaded from a workspace path; density artifacts derive only from version-ref-loaded layers (re-add via map_add_layer ref)`)
     }
     const catalog = catalogServiceOf(exec)
     const resolvedData = await resolveLayerFeatureCollection(layer, catalog)
@@ -844,20 +849,20 @@ export const vizDensity = defineTool({
       return { ...feature, properties: { ...(feature.properties ?? {}), __density: round6(mass / areaKm2) } }
     })
     const values = derived.map(feature => feature.properties.__density as number)
-    if (layer.resourceRef === undefined) {
-      throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} was loaded from a workspace path; density artifacts derive only from version-ref-loaded layers (re-add via map_add_layer ref)`)
-    }
     const session2 = session as Parameters<typeof requirePendingPublish>[2]
     const pending = requirePendingPublish(exec, catalog, session2, 'viz_density')
-    const source = await catalog.resolve({ ref: layer.resourceRef, authorization: catalog.deploymentDomain() })
+    const parsedSourceRef = parseCatalogRef(sourceRef)
+    const sourceAuthorization = parsedSourceRef.kind === 'artifact'
+      ? (await catalog.readArtifactBytes(sourceRef, catalog.deploymentDomain())).artifact.authorization
+      : (await catalog.resolve({ ref: sourceRef, authorization: catalog.deploymentDomain() })).resource.authorization
     const published = await catalog.publishArtifact({
       bytes: Buffer.from(JSON.stringify({ type: 'FeatureCollection', features: derived }), 'utf8'),
-      inputRefs: [layer.resourceRef],
+      inputRefs: [sourceRef],
       method: { algorithm: 'uniform-kernel-density', units: `${weightField === undefined ? '个' : weightField}/km^2`, parameters: { radius_km: radiusKm, points: points.length } },
       analysisCrs: 'EPSG:4326',
       sessionId: session.id,
       sourceCallSeq: pending.callSeq,
-      inputAuthorizations: [source.resource.authorization],
+      inputAuthorizations: [sourceAuthorization],
     })
     return {
       layer_id: layerId,
@@ -881,7 +886,7 @@ export const vizDensity = defineTool({
       meta: buildVizStyleMeta({
         tool: 'viz_density',
         styleVersion: published.artifact.ref,
-        dataRef: layer.resourceRef,
+        dataRef: sourceRef,
         field: '__density',
         unit: `${weightField === undefined ? '个' : weightField}/km^2`,
         measure: 'total',
@@ -919,13 +924,17 @@ export const vizExportKml = defineTool({
   async execute(args, exec) {
     exec.signal.throwIfAborted()
     const { layer_id: layerId, name } = args as { layer_id: string; name?: string }
-    const map = serviceOf<{ stateOf(session: unknown): { revision: number; layers: readonly { id: string; name: string; sourceCrs?: string; data?: GeoJsonFeatureCollection; dataRef?: MapLayerDataRef; resourceRef?: string }[] } }>(exec, 'map')
+    const map = serviceOf<{ stateOf(session: unknown): { revision: number; layers: readonly { id: string; name: string; sourceCrs?: string; data?: GeoJsonFeatureCollection; dataRef?: MapLayerDataRef; resourceRef?: string; artifactRef?: string }[] } }>(exec, 'map')
     if (map === undefined) throw new Error('map container service unavailable in this process')
     const session = sessionOf(exec)
     const state = map.stateOf(session)
     const layer = state.layers.find(candidate => candidate.id === layerId)
     if (layer === undefined) {
       throw new SpatialError('INVALID_ARGUMENT', `unknown layer ${layerId}; map_get_state lists the loaded layers`)
+    }
+    const sourceRef = layer.resourceRef ?? layer.artifactRef
+    if (sourceRef === undefined) {
+      throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} was loaded from a workspace path; KML artifacts derive only from version-ref-loaded layers (re-add via map_add_layer ref)`)
     }
     const catalog = catalogServiceOf(exec)
     const resolvedData = await resolveLayerFeatureCollection(layer, catalog)
@@ -943,19 +952,19 @@ export const vizExportKml = defineTool({
     if (placemarks === 0) {
       throw new SpatialError('GEOMETRY_UNSUPPORTED', `layer ${layerId} carries no Point/LineString/Polygon features to export`)
     }
-    if (layer.resourceRef === undefined) {
-      throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} was loaded from a workspace path; KML artifacts derive only from version-ref-loaded layers (re-add via map_add_layer ref)`)
-    }
     const pending2 = requirePendingPublish(exec, catalog, session as Parameters<typeof requirePendingPublish>[2], 'viz_export_kml')
-    const source = await catalog.resolve({ ref: layer.resourceRef, authorization: catalog.deploymentDomain() })
+    const parsedSourceRef = parseCatalogRef(sourceRef)
+    const sourceAuthorization = parsedSourceRef.kind === 'artifact'
+      ? (await catalog.readArtifactBytes(sourceRef, catalog.deploymentDomain())).artifact.authorization
+      : (await catalog.resolve({ ref: sourceRef, authorization: catalog.deploymentDomain() })).resource.authorization
     const published = await catalog.publishArtifact({
       bytes: Buffer.from(document, 'utf8'),
-      inputRefs: [layer.resourceRef],
+      inputRefs: [sourceRef],
       method: { algorithm: 'kml-2.2-export', units: 'kml', parameters: { revision: state.revision, placemarks } },
       analysisCrs: 'EPSG:4326',
       sessionId: session.id,
       sourceCallSeq: pending2.callSeq,
-      inputAuthorizations: [source.resource.authorization],
+      inputAuthorizations: [sourceAuthorization],
     })
     return {
       layer_id: layerId,
@@ -975,7 +984,7 @@ export const vizExportKml = defineTool({
       meta: buildVizStyleMeta({
         tool: 'viz_export_kml',
         styleVersion: published.artifact.ref,
-        dataRef: layer.resourceRef,
+        dataRef: sourceRef,
         field: 'export',
         unit: 'kml',
         measure: 'total',

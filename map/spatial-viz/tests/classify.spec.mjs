@@ -9,6 +9,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   SEQUENTIAL_RAMP,
+  SIZE_MIN_PX,
   buildStyle,
   checkStyleInputs,
   classifyValue,
@@ -147,4 +148,20 @@ test('buildStyle writes every default into the payload and derives its version o
     field: 'v', unit: 'x', measure: 'total', encoding: 'fill',
     classification: 'quantile', breaks: [], domain: { min: 0, max: 1 },
   }), /constant data carries no classification/)
+})
+
+test('computeBreaks rejects unknown method even on constant data, sizeForClass guards NaN, and unifyDomains handles >150k values', () => {
+  assert.throws(() => computeBreaks([1, 1], 'bogus', 3), /unknown classification method/)
+  assert.equal(sizeForClass(Number.NaN, 5), SIZE_MIN_PX)
+  assert.equal(sizeForClass(1, Number.NaN), SIZE_MIN_PX)
+
+  const bigLeft = Array.from({ length: 80_000 }, (_, i) => i)
+  const bigRight = Array.from({ length: 80_000 }, (_, i) => i + 80_000)
+  const unified = unifyDomains(
+    { field: 'a', unit: 'u', measure: 'total', encoding: 'fill', values: bigLeft },
+    { field: 'b', unit: 'u', measure: 'total', encoding: 'fill', values: bigRight },
+    'equal-interval',
+    4,
+  )
+  assert.deepEqual(unified.styleLeft.domain, { min: 0, max: 159_999 })
 })

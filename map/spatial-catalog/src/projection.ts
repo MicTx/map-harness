@@ -81,7 +81,10 @@ const stateSchema = z.object({
   }).strict()),
 }).strict()
 
-/** The initial plain-JSON state for a fresh session. */
+/**
+ * The initial plain-JSON state for a fresh session.
+ * @returns initial projection state with an empty pending-call list.
+ */
 export function initialSpatialCatalogState(): SpatialCatalogProjectionState {
   return { stateVersion: SPATIAL_CATALOG_STATE_VERSION, pendingCalls: [] }
 }

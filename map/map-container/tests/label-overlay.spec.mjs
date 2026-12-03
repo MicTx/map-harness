@@ -7,8 +7,10 @@ import assert from 'node:assert/strict'
 import { createLabelOverlay } from '../src/client/label-overlay.ts'
 
 /** Minimal element double: style text, attributes, children, and click capture. */
-function element() {
+function element(tag = 'div') {
   return {
+    tagName: tag.toUpperCase(),
+    type: '',
     style: { cssText: '' }, textContent: null, attributes: new Map(), children: [], removed: false, onclick: null,
     setAttribute(name, value) { this.attributes.set(name, value) },
     appendChild(child) { this.children.push(child) },
@@ -18,7 +20,7 @@ function element() {
 }
 
 test('labels draw as HTML text in the layer color and font stack', () => {
-  const holder = { ...element(), ownerDocument: { createElement: () => element() } }
+  const holder = { ...element(), ownerDocument: { createElement: tag => element(tag) } }
   const overlay = createLabelOverlay(holder)
   overlay.render([{ key: 'a', text: '北京站', x: 10, y: 20, anchor: 'top', color: '#2f6fb0' }])
   const root = holder.children[0]
@@ -36,7 +38,7 @@ test('labels draw as HTML text in the layer color and font stack', () => {
 })
 
 test('cluster badges draw as clickable localized pills and report to the click callback', () => {
-  const holder = { ...element(), ownerDocument: { createElement: () => element() } }
+  const holder = { ...element(), ownerDocument: { createElement: tag => element(tag) } }
   const clicked = []
   const overlay = createLabelOverlay(holder, {
     clusterCopy: count => ({ text: `+${count}`, title: `Zoom in to reveal ${count} more names` }),
@@ -45,31 +47,42 @@ test('cluster badges draw as clickable localized pills and report to the click c
   const badge = { key: '3:2', x: 300, y: 200, count: 12, bbox: { west: 116.3, south: 39.8, east: 116.5, north: 40.0 } }
   overlay.render([], [badge])
   const root = holder.children[0]
-  const pill = root.children[0]
+  const clustersRoot = holder.children[1]
+  assert.equal(root.attributes.get('aria-hidden'), 'true')
+  assert.equal(clustersRoot.attributes.get('data-map-label-clusters'), '')
+  assert.equal(clustersRoot.attributes.has('aria-hidden'), false)
+  const pill = clustersRoot.children[0]
+  assert.equal(pill.tagName, 'BUTTON')
+  assert.equal(pill.type, 'button')
   assert.equal(pill.textContent, '+12')
   assert.equal(pill.attributes.get('data-map-label-cluster'), '')
   assert.equal(pill.attributes.get('title'), 'Zoom in to reveal 12 more names')
   assert.match(pill.style.cssText, /pointer-events:auto/)
   assert.match(pill.style.cssText, /cursor:pointer/)
+  assert.match(pill.style.cssText, /font-weight:500/)
   assert.match(pill.style.cssText, /translate3d\(300px,200px,0\)/)
   assert.match(pill.style.cssText, /background:var\(--map-accent, #3370ff\)/)
   pill.onclick()
   assert.deepEqual(clicked, [badge])
   assert.deepEqual(overlay.clusters, [badge])
   overlay.render([{ key: 'a', text: 'A', x: 1, y: 2, anchor: 'top', color: '#000000' }], [])
-  assert.equal(root.children.some(child => child.attributes.get('data-map-label-cluster') === ''), false,
+  assert.equal(clustersRoot.children.some(child => child.attributes.get('data-map-label-cluster') === ''), false,
     'a placement without clusters clears the badges')
   overlay.dispose()
+  assert.equal(root.removed, true)
+  assert.equal(clustersRoot.removed, true)
 })
 
 test('cluster badges default their copy when no hooks arrive and hide with the overlay', () => {
-  const holder = { ...element(), ownerDocument: { createElement: () => element() } }
+  const holder = { ...element(), ownerDocument: { createElement: tag => element(tag) } }
   const overlay = createLabelOverlay(holder)
   overlay.setSuspended(true)
   overlay.render([], [{ key: '0:0', x: 40, y: 40, count: 3, bbox: null }])
   const root = holder.children[0]
+  const clustersRoot = holder.children[1]
   assert.equal(root.style.visibility, 'hidden')
-  const pill = root.children[0]
+  assert.equal(clustersRoot.style.visibility, 'hidden')
+  const pill = clustersRoot.children[0]
   assert.equal(pill.textContent, '+3')
   assert.equal(pill.attributes.has('title'), false)
   assert.equal(overlay.clusters.length, 1)
@@ -86,7 +99,7 @@ test('a holder without a document only records labels', () => {
 })
 
 test('a persisting label keeps its element and moves; a new label fades in', () => {
-  const holder = { ...element(), ownerDocument: { createElement: () => element() } }
+  const holder = { ...element(), ownerDocument: { createElement: tag => element(tag) } }
   const overlay = createLabelOverlay(holder)
   overlay.render([{ key: 'a', text: 'A', x: 1, y: 2, anchor: 'top', color: '#000000' }])
   const first = holder.children[0].children[0]

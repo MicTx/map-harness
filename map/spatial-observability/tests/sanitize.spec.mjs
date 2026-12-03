@@ -88,3 +88,34 @@ test('bounds are overridable for larger allowed payloads', () => {
   assert.equal(result.value.rows.length, 50)
   assert.deepEqual(result.redactions, [])
 })
+
+test('circular references serialize safely while shared non-circular siblings remain intact', () => {
+  const node = { name: 'root', items: [] }
+  node.self = node
+  node.items.push(node)
+  const circularResult = sanitizeValue(node)
+  assert.equal(circularResult.value.self, '[circular]')
+  assert.equal(circularResult.value.items[0], '[circular]')
+  assert.doesNotThrow(() => JSON.stringify(circularResult.value))
+  assert.ok(circularResult.redactions.some(entry => entry.includes('circular reference')))
+
+  const shared = { tag: 'shared' }
+  const dagResult = sanitizeValue({ left: shared, right: shared })
+  assert.deepEqual(dagResult.value, { left: { tag: 'shared' }, right: { tag: 'shared' } })
+  assert.deepEqual(dagResult.redactions, [])
+})
+
+test('inline filesystem paths and inline secrets inside longer strings scrub without breaking URLs or prose', () => {
+  const result = sanitizeValue({
+    inlinePosix: 'failed reading /Users/alice/secret/data.json on worker',
+    inlineWin: 'error at C:\\Users\\alice\\key.pem during load',
+    detailMessage: 'request failed with token=sk-secret999 and Bearer abcdefg',
+    safeUrl: 'https://example.com/tiles/1.png?layer=roads',
+    safeProse: 'the word token alone in prose is not a key',
+  })
+  assert.equal(result.value.inlinePosix, 'failed reading <path> on worker')
+  assert.equal(result.value.inlineWin, 'error at <path> during load')
+  assert.equal(result.value.detailMessage, 'request failed with [redacted:credential] and [redacted:credential]')
+  assert.equal(result.value.safeUrl, 'https://example.com/tiles/1.png?layer=roads')
+  assert.equal(result.value.safeProse, 'the word token alone in prose is not a key')
+})

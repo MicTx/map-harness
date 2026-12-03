@@ -432,3 +432,17 @@ test('cancellation, forged bytes, uncomparable pairs and duplicate batches write
   assert.deepEqual(final.visualChanges, [])
   assert.equal(final.revision, 2)
 })
+
+test('map_mark_changes decodes JSON-stringified items', async t => {
+  await prepareImages()
+  const pair = await rigWithPair(t)
+  const compareCall = pair.rig.call(pair.session, 'compare-str', 'map_compare_views', compareArgs())
+  const comparison = await mapCompareViews.execute(compareArgs(), execOf(pair, 'compare-str'))
+  pair.rig.result(pair.session, compareCall, { meta: comparison.meta })
+  const stringArgs = { comparison_id: comparison.comparison_id, items: JSON.stringify([item()]) }
+  pair.rig.call(pair.session, 'changes-str', 'map_mark_changes', stringArgs)
+  const result = await mapMarkChanges.execute(stringArgs, execOf(pair, 'changes-str'))
+  assert.equal(result.candidates, 1)
+  assert.equal(result.proposals[0].category, 'building')
+  assert.equal(result.meta.record.changes[0].category, 'building')
+})

@@ -122,7 +122,7 @@ export function labelTextOf(properties: Record<string, unknown> | null | undefin
     if (typeof value === 'string') text = value.replace(/\s+/gu, ' ').trim()
     else if (typeof value === 'number' && Number.isFinite(value)) text = String(value)
     if (text === null || text.length === 0) continue
-    const chars = [...text]
+    const chars = Array.from(text)
     return chars.length > MAX_LABEL_CHARS ? `${chars.slice(0, MAX_LABEL_CHARS - 1).join('')}…` : text
   }
   return null
@@ -239,6 +239,15 @@ export function clusterUnplaced(
   })).sort((left, right) => left.key.localeCompare(right.key))
 }
 
+function isFiniteCoordinatePair(value: unknown): value is readonly [number, number] {
+  return Array.isArray(value)
+    && value.length >= 2
+    && typeof value[0] === 'number'
+    && typeof value[1] === 'number'
+    && Number.isFinite(value[0])
+    && Number.isFinite(value[1])
+}
+
 /**
  * The label anchor of one GeoJSON geometry in lon/lat: the point itself, the
  * middle vertex of a line, or the vertex-average of a polygon's outer ring.
@@ -248,21 +257,29 @@ export function clusterUnplaced(
 export function labelAnchorOf(geometry: { type?: string; coordinates?: unknown } | null | undefined): { kind: LabelCandidate['kind']; lon: number; lat: number } | null {
   if (geometry === null || geometry === undefined) return null
   if (geometry.type === 'Point') {
-    const [lon, lat] = geometry.coordinates as [number, number]
-    return { kind: 'point', lon, lat }
+    if (!isFiniteCoordinatePair(geometry.coordinates)) return null
+    return { kind: 'point', lon: geometry.coordinates[0], lat: geometry.coordinates[1] }
   }
   if (geometry.type === 'LineString') {
-    const path = geometry.coordinates as [number, number][]
-    const mid = path[Math.floor(path.length / 2)]
-    return mid === undefined ? null : { kind: 'line', lon: mid[0], lat: mid[1] }
+    if (!Array.isArray(geometry.coordinates) || geometry.coordinates.length === 0) return null
+    const mid = geometry.coordinates[Math.floor(geometry.coordinates.length / 2)]
+    return isFiniteCoordinatePair(mid) ? { kind: 'line', lon: mid[0], lat: mid[1] } : null
   }
   if (geometry.type === 'Polygon') {
-    const ring = (geometry.coordinates as [number, number][][])[0] ?? []
+    if (!Array.isArray(geometry.coordinates) || !Array.isArray(geometry.coordinates[0])) return null
+    const ring = geometry.coordinates[0] as unknown[]
+    if (ring.length === 0 || !ring.every(isFiniteCoordinatePair)) return null
     const open = ring.length > 1 ? ring.slice(0, -1) : ring
-    if (open.length === 0) return null
-    const lon = open.reduce((total, vertex) => total + vertex[0], 0) / open.length
-    const lat = open.reduce((total, vertex) => total + vertex[1], 0) / open.length
-    return { kind: 'polygon', lon, lat }
+    let lonSum = 0
+    let latSum = 0
+    for (const vertex of open) {
+      if (!isFiniteCoordinatePair(vertex)) return null
+      lonSum += vertex[0]
+      latSum += vertex[1]
+    }
+    const lon = lonSum / open.length
+    const lat = latSum / open.length
+    return Number.isFinite(lon) && Number.isFinite(lat) ? { kind: 'polygon', lon, lat } : null
   }
   return null
 }

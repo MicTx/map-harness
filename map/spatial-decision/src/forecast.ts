@@ -167,7 +167,12 @@ export interface ForecastPredictionEvidence {
 /** The feature drift a prediction flags: standardized mean shift over this share of a training sd. */
 export const FEATURE_DRIFT_LIMIT = 0.5
 
-/** The UTC bin ordinal one timestamp falls into (day/week anchored to the epoch, month to the calendar). */
+/**
+ * The UTC bin ordinal one timestamp falls into (day/week anchored to the epoch, month to the calendar).
+ * @param timeMs - event timestamp in epoch milliseconds.
+ * @param granularity - UTC calendar granularity (`day`, `week`, or `month`).
+ * @returns zero-based bin index for `timeMs`.
+ */
 export function binIndexOf(timeMs: number, granularity: Granularity): number {
   if (granularity === 'day') return Math.floor(timeMs / 86_400_000)
   if (granularity === 'week') return Math.floor(timeMs / 604_800_000)
@@ -195,7 +200,12 @@ function admitForecastRows(
   for (const row of rows) {
     const value = row.values[spec.outcomeField]
     const cells = spec.features.map(feature => row.values[feature.field])
-    if (!isFiniteNumber(value) || !Number.isFinite(row.timeMs) || cells.some(cell => !isFiniteNumber(cell))) {
+    if (!isFiniteNumber(value)
+      || !Number.isFinite(row.timeMs)
+      || !Array.isArray(row.coordinates)
+      || !isFiniteNumber(row.coordinates[0])
+      || !isFiniteNumber(row.coordinates[1])
+      || cells.some(cell => !isFiniteNumber(cell))) {
       dropped['missing-fields'] = (dropped['missing-fields'] ?? 0) + 1
       continue
     }
@@ -425,8 +435,8 @@ export async function computeForecastValidation(
       trainRows: 0,
       holdoutRows: 0,
       holdoutBins: 0,
-      model: { mae: Number.NaN, rmse: Number.NaN },
-      baseline: { mae: Number.NaN, rmse: Number.NaN },
+      model: { mae: 0, rmse: 0 },
+      baseline: { mae: 0, rmse: 0 },
       skill: null,
       intervalCoverage: 0,
       blocks: [],
@@ -447,7 +457,7 @@ export async function computeForecastValidation(
     trainIdx.map(index => features[index] ?? []),
     trainIdx.map(index => bins[index] ?? 0),
   )
-  if (familyFit === undefined) {
+  if (familyFit === undefined || familyFit.fit.df < 1) {
     return {
       status: 'not_applicable',
       notApplicableReason: 'no-factor-variation',
@@ -458,8 +468,8 @@ export async function computeForecastValidation(
       trainRows: trainIdx.length,
       holdoutRows: holdIdx.length,
       holdoutBins: holdoutSet.size,
-      model: { mae: Number.NaN, rmse: Number.NaN },
-      baseline: { mae: Number.NaN, rmse: Number.NaN },
+      model: { mae: 0, rmse: 0 },
+      baseline: { mae: 0, rmse: 0 },
       skill: null,
       intervalCoverage: 0,
       blocks: [],
@@ -483,6 +493,10 @@ export async function computeForecastValidation(
   let covered = 0
   const rowTable: Record<string, unknown>[] = []
   const blocks = new Map<string, { modelAbs: number; baseAbs: number; rows: number }>()
+  const originLon = holdIdx.reduce((min, idx) => Math.min(min, coordinates[idx]?.[0] ?? 0), Number.POSITIVE_INFINITY)
+  const originLat = holdIdx.reduce((min, idx) => Math.min(min, coordinates[idx]?.[1] ?? 0), Number.POSITIVE_INFINITY)
+  const latDegrees = spec.blockMeters / 111_320
+  const lonDegrees = latDegrees / Math.max(0.1, Math.cos(originLat * Math.PI / 180))
   for (const index of holdIdx) {
     const x = familyDesignRow(features[index] ?? [], bins[index] ?? 0)
     const predicted = x.reduce((s, value, col) => s + value * (fit.beta[col] ?? 0), 0)
@@ -497,7 +511,8 @@ export async function computeForecastValidation(
     sqBase += (observed - base) ** 2
     if (observed >= predicted - width && observed <= predicted + width) covered++
     rowTable.push({ id: ids[index] ?? '', predicted, low: predicted - width, high: predicted + width, baseline: base, observed })
-    const block = `b${Math.floor((coordinates[index]?.[0] ?? 0) / spec.blockMeters)}:${Math.floor((coordinates[index]?.[1] ?? 0) / spec.blockMeters)}`
+    const pt = coordinates[index] ?? [originLon, originLat]
+    const block = `b${Math.floor((pt[0] - originLon) / lonDegrees)}:${Math.floor((pt[1] - originLat) / latDegrees)}`
     const entry = blocks.get(block) ?? { modelAbs: 0, baseAbs: 0, rows: 0 }
     entry.modelAbs += Math.abs(observed - predicted)
     entry.baseAbs += Math.abs(observed - base)
@@ -508,7 +523,7 @@ export async function computeForecastValidation(
   const modelMetric = { mae: absModel / holdoutCount, rmse: Math.sqrt(sqModel / holdoutCount) }
   const baselineMetric = { mae: absBase / holdoutCount, rmse: Math.sqrt(sqBase / holdoutCount) }
   const blockRows: ForecastBlockRow[] = [...blocks.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([block, entry]) => ({
       block,
       rows: entry.rows,
@@ -572,7 +587,7 @@ export async function computeForecastFit(
   }
   const bins = binsOf(time, spec.granularity)
   const familyFit = fitForecastFamily(spec, outcome, features, bins)
-  if (familyFit === undefined || outcome.length < 4) {
+  if (familyFit === undefined || familyFit.fit.df < 1 || outcome.length < 4) {
     throw new DecisionError('DECISION_STATE', 'the training table cannot support the declared model (singular design or too few rows); forecast_validate the window first')
   }
   const { fit, firstBin, designColumns, threshold } = familyFit
@@ -693,8 +708,9 @@ export async function computeForecastPredict(
   // Feature drift between the prediction-origin rows and the training envelopes.
   const driftedFeatures = featureNames.filter((field, f) => {
     const envelope = model.envelopes[field]
-    if (envelope === undefined || envelope.sd === 0 || rowsUsed.length === 0) return false
+    if (envelope === undefined || rowsUsed.length === 0) return false
     const mean = rowsUsed.reduce((s, row) => s + (row.values[f] ?? 0), 0) / rowsUsed.length
+    if (envelope.sd === 0) return Math.abs(mean - envelope.mean) > 1e-12
     return Math.abs(mean - envelope.mean) / envelope.sd > FEATURE_DRIFT_LIMIT
   })
   const critical = tQuantile((1 + spec.intervalLevel) / 2, model.df)

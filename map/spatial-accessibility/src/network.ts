@@ -104,6 +104,12 @@ export interface ServiceArea {
   readonly budgetMinutes: number
   /** Reachable nodes with their network minutes from the origin. */
   readonly nodes: readonly { readonly id: string; readonly lon: number; readonly lat: number; readonly minutes: number }[]
+  /** Optional polygon contours for providers (such as Mapbox Isochrone) that return area polygons. */
+  readonly polygons?: readonly {
+    readonly ring: readonly LonLat[]
+    readonly holes?: readonly (readonly LonLat[])[]
+    readonly minutes: number
+  }[]
 }
 
 /** The provider face the accessibility layer consumes. */
@@ -323,8 +329,22 @@ export function createControlledNetworkProvider(config: NetworkProviderConfig): 
   if (config.bbox.some(v => !Number.isFinite(v))) {
     throw new AccessibilityError('ACCESS_INVALID_INPUT', 'provider bbox must be finite numbers')
   }
+  if (config.speedKmhPerMode !== undefined) {
+    for (const [mode, speed] of Object.entries(config.speedKmhPerMode)) {
+      if (speed !== undefined && (typeof speed !== 'number' || !Number.isFinite(speed) || speed <= 0)) {
+        throw new AccessibilityError('ACCESS_INVALID_INPUT', `speed for mode "${mode}" must be a positive finite number`)
+      }
+    }
+  }
+  if (config.sliceFactor !== undefined) {
+    for (const [slice, factor] of Object.entries(config.sliceFactor)) {
+      if (factor !== undefined && (typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0)) {
+        throw new AccessibilityError('ACCESS_INVALID_INPUT', `sliceFactor for "${slice}" must be a positive finite number`)
+      }
+    }
+  }
   const lattice = buildLattice(config)
-  const speeds: Record<TravelMode, number> = { ...DEFAULT_MODE_SPEED_KMH, ...config.speedKmhPerMode }
+  const speeds: Record<TravelMode, number | undefined> = { ...DEFAULT_MODE_SPEED_KMH, ...config.speedKmhPerMode }
   const slices: Record<TimeSliceId, number> = { ...DEFAULT_SLICE_FACTOR, ...config.sliceFactor }
   const faults = config.faults ?? []
   const callCounts = new Map<string, number>()
@@ -352,8 +372,12 @@ export function createControlledNetworkProvider(config: NetworkProviderConfig): 
 
   /** Effective edge minutes between two adjacent nodes under mode/slice/barriers. */
   function edgeMinutes(a: NetworkNode, b: NetworkNode, mode: TravelMode, slice: TimeSliceId, barriers: readonly { from: LonLat; to: LonLat; kind: 'blocked' | 'delay'; delayMinutes?: number }[] | undefined): number {
+    const speed = speeds[mode]
+    if (speed === undefined || !Number.isFinite(speed) || speed <= 0) {
+      throw new AccessibilityError('METHOD_NOT_APPLICABLE', `the network does not price mode ${mode}`)
+    }
     const km = distanceKm([a.lon, a.lat], [b.lon, b.lat])
-    const base = (km / speeds[mode]) * 60 * slices[slice]
+    const base = (km / speed) * 60 * slices[slice]
     if (barriers === undefined) return base
     let minutes = base
     for (const barrier of barriers) {
@@ -368,7 +392,8 @@ export function createControlledNetworkProvider(config: NetworkProviderConfig): 
   /** Bounded Dijkstra from the snapped origin; the expansion hook and signal land between expansions. */
   function expand(origin: NetworkNode, budgetMinutes: number, mode: TravelMode, slice: TimeSliceId, barriers: readonly { from: LonLat; to: LonLat; kind: 'blocked' | 'delay'; delayMinutes?: number }[] | undefined, signal: AbortSignal | undefined): Map<string, { minutes: number; node: NetworkNode }> {
     if (signal?.aborted) signal.throwIfAborted()
-    if (speeds[mode] === undefined) {
+    const speed = speeds[mode]
+    if (speed === undefined || !Number.isFinite(speed) || speed <= 0) {
       throw new AccessibilityError('METHOD_NOT_APPLICABLE', `the network does not price mode ${mode}`)
     }
     const distances = new Map<string, number>()
@@ -413,18 +438,36 @@ export function createControlledNetworkProvider(config: NetworkProviderConfig): 
     return reached
   }
 
+  const orderedEntries = <T>(
+    record: Readonly<Record<string, T>>,
+    canonicalOrder: readonly string[],
+  ): Record<string, T> => {
+    const entries: [string, T][] = []
+    const known = new Set(canonicalOrder)
+    for (const key of canonicalOrder) {
+      const value = record[key]
+      if (value !== undefined) entries.push([key, value])
+    }
+    for (const key of Object.keys(record).filter(k => !known.has(k)).sort()) {
+      const value = record[key]
+      if (value !== undefined) entries.push([key, value])
+    }
+    return Object.fromEntries(entries)
+  }
+
   const digest = sha256Hex(JSON.stringify({
     bbox: config.bbox,
     spacing: lattice.spacingDeg,
-    speeds,
-    slices,
+    speeds: orderedEntries(speeds, Object.keys(DEFAULT_MODE_SPEED_KMH)),
+    slices: orderedEntries(slices, Object.keys(DEFAULT_SLICE_FACTOR)),
   })).slice(0, 16)
 
   return {
     networkId: CONTROLLED_NETWORK_ID,
     networkRef: `${CONTROLLED_NETWORK_ID}-${digest}@1`,
     pricesMode(mode) {
-      return speeds[mode] !== undefined && Number.isFinite(speeds[mode])
+      const speed = speeds[mode]
+      return typeof speed === 'number' && Number.isFinite(speed) && speed > 0
     },
     snapPoint(point) {
       return snapToLattice(lattice, point)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
-  chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync,
+  chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -18,7 +18,7 @@ import {
   compareCompatibility, runManagedInstall, runManagedRollback, runManagedUninstall, runManagedUpdate,
   verifyManagedInstallation, withMaintenanceLease,
 } from '../bin/install-transaction.mjs'
-import { buildWindowsTransactionRequest, executeTransactionWorker, runWindowsTransactionWorker } from '../bin/windows-transaction.mjs'
+import { buildWindowsTransactionRequest, executeTransactionWorker, filterOwnedProcesses, runWindowsTransactionWorker } from '../bin/windows-transaction.mjs'
 import { mainManage, MANAGE_EXIT } from '../bin/manage.mjs'
 
 const repo = join(import.meta.dirname, '../..')
@@ -497,4 +497,89 @@ test('manage wires update, rollback, and uninstall as structured results', async
   assert.equal(uninstallDry.json.result, 'dry-run')
   const updateMissing = await mainManage(['update', '--json'], context)
   assert.equal(updateMissing.json.error.code, 'MAP_INSTALL_INPUT')
+})
+
+test('maintenance lease rejects symlinked lock files and symlinked install roots', { skip: process.platform === 'win32' ? 'POSIX symlink fixture' : false }, async t => {
+  const pkg = await makePackage(t)
+  const { installRoot } = await installBase(t, pkg)
+  const outside = join(temp(t), 'outside-target.txt')
+  writeFileSync(outside, 'keep\n')
+  rmSync(join(installRoot, '.map-maintenance.lock'), { force: true })
+  symlinkSync(outside, join(installRoot, '.map-maintenance.lock'))
+  await assert.rejects(withMaintenanceLease(installRoot), fails('MAP_INSTALL_IO'))
+  assert.equal(readFileSync(outside, 'utf8'), 'keep\n')
+
+  const linkedRoot = join(temp(t), 'linked-install-root')
+  symlinkSync(installRoot, linkedRoot, 'dir')
+  await assert.rejects(withMaintenanceLease(linkedRoot), fails('MAP_INSTALL_IO'))
+})
+
+test('Windows maintenance lease checks CloseHandle signature, WAIT_TIMEOUT vs errors, and library unload', async t => {
+  const pkg = await makePackage(t)
+  const { installRoot } = await installBase(t, pkg)
+  const makeKoffi = ({ handle = 101, waitStatus = 0, releaseReturn = 1, closeReturn = 1, lastError = 5 } = {}) => {
+    const events = []
+    return {
+      events,
+      load(name) {
+        events.push(['load', name])
+        return {
+          unload() { events.push(['unload']) },
+          func(conv, fn, ret, params) {
+            events.push(['func', conv, fn, ret, params])
+            if (fn === 'CreateSemaphoreW') return () => handle
+            if (fn === 'WaitForSingleObject') return () => waitStatus
+            if (fn === 'ReleaseSemaphore') return () => releaseReturn
+            if (fn === 'CloseHandle') return () => closeReturn
+            if (fn === 'GetLastError') return () => lastError
+            throw new Error(`unexpected Win32 import ${fn}`)
+          },
+        }
+      },
+    }
+  }
+
+  const ok = makeKoffi()
+  const release = await withMaintenanceLease(installRoot, { platform: 'win32', koffi: ok })
+  const closeBinding = ok.events.find(e => e[0] === 'func' && e[2] === 'CloseHandle')
+  assert.deepEqual(closeBinding, ['func', '__stdcall', 'CloseHandle', 'int', ['intptr']])
+  await release()
+  assert.equal(ok.events.filter(e => e[0] === 'load').length, 1)
+  assert.equal(ok.events.filter(e => e[0] === 'unload').length, 1)
+
+  const busy = makeKoffi({ waitStatus: 0x102 })
+  await assert.rejects(withMaintenanceLease(installRoot, { platform: 'win32', koffi: busy }), fails('MAP_INSTALL_BUSY'))
+  assert.equal(busy.events.filter(e => e[0] === 'unload').length, 1)
+
+  const createErr = makeKoffi({ handle: 0, lastError: 5 })
+  await assert.rejects(withMaintenanceLease(installRoot, { platform: 'win32', koffi: createErr }), fails('MAP_INSTALL_IO'))
+  assert.equal(createErr.events.filter(e => e[0] === 'unload').length, 1)
+
+  const releaseErr = makeKoffi({ releaseReturn: 0, closeReturn: 1, lastError: 6 })
+  const relBad = await withMaintenanceLease(installRoot, { platform: 'win32', koffi: releaseErr })
+  await assert.rejects(relBad(), fails('MAP_INSTALL_STATE'))
+  assert.equal(releaseErr.events.filter(e => e[0] === 'unload').length, 1)
+})
+
+test('Windows delegation rejects in-tree worker executables and avoids parent self-deadlock', async t => {
+  const pkg = await makePackage(t)
+  const { installRoot, home, dataHome } = await installBase(t, pkg)
+  const inTreeWorker = join(installRoot, 'versions', `${pkg.version}-${pkg.sourceDigest}`, 'map-harness.exe')
+  await assert.rejects(runManagedUninstall({ installRoot, homedir: home, env: { MAPHARNESS_HOME: dataHome } }, {
+    platform: 'win32', workerExecutable: inTreeWorker,
+  }), fails('MAP_INSTALL_REFUSED'))
+
+  const ps1 = readFileSync(join(repo, 'map/release/uninstall-map.ps1'), 'utf8')
+  assert.doesNotMatch(ps1, /map-harness\.cmd|map-harness\.ps1/u)
+  assert.match(ps1, /Test-Path -LiteralPath \$installRoot[\s\S]*ReparsePoint/u)
+
+  const rootWin = 'C:\\Users\\Alice\\Programs\\Map Harness'
+  const processes = [
+    { ProcessId: 100, ExecutablePath: 'C:\\Downloads\\pkg\\win-x64\\map-harness.exe', CommandLine: 'map-harness.exe manage transaction-worker req.json res.json' },
+    { ProcessId: 101, ExecutablePath: 'C:\\Downloads\\pkg\\win-x64\\map-harness.exe', CommandLine: `"C:\\Downloads\\pkg\\win-x64\\map-harness.exe" manage uninstall --install-root "${rootWin}"` },
+    { ProcessId: 102, ExecutablePath: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', CommandLine: `powershell.exe -File "C:\\Downloads\\pkg\\uninstall-map.ps1" --install-root="${rootWin}"` },
+    { ProcessId: 103, ExecutablePath: `${rootWin}\\versions\\1.2.3\\win-x64\\map-harness.exe`, CommandLine: `"${rootWin}\\versions\\1.2.3\\win-x64\\map-harness.exe" --web-onboarding` },
+    { ProcessId: 104, ExecutablePath: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', CommandLine: `powershell.exe -File "${rootWin}\\map-harness.ps1" manage uninstall --install-root "${rootWin}"` },
+  ]
+  assert.deepEqual(filterOwnedProcesses(processes, rootWin, { selfPid: 100 }), [103, 104])
 })

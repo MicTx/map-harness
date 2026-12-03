@@ -68,24 +68,34 @@ export const FEATURE_SEMANTICS: readonly FeatureSemantic[] = [
 /** Maximum characters of one label field name. */
 export const MAX_LABEL_FIELD_CHARS = 64
 
-/** Web-Mercator zoom bounds a label visibility range accepts. */
+/** Minimum Web-Mercator zoom a label visibility range accepts. */
 export const MIN_LABEL_ZOOM = 0
+
+/** Maximum Web-Mercator zoom a label visibility range accepts. */
 export const MAX_LABEL_ZOOM = 24
 
-/** Point marker diameter bounds in pixels. */
+/** Minimum point marker diameter in pixels. */
 export const MIN_MARKER_SIZE_PX = 3
+
+/** Maximum point marker diameter in pixels. */
 export const MAX_MARKER_SIZE_PX = 40
 
-/** Line and outline width bounds in pixels. */
+/** Minimum line and outline width in pixels. */
 export const MIN_LINE_WIDTH_PX = 0.5
+
+/** Maximum line and outline width in pixels. */
 export const MAX_LINE_WIDTH_PX = 12
 
-/** Heatmap radius bounds in pixels. */
+/** Minimum heatmap radius in pixels. */
 export const MIN_HEATMAP_RADIUS_PX = 8
+
+/** Maximum heatmap radius in pixels. */
 export const MAX_HEATMAP_RADIUS_PX = 60
 
-/** Block-level opacity bounds (multiplies the layer-level opacity at render). */
+/** Minimum block-level opacity multiplier (multiplies the layer-level opacity at render). */
 export const MIN_BLOCK_OPACITY = 0
+
+/** Maximum block-level opacity multiplier (multiplies the layer-level opacity at render). */
 export const MAX_BLOCK_OPACITY = 1
 
 /** Maximum override entries one layer carries. */
@@ -132,8 +142,8 @@ export interface LineSymbolBlock {
 }
 
 /**
- * The polygon fill block: fill color, optional block opacity (the「面层半透明」
- * knob), and an optional outline.
+ * The polygon fill block: fill color, optional block opacity (polygon fill
+ * translucency), and an optional outline.
  */
 export interface FillSymbolBlock {
   readonly color: string
@@ -284,8 +294,8 @@ function checkColor(issues: LayersIssue[], field: string, value: unknown): void 
 
 /** The union of optional outline fields every block shares. */
 interface OutlineFields {
-  readonly outlineColor?: string
-  readonly outlineWidthPx?: number
+  readonly outlineColor?: unknown
+  readonly outlineWidthPx?: unknown
 }
 
 /** Validate one block's outline fields. */
@@ -299,6 +309,11 @@ function checkBlockOpacity(issues: LayersIssue[], field: string, value: unknown)
   if (value !== undefined) checkBound(issues, field, value, MIN_BLOCK_OPACITY, MAX_BLOCK_OPACITY)
 }
 
+/** Check whether an unknown value is a non-null, non-array object record. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 /**
  * Validate one symbol style and return every structural issue: vocabulary,
  * bounds, presentation exclusivity, and the declared `symbolVersion`
@@ -310,44 +325,59 @@ function checkBlockOpacity(issues: LayersIssue[], field: string, value: unknown)
 export function validateSymbolStyle(symbol: unknown): LayersIssue[] {
   const issues: LayersIssue[] = []
   const fail = (field: string, code: string): void => { issues.push({ field, code }) }
-  if (typeof symbol !== 'object' || symbol === null) return [{ field: 'symbol', code: 'not-an-object' }]
-  const style = symbol as Record<string, unknown>
+  if (!isRecord(symbol)) return [{ field: 'symbol', code: 'not-an-object' }]
+  const style = symbol
   if (style.methodVersion !== LAYERS_METHOD_VERSION) fail('methodVersion', 'unknown-method-version')
   if (style.presentation !== 'single' && style.presentation !== 'heatmap') {
     fail('presentation', 'unknown-vocabulary')
     return issues
   }
   if (style.presentation === 'single') {
-    const point = style.point as Record<string, unknown> | undefined
-    const line = style.line as Record<string, unknown> | undefined
-    const fill = style.fill as Record<string, unknown> | undefined
-    if (point === undefined && line === undefined && fill === undefined && style.semantic === undefined) fail('symbol', 'single-requires-one-block')
+    const rawPoint = style.point
+    const rawLine = style.line
+    const rawFill = style.fill
+    if (rawPoint === undefined && rawLine === undefined && rawFill === undefined && style.semantic === undefined) fail('symbol', 'single-requires-one-block')
     if (style.semantic !== undefined && !FEATURE_SEMANTICS.includes(style.semantic as FeatureSemantic)) fail('semantic', 'unknown-vocabulary')
     if (style.label !== undefined) checkLabel(issues, style.label)
     if (style.heatmap !== undefined) fail('heatmap', 'heatmap-block-on-single')
-    if (point !== undefined) {
-      if (!MARKER_SHAPES.includes(point.shape as MarkerShape)) fail('point.shape', 'unknown-vocabulary')
-      checkColor(issues, 'point.color', point.color)
-      checkBound(issues, 'point.sizePx', point.sizePx, MIN_MARKER_SIZE_PX, MAX_MARKER_SIZE_PX)
-      checkBlockOpacity(issues, 'point.opacity', point.opacity)
-      checkOutline(issues, point, 'point')
+    if (rawPoint !== undefined) {
+      if (!isRecord(rawPoint)) {
+        fail('point', 'not-an-object')
+      } else {
+        if (!MARKER_SHAPES.includes(rawPoint.shape as MarkerShape)) fail('point.shape', 'unknown-vocabulary')
+        checkColor(issues, 'point.color', rawPoint.color)
+        checkBound(issues, 'point.sizePx', rawPoint.sizePx, MIN_MARKER_SIZE_PX, MAX_MARKER_SIZE_PX)
+        checkBlockOpacity(issues, 'point.opacity', rawPoint.opacity)
+        checkOutline(issues, rawPoint, 'point')
+      }
     }
-    if (line !== undefined) {
-      checkColor(issues, 'line.color', line.color)
-      checkBound(issues, 'line.widthPx', line.widthPx, MIN_LINE_WIDTH_PX, MAX_LINE_WIDTH_PX)
-      if (!LINE_PATTERNS.includes(line.pattern as LinePattern)) fail('line.pattern', 'unknown-vocabulary')
-      checkBlockOpacity(issues, 'line.opacity', line.opacity)
+    if (rawLine !== undefined) {
+      if (!isRecord(rawLine)) {
+        fail('line', 'not-an-object')
+      } else {
+        checkColor(issues, 'line.color', rawLine.color)
+        checkBound(issues, 'line.widthPx', rawLine.widthPx, MIN_LINE_WIDTH_PX, MAX_LINE_WIDTH_PX)
+        if (!LINE_PATTERNS.includes(rawLine.pattern as LinePattern)) fail('line.pattern', 'unknown-vocabulary')
+        checkBlockOpacity(issues, 'line.opacity', rawLine.opacity)
+      }
     }
-    if (fill !== undefined) {
-      checkColor(issues, 'fill.color', fill.color)
-      checkBlockOpacity(issues, 'fill.opacity', fill.opacity)
-      checkOutline(issues, fill, 'fill')
+    if (rawFill !== undefined) {
+      if (!isRecord(rawFill)) {
+        fail('fill', 'not-an-object')
+      } else {
+        checkColor(issues, 'fill.color', rawFill.color)
+        checkBlockOpacity(issues, 'fill.opacity', rawFill.opacity)
+        checkOutline(issues, rawFill, 'fill')
+      }
     }
   } else {
-    const heatmap = style.heatmap as Record<string, unknown> | undefined
-    if (typeof heatmap !== 'object' || heatmap === null) {
+    const rawHeatmap = style.heatmap
+    if (rawHeatmap === undefined) {
       fail('heatmap', 'required')
+    } else if (!isRecord(rawHeatmap)) {
+      fail('heatmap', 'not-an-object')
     } else {
+      const heatmap = rawHeatmap
       if (style.semantic !== undefined) fail('semantic', 'semantic-on-heatmap')
       if (style.label !== undefined) fail('label', 'label-on-heatmap')
       if (pointBlockPresent(style)) fail('point', 'geometry-block-on-heatmap')
@@ -590,7 +620,7 @@ export function validateImagerySpec(spec: unknown): LayersIssue[] {
     issues.push({ field: 'imagery.urlTemplate', code: 'not-normalized' })
   }
   if (record.attribution !== undefined
-    && (typeof record.attribution !== 'string' || record.attribution.length === 0 || record.attribution.length > MAX_IMAGERY_ATTRIBUTION_CHARS)) {
+    && (typeof record.attribution !== 'string' || record.attribution.length === 0 || record.attribution.length > MAX_IMAGERY_ATTRIBUTION_CHARS || !isDisplayText(record.attribution))) {
     issues.push({ field: 'imagery.attribution', code: 'invalid' })
   }
   return issues

@@ -8,7 +8,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { checkUndoTarget, commitPatch, withLedgerEntry } from '../src/engine.ts'
-import { renderConflictDiff } from '../src/diff.ts'
+import { diffDocumentSummary, renderConflictDiff } from '../src/diff.ts'
 
 function doc(overrides = {}) {
   return {
@@ -272,4 +272,59 @@ test('a multi-step undo chain stays consistent through the record post-states', 
   const afterFirstUndo = rev4.document
   const undoFirst = checkUndoTarget(afterFirstUndo, { view: viewAt(4) }, [{ kind: 'set-view', view: { center: [0, 0], zoom: 0, wkid: 4326 } }])
   assert.deepEqual(undoFirst, { verdict: 'matched' })
+})
+
+test('undo distinguishes overwrite already-undone, undefined postDigest changes, and mixed slices', () => {
+  // Overwrite undo: layer originally had sha-point-v0, op overwrote to sha-point-v1, inverse restores sha-point-v0.
+  const overwriteInverse = [{ kind: 'upsert-layer', layer: layerInput('point', 'sha-point-v0') }]
+  const overwritePost = { layers: [{ id: 'point', digest: 'sha-point-v1' }] }
+  assert.deepEqual(checkUndoTarget(doc(), overwritePost, overwriteInverse), { verdict: 'matched' })
+  assert.deepEqual(
+    checkUndoTarget(doc({ layers: [{ id: 'point', digest: 'sha-point-v0' }, { id: 'roads', digest: 'sha-roads' }] }), overwritePost, overwriteInverse),
+    { verdict: 'already-undone' },
+  )
+  assert.equal(
+    checkUndoTarget(doc({ layers: [{ id: 'point', digest: 'sha-point-v9' }, { id: 'roads', digest: 'sha-roads' }] }), overwritePost, overwriteInverse).verdict,
+    'changed',
+  )
+
+  // Undefined postDigest does not match a layer that now carries a concrete digest.
+  assert.equal(
+    checkUndoTarget(doc(), { layers: [{ id: 'point', digest: undefined }] }, [{ kind: 'upsert-layer', layer: layerInput('point', 'sha-point-v0') }]).verdict,
+    'changed',
+  )
+
+  // Mixed slices (one slice already undone, another slice still matched) must return 'changed'.
+  const mixedDoc = doc({ view: { center: [0, 0], zoom: 0, wkid: 4326 }, mode: 'scene' })
+  const mixedPost = { view: { center: [1, 1], zoom: 3, wkid: 4326 }, mode: 'scene' }
+  const mixedInverse = [
+    { kind: 'set-view', view: { center: [0, 0], zoom: 0, wkid: 4326 } },
+    { kind: 'set-mode', mode: 'map' },
+  ]
+  const mixedVerdict = checkUndoTarget(mixedDoc, mixedPost, mixedInverse)
+  assert.equal(mixedVerdict.verdict, 'changed')
+})
+
+test('viewDigest, aoiDigest, and diffDocumentSummary canonicalize object key order', () => {
+  const base = doc({ view: { center: [1, 2], zoom: 5, wkid: 4326 } })
+  const reordered = doc({ view: { wkid: 4326, zoom: 5, center: [1, 2] } })
+  assert.doesNotMatch(diffDocumentSummary(base, reordered), /view changed/)
+
+  const commitWithReordered = commitPatch(reordered, {
+    expectedRevision: reordered.revision,
+    ops: [{ kind: 'set-view', view: { center: [2, 3], zoom: 6, wkid: 4326 }, expect: { viewDigest: JSON.stringify(base.view) } }],
+  })
+  assert.equal(commitWithReordered.status, 'accepted')
+
+  const aoiA = commitPatch(doc(), {
+    expectedRevision: 3,
+    ops: [{ kind: 'set-aoi', aoi: { name: 'study', ring: [[0, 0], [1, 0], [1, 1], [0, 0]] } }],
+  })
+  const aoiB = commitPatch(doc(), {
+    expectedRevision: 3,
+    ops: [{ kind: 'set-aoi', aoi: { ring: [[0, 0], [1, 0], [1, 1], [0, 0]], name: 'study' } }],
+  })
+  assert.equal(aoiA.status, 'accepted')
+  assert.equal(aoiB.status, 'accepted')
+  assert.equal(aoiA.document.aoiDigest, aoiB.document.aoiDigest)
 })

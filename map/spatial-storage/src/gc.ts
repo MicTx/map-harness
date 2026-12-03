@@ -21,6 +21,7 @@ import type { RefTarget } from './refs.ts'
 
 /** The target kinds a release marker can name: the byte-carrying versions. */
 export const GC_TARGET_KINDS = ['resource', 'artifact'] as const
+/** Target kind that may carry a release marker. */
 export type GcTargetKind = (typeof GC_TARGET_KINDS)[number]
 
 /** One acquired reader pin's identity. */
@@ -114,6 +115,7 @@ export function releaseVersion(db: DatabaseSync, target: RefTarget): void {
  * Whether one target carries a release marker.
  * @param db - the open store handle.
  * @param target - the target to check.
+ * @returns `true` when a release marker is recorded for the target.
  */
 export function isReleased(db: DatabaseSync, target: RefTarget): boolean {
   const row = db.prepare(

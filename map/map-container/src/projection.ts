@@ -23,6 +23,7 @@ import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tool-executor-ptc/types'
 import {
+  MAP_DELEGATED_OBSERVATION_SCHEMA_VERSION,
   MAP_OBSERVATION_META_KIND,
   MAP_OBSERVATION_SCHEMA_VERSION,
   mapObservationRecordSchema,
@@ -33,6 +34,7 @@ import type { MapLayerDataRef, MapLayerStream, MapLayerTerrain } from './registr
 import { isSupportedDisplayWkid } from '@map-harness/spatial-catalog'
 import { resolveSymbolPreset } from '@map-harness/map-layers'
 import {
+  MAX_ACTIVE_VISUAL_PROPOSALS,
   type VisualProposalRecord,
   visualProposalRecordSchema,
 } from './visual-proposal-protocol.ts'
@@ -147,6 +149,15 @@ const MUTATION_NAMES: readonly string[] = [...MAP_MUTATION_TOOL_NAMES, ...MAP_PE
 /** How many operation summaries the wire exposes to the browser history face. */
 const WIRE_OPERATION_SUMMARIES = 12
 
+const wireOperationSummarySchema = z.object({
+  index: z.number().int().nonnegative(),
+  operationId: z.string().nullable(),
+  undoOf: z.number().int().nonnegative().nullable(),
+  writerId: z.string().nullable(),
+  revision: z.number().int().nonnegative(),
+  summary: z.string(),
+})
+
 const wireSchema = z.object({
   interaction: mapInteractionStateSchema,
   layers: z.array(z.object({
@@ -211,27 +222,13 @@ const wireSchema = z.object({
     ring: z.array(z.tuple([z.number(), z.number()])),
   }).nullable(),
   revision: z.number().int().nonnegative(),
-  operations: z.array(z.object({
-    index: z.number().int().nonnegative(),
-    operationId: z.string().nullable(),
-    undoOf: z.number().int().nonnegative().nullable(),
-    writerId: z.string().nullable(),
-    revision: z.number().int().nonnegative(),
-    summary: z.string(),
-  })).max(12),
-  undoableAnnotation: z.object({
-    index: z.number().int().nonnegative(),
-    operationId: z.string().nullable(),
-    undoOf: z.number().int().nonnegative().nullable(),
-    writerId: z.string().nullable(),
-    revision: z.number().int().nonnegative(),
-    summary: z.string(),
-  }).nullable(),
+  operations: z.array(wireOperationSummarySchema).max(12),
+  undoableAnnotation: wireOperationSummarySchema.nullable(),
   observationRequest: z.object({ callId: z.string().min(1), requestSeq: z.number().int().nonnegative(), revision: z.number().int().nonnegative(), expiresAtMs: z.number() }).nullable(),
   latestObservation: mapObservationRecordSchema.nullable(),
   observationHistory: z.array(mapObservationRecordSchema).max(MAX_MAP_OBSERVATION_HISTORY),
   comparisons: z.array(mapComparisonRecordSchema).max(MAX_VISUAL_COMPARISONS),
-  visualProposals: z.array(visualProposalRecordSchema),
+  visualProposals: z.array(visualProposalRecordSchema).max(MAX_ACTIVE_VISUAL_PROPOSALS * 3),
   visualChanges: z.array(visualChangeRecordSchema).max(MAX_VISUAL_CHANGE_CANDIDATES),
 })
 
@@ -351,7 +348,9 @@ function foldComparisonResult(
     || !after.sources.some(source => source.kind === 'basemap'
       && source.id === record.afterRelease.sourceId && source.version === record.afterRelease.releaseId)
     || record.sourceKind !== MAP_OBSERVATION_META_KIND
-    || record.sourceVersion !== MAP_OBSERVATION_SCHEMA_VERSION
+    || (record.sourceVersion !== MAP_OBSERVATION_SCHEMA_VERSION && record.sourceVersion !== MAP_DELEGATED_OBSERVATION_SCHEMA_VERSION)
+    || (record.sourceVersion === MAP_DELEGATED_OBSERVATION_SCHEMA_VERSION
+      && before.visualAnalysis === undefined && after.visualAnalysis === undefined)
     || record.beforeObservationId !== before.observationId || record.afterObservationId !== after.observationId
     || record.beforeRelease.publishedAt === record.afterRelease.publishedAt
     || record.beforeRelease.releaseId === record.afterRelease.releaseId

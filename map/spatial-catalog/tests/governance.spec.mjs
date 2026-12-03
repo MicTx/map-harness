@@ -521,3 +521,81 @@ test('grantOnPublish never resets an administrator-set state on idempotent repub
     dir.dispose()
   }
 })
+
+test('refStateOf does not disclose grants in other domains or tenants', async () => {
+  const rig = await governanceRig('refstate-isolation', { tenant: 'acme' })
+  try {
+    const view = rig.catalog.forSession('s-iso')
+    const teamB = await view.register({
+      name: 'team-b-only',
+      bytes: Buffer.from(JSON.stringify(SENSITIVE_POINTS)),
+      sourceLabel: 'workspace/team-b.geojson',
+      nativeCrs: 'EPSG:4326',
+      enforceWgs84Range: true,
+      authorization: 'team-b',
+      sessionId: 's-iso',
+      sourceCallSeq: 1,
+    })
+    const foreignTenant = await view.register({
+      name: 'local-acme',
+      bytes: Buffer.from(JSON.stringify(SENSITIVE_POINTS)),
+      sourceLabel: 'workspace/local-acme.geojson',
+      nativeCrs: 'EPSG:4326',
+      enforceWgs84Range: true,
+      authorization: DOMAIN_LOCAL,
+      sessionId: 's-iso',
+      sourceCallSeq: 2,
+    })
+    assert.equal(await view.refStateOf(teamB.resource.ref, DOMAIN_LOCAL), 'unknown')
+    assert.equal(await view.refStateOf(teamB.resource.ref, 'team-b'), 'available')
+    assert.equal(await view.refStateOf(foreignTenant.resource.ref, DOMAIN_LOCAL), 'available')
+
+    // Reassign grant row to a foreign tenant and verify refStateOf answers unknown.
+    const store = openCatalogStore(`${rig.dir.path}/sessions/s-iso`, { tenant: 'acme' })
+    try {
+      store.db.prepare('UPDATE governance_acl SET tenant = ? WHERE ref = ?').run('beta', foreignTenant.resource.ref)
+    } finally {
+      store.close()
+    }
+    assert.equal(await view.refStateOf(foreignTenant.resource.ref, DOMAIN_LOCAL), 'unknown')
+  } finally {
+    await rig.dispose()
+  }
+})
+
+test('service resolve cache keys by maxFeatureRefs so capped reads do not poison larger reads', async () => {
+  const rig = await governanceRig('cache-max-feature-refs')
+  try {
+    const view = rig.catalog.forSession('s-cap')
+    const threePoints = {
+      type: 'FeatureCollection',
+      features: [
+        { type: 'Feature', id: 'p1', geometry: { type: 'Point', coordinates: [1, 1] }, properties: { n: 1 } },
+        { type: 'Feature', id: 'p2', geometry: { type: 'Point', coordinates: [2, 2] }, properties: { n: 2 } },
+        { type: 'Feature', id: 'p3', geometry: { type: 'Point', coordinates: [3, 3] }, properties: { n: 3 } },
+      ],
+    }
+    const registered = await view.register({
+      name: 'three',
+      bytes: Buffer.from(JSON.stringify(threePoints)),
+      sourceLabel: 'workspace/three.geojson',
+      nativeCrs: 'EPSG:4326',
+      enforceWgs84Range: true,
+      authorization: DOMAIN_LOCAL,
+      sessionId: 's-cap',
+      sourceCallSeq: 1,
+    })
+    const one = await view.resolve({ ref: registered.resource.ref, authorization: DOMAIN_LOCAL, maxFeatureRefs: 1 })
+    assert.equal(one.featureRefs.length, 1)
+    assert.equal(one.totalFeatureRefs, 3)
+
+    const two = await view.resolve({ ref: registered.resource.ref, authorization: DOMAIN_LOCAL, maxFeatureRefs: 2 })
+    assert.equal(two.featureRefs.length, 2)
+    assert.equal(two.totalFeatureRefs, 3)
+
+    const all = await view.resolve({ ref: registered.resource.ref, authorization: DOMAIN_LOCAL })
+    assert.equal(all.featureRefs.length, 3)
+  } finally {
+    await rig.dispose()
+  }
+})

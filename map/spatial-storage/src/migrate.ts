@@ -11,7 +11,7 @@
  * @module @map-harness/spatial-storage/migrate
  */
 import { randomUUID } from 'node:crypto'
-import { closeSync, openSync } from 'node:fs'
+import { closeSync, openSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { sha256File } from './checksum.ts'
@@ -173,7 +173,7 @@ function takeMigrationBackup(root: string, db: DatabaseSync): MigrationBackup {
   // VACUUM INTO accepts an empty target; creating it first keeps the copy owner-only.
   closeSync(openSync(path, 'wx', 0o600))
   db.exec(`VACUUM INTO ${vacuumPath(path)}`)
-  return { path, sha256: sha256File(path), bytes: 0 }
+  return { path, sha256: sha256File(path), bytes: statSync(path).size }
 }
 
 /**
@@ -240,7 +240,11 @@ export function migrateStore(
       } catch (error) {
         // The step's DDL, journal row, and version bump roll back together;
         // the taken backup stays on disk for manual recovery.
-        db.exec('ROLLBACK')
+        try {
+          db.exec('ROLLBACK')
+        } catch (rollbackError: unknown) {
+          console.warn?.(`spatial-storage: migration rollback failed: ${String(rollbackError)}`)
+        }
         throw error
       }
       applied.push({ from: step.from, to: step.to, name: step.name })

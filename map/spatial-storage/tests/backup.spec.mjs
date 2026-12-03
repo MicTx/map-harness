@@ -8,7 +8,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createBackup, restoreBackup, verifyBackup } from '../src/backup.ts'
 import { sha256File } from '../src/checksum.ts'
@@ -258,5 +258,211 @@ test('a permission-denied session source aborts the bundle and leaves no staging
   } finally {
     dir.dispose()
     logDir.dispose()
+  }
+})
+
+test('verifyBackup and restoreBackup reject tampered manifests with path traversal or invalid entries', () => {
+  const dir = trackedTmpDir('backup-traversal')
+  const logDir = trackedTmpDir('backup-traversal-logs')
+  const target = trackedTmpDir('backup-traversal-target')
+  try {
+    const { db } = populatedStore(dir.path)
+    try {
+      const logPath = writeSessionLog(logDir.path, 'session-t', ['{"seq":1}'])
+      const bundle = createBackup(dir.path, db, { sessions: [{ sessionId: 'session-t', logPath }] })
+      const manifestPath = join(bundle.bundlePath, 'manifest.json')
+      const originalManifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+
+      const tamperCases = [
+        manifest => {
+          const copy = structuredClone(manifest)
+          copy.entries.find(e => e.kind === 'resource').path = 'data/../escape'
+          return copy
+        },
+        manifest => {
+          const copy = structuredClone(manifest)
+          copy.entries.find(e => e.kind === 'resource').sourcePath = '../../evil'
+          return copy
+        },
+        manifest => {
+          const copy = structuredClone(manifest)
+          delete copy.entries.find(e => e.kind === 'resource').sourcePath
+          return copy
+        },
+        manifest => {
+          const copy = structuredClone(manifest)
+          copy.entries.find(e => e.kind === 'session-log').sourceId = '../escape'
+          return copy
+        },
+        manifest => {
+          const copy = structuredClone(manifest)
+          copy.entries.find(e => e.kind === 'resource').path = 'data/files/a\0b.json'
+          return copy
+        },
+        manifest => {
+          const copy = structuredClone(manifest)
+          copy.entries.find(e => e.kind === 'resource').sourcePath = 'files/shared/a\0b.blob'
+          return copy
+        },
+        manifest => {
+          const copy = structuredClone(manifest)
+          copy.entries.find(e => e.kind === 'resource').sourceId = 'res\0-1'
+          return copy
+        },
+        manifest => {
+          const copy = structuredClone(manifest)
+          copy.entries.find(e => e.kind === 'session-log').sourceId = 'session\0-t'
+          return copy
+        },
+      ]
+
+      for (const tamper of tamperCases) {
+        writeFileSync(manifestPath, JSON.stringify(tamper(originalManifest), null, 2))
+        assert.throws(
+          () => verifyBackup(bundle.bundlePath),
+          error => error instanceof StorageError && error.code === 'invalid-manifest',
+        )
+        assert.throws(
+          () => restoreBackup(bundle.bundlePath, target.path),
+          error => error instanceof StorageError && error.code === 'invalid-manifest',
+        )
+        assert.equal(readdirSync(target.path).length, 0, 'invalid manifest must write nothing to target')
+      }
+    } finally {
+      db.close()
+    }
+  } finally {
+    dir.dispose()
+    logDir.dispose()
+    target.dispose()
+  }
+})
+
+test('restoreBackup refuses dangling symlinks at target paths and sets 0o600 mode on restored files', () => {
+  const dir = trackedTmpDir('backup-symlink-restore')
+  const logDir = trackedTmpDir('backup-symlink-logs')
+  const targetFresh = trackedTmpDir('backup-symlink-fresh')
+  const targetLinkFile = trackedTmpDir('backup-symlink-file')
+  const targetLinkDb = trackedTmpDir('backup-symlink-db')
+  try {
+    const { db, resource } = populatedStore(dir.path)
+    try {
+      const logPath = writeSessionLog(logDir.path, 'session-mode', ['{"seq":1}'])
+      const bundle = createBackup(dir.path, db, { sessions: [{ sessionId: 'session-mode', logPath }] })
+
+      const freshReport = restoreBackup(bundle.bundlePath, targetFresh.path)
+      assert.equal(freshReport.database.status, 'restored')
+      if (process.platform !== 'win32') {
+        assert.equal(lstatSync(storeDbPath(targetFresh.path)).mode & 0o777, 0o600)
+        assert.equal(lstatSync(join(targetFresh.path, resource.relativePath)).mode & 0o777, 0o600)
+        assert.equal(lstatSync(join(targetFresh.path, 'sessions/session-mode.jsonl')).mode & 0o777, 0o600)
+      }
+
+      const fileTarget = join(targetLinkFile.path, resource.relativePath)
+      mkdirSync(join(targetLinkFile.path, 'files', 'shared'), { recursive: true, mode: 0o700 })
+      symlinkSync(join(targetLinkFile.path, 'missing-target'), fileTarget)
+      assert.throws(
+        () => restoreBackup(bundle.bundlePath, targetLinkFile.path),
+        error => error instanceof StorageError && error.code === 'restore-conflict',
+      )
+
+      symlinkSync(join(targetLinkDb.path, 'missing-db'), storeDbPath(targetLinkDb.path))
+      assert.throws(
+        () => restoreBackup(bundle.bundlePath, targetLinkDb.path),
+        error => error instanceof StorageError && error.code === 'restore-conflict',
+      )
+    } finally {
+      db.close()
+    }
+  } finally {
+    dir.dispose()
+    logDir.dispose()
+    targetFresh.dispose()
+    targetLinkFile.dispose()
+    targetLinkDb.dispose()
+  }
+})
+
+test('restoreBackup refuses symlinked targetRoot and intermediate directories without writing outside targetRoot', () => {
+  const dir = trackedTmpDir('backup-symlink-dirs')
+  const logDir = trackedTmpDir('backup-symlink-dirs-logs')
+  const escape = trackedTmpDir('backup-symlink-escape')
+  const targetFiles = trackedTmpDir('backup-symlink-files-dir')
+  const targetNested = trackedTmpDir('backup-symlink-nested-dir')
+  const targetSessions = trackedTmpDir('backup-symlink-sessions-dir')
+  const targetRootWrap = trackedTmpDir('backup-symlink-root-wrap')
+  const targetCreateRoot = trackedTmpDir('backup-symlink-create-root')
+  try {
+    const { db } = populatedStore(dir.path)
+    try {
+      const logPath = writeSessionLog(logDir.path, 'session-dir-sym', ['{"seq":1}'])
+      const bundle = createBackup(dir.path, db, { sessions: [{ sessionId: 'session-dir-sym', logPath }] })
+
+      // 1. targetRoot/files -> escape
+      symlinkSync(escape.path, join(targetFiles.path, 'files'))
+      assert.throws(
+        () => restoreBackup(bundle.bundlePath, targetFiles.path),
+        error => error instanceof StorageError && error.code === 'restore-conflict',
+      )
+      assert.deepEqual(readdirSync(escape.path), [], 'symlinked files/ must write nothing outside targetRoot')
+
+      // 2. targetRoot/files/shared -> escape
+      mkdirSync(join(targetNested.path, 'files'), { recursive: true, mode: 0o700 })
+      symlinkSync(escape.path, join(targetNested.path, 'files', 'shared'))
+      assert.throws(
+        () => restoreBackup(bundle.bundlePath, targetNested.path),
+        error => error instanceof StorageError && error.code === 'restore-conflict',
+      )
+      assert.deepEqual(readdirSync(escape.path), [], 'symlinked files/shared/ must write nothing outside targetRoot')
+
+      // 3. targetRoot/sessions -> escape
+      symlinkSync(escape.path, join(targetSessions.path, 'sessions'))
+      assert.throws(
+        () => restoreBackup(bundle.bundlePath, targetSessions.path),
+        error => error instanceof StorageError && error.code === 'restore-conflict',
+      )
+      assert.deepEqual(readdirSync(escape.path), [], 'symlinked sessions/ must write nothing outside targetRoot')
+      assert.equal(existsSync(join(targetSessions.path, 'files')), false, 'pre-flight aborts before writing files/')
+      assert.equal(existsSync(storeDbPath(targetSessions.path)), false, 'pre-flight aborts before writing store.db')
+
+      // 4. targetRoot itself -> escape
+      const linkedRoot = join(targetRootWrap.path, 'linked-root')
+      symlinkSync(escape.path, linkedRoot)
+      assert.throws(
+        () => restoreBackup(bundle.bundlePath, linkedRoot),
+        error => error instanceof StorageError && error.code === 'restore-conflict',
+      )
+      assert.deepEqual(readdirSync(escape.path), [], 'symlinked targetRoot must write nothing outside targetRoot')
+
+      // 5. Non-existent targetRoot still creates cleanly and verifies.
+      const freshNestedRoot = join(targetCreateRoot.path, 'created-root')
+      const freshReport = restoreBackup(bundle.bundlePath, freshNestedRoot)
+      assert.equal(freshReport.database.status, 'restored')
+      assert.equal(verifyStore(freshNestedRoot).store, 'ok')
+
+      // 6. Symlinked intermediate directory inside bundlePath is refused by verifyBackup & restoreBackup.
+      const bundleFilesDir = join(bundle.bundlePath, 'data', 'files')
+      rmSync(bundleFilesDir, { recursive: true, force: true })
+      symlinkSync(escape.path, bundleFilesDir)
+      assert.throws(
+        () => verifyBackup(bundle.bundlePath),
+        error => error instanceof StorageError && error.code === 'invalid-manifest',
+      )
+      assert.throws(
+        () => restoreBackup(bundle.bundlePath, join(targetCreateRoot.path, 'unused-root')),
+        error => error instanceof StorageError && error.code === 'invalid-manifest',
+      )
+    } finally {
+      db.close()
+    }
+  } finally {
+    dir.dispose()
+    logDir.dispose()
+    escape.dispose()
+    targetFiles.dispose()
+    targetNested.dispose()
+    targetSessions.dispose()
+    targetRootWrap.dispose()
+    targetCreateRoot.dispose()
   }
 })

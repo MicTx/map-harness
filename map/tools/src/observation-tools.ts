@@ -9,7 +9,6 @@
  * substitutes a geo_* number.
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -131,27 +130,7 @@ async function awaitObservationStage<T>(
   }
 }
 
-/** Strictly rebuild one existing attachment reference from JSON without inspecting its opaque id. */
-const imageAttachmentReferenceSchema = z.object({
-  attachmentId: z.string().min(1).max(256).transform(AttachmentId),
-  mediaType: z.literal('image/png'),
-  bytes: z.number().int().positive(),
-  width: z.number().int().positive(),
-  height: z.number().int().positive(),
-  name: z.string().max(512).optional(),
-  originalDimensions: z.object({
-    width: z.number().int().positive(),
-    height: z.number().int().positive(),
-  }).strict().optional(),
-}).strict().transform((ref): ImageAttachmentRef => ({
-  attachmentId: ref.attachmentId,
-  mediaType: ref.mediaType,
-  bytes: ref.bytes,
-  width: ref.width,
-  height: ref.height,
-  ...(ref.name === undefined ? {} : { name: ref.name }),
-  ...(ref.originalDimensions === undefined ? {} : { originalDimensions: ref.originalDimensions }),
-}))
+import { imageAttachmentReferenceSchema } from './visual-change-evidence.ts'
 
 /** Narrow a JSON value to its object fields. */
 function jsonObjectOf(value: JsonValue): Record<string, JsonValue> | undefined {

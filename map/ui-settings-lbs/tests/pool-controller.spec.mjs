@@ -56,7 +56,20 @@ function bench(options = {}) {
     configForms: { get(ns) { assert.equal(ns, LBS_KEYRING_NS); return form } },
   }
   const controller = new LbsPoolController(ctx)
-  return { controller, face: controller.inject(), describeCalls, setCalls, unsetCalls, mutateCalls, configured }
+  return {
+    controller,
+    face: controller.inject(),
+    describeCalls,
+    setCalls,
+    unsetCalls,
+    mutateCalls,
+    configured,
+    setSnapshot(next) {
+      snapshot = { ...snapshot, ...next }
+      for (const listener of listeners) listener()
+    },
+    getSnapshot: () => snapshot,
+  }
 }
 
 /** Wait for the controller's fire-and-forget save to settle. */
@@ -230,4 +243,87 @@ test('removeSlot clears the credential and drops the slot, keeping at least one'
   await b.face.removeSlot('tianditu', 's0')
   assert.equal(b.face.hooks.lbs.getSnapshot().vendors.find(v => v.id === 'tianditu').rows.length, 1)
   b.controller.dispose()
+})
+
+test('removeSlot runs CAS mutate before credentials.unset and preserves secret on conflict', async () => {
+  const b = bench({ configured: ['TIANDITU_API_KEY', 'TIANDITU_API_KEY_2'], refuseMutate: true })
+  await b.face.load()
+  await assert.rejects(() => b.face.removeSlot('tianditu', 's1'), /settings\/conflict/)
+  assert.deepEqual(b.unsetCalls, [])
+  assert.equal(b.configured.has('TIANDITU_API_KEY_2'), true)
+  assert.equal(b.face.hooks.lbs.getSnapshot().shell.failed, true)
+  b.controller.dispose()
+})
+
+test('slotSerial after reload avoids colliding with persisted numeric slot suffixes', async () => {
+  const b1 = bench({ configured: ['TIANDITU_API_KEY'] })
+  await b1.face.load()
+  await b1.face.edit({ kind: 'add', vendorId: 'tianditu' })
+  const savedSnapshot = b1.getSnapshot()
+  b1.controller.dispose()
+
+  const b2 = bench({ value: savedSnapshot.value, configured: ['TIANDITU_API_KEY'] })
+  await b2.face.load()
+  await b2.face.edit({ kind: 'add', vendorId: 'tianditu' })
+  const ids = b2.face.hooks.lbs.getSnapshot().vendors.find(v => v.id === 'tianditu').rows.map(r => r.slot.id)
+  assert.equal(new Set(ids).size, ids.length)
+  assert.equal(ids.length, 4)
+  b2.controller.dispose()
+})
+
+test('applyCard rolls back newly added orphan slot when credentials.set fails on newKey so retry does not duplicate', async () => {
+  let failSet = true
+  const b = bench({ configured: ['TIANDITU_API_KEY'] })
+  const origSet = b.controller['ctx'].remote.credentials.set
+  b.controller['ctx'].remote.credentials.set = (ref, value) => {
+    if (failSet) return Promise.reject(new Error('credential/rejected'))
+    return origSet(ref, value)
+  }
+  await b.face.load()
+  const firstAttempt = await b.face.applyCard({ vendorId: 'tianditu', keys: {}, newKey: 'new-secret' })
+  assert.deepEqual(firstAttempt.failed, ['new'])
+  assert.equal(b.face.hooks.lbs.getSnapshot().vendors.find(v => v.id === 'tianditu').rows.length, 2)
+
+  failSet = false
+  const retryAttempt = await b.face.applyCard({ vendorId: 'tianditu', keys: {}, newKey: 'new-secret' })
+  assert.deepEqual(retryAttempt.failed, [])
+  assert.equal(b.face.hooks.lbs.getSnapshot().vendors.find(v => v.id === 'tianditu').rows.length, 3)
+  b.controller.dispose()
+})
+
+test('publish recovers structured state when namespace transitions from unavailable to ready', async () => {
+  const b = bench({ unavailable: true })
+  await b.face.load()
+  assert.equal(b.face.hooks.lbs.getSnapshot().shell.writable, false)
+  b.setSnapshot({ status: 'ready', writable: true })
+  assert.equal(b.face.hooks.lbs.getSnapshot().shell.writable, true)
+  assert.equal(b.face.hooks.lbs.getSnapshot().vendors.find(v => v.id === 'tianditu').rows.length, 2)
+  b.controller.dispose()
+})
+
+test('applyCard allows legacy key-only writes when namespace is unavailable and credentials are available', async () => {
+  const b = bench({ unavailable: true })
+  await b.face.load()
+  const result = await b.face.applyCard({
+    vendorId: 'tianditu',
+    keys: { 'tianditu-0': 'legacy-secret' },
+  })
+  assert.deepEqual(result.failed, [])
+  assert.deepEqual(b.setCalls, [['TIANDITU_API_KEY', 'legacy-secret']])
+  b.controller.dispose()
+})
+
+test('disposed controller ignores late async describe resolutions', async () => {
+  let releaseDescribe
+  const b = bench()
+  b.controller['ctx'].remote.credentials.describe = () => new Promise(resolve => {
+    releaseDescribe = resolve
+  })
+  let notifications = 0
+  b.face.hooks.lbs.subscribe(() => { notifications += 1 })
+  const pendingLoad = b.face.load()
+  b.controller.dispose()
+  releaseDescribe({ ok: true, value: { TIANDITU_API_KEY: { configured: true, writable: true } } })
+  await pendingLoad
+  assert.equal(notifications, 0)
 })

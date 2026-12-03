@@ -12,6 +12,28 @@ import type { CollabConflictDiff, CollabDocument } from './contract.ts'
 const MAX_DIFF_LINES = 12
 
 /**
+ * Serialize a plain JSON value with recursively sorted object keys so
+ * semantically identical values produce identical canonical strings.
+ * @param value - JSON-compatible value to canonicalize.
+ * @returns canonical JSON string representation.
+ */
+export function canonicalJson(value: unknown): string {
+  const canonicalize = (entry: unknown): unknown => {
+    if (Array.isArray(entry)) return entry.map(canonicalize)
+    if (typeof entry === 'object' && entry !== null) {
+      const record = entry as Record<string, unknown>
+      const out: Record<string, unknown> = {}
+      for (const key of Object.keys(record).sort()) {
+        if (record[key] !== undefined) out[key] = canonicalize(record[key])
+      }
+      return out
+    }
+    return entry
+  }
+  return JSON.stringify(canonicalize(value)) ?? 'null'
+}
+
+/**
  * Diff two document faces at layer identity level (added, removed, changed
  * digest, reordered) plus the view/mode/aoi values. This is the read face a
  * conflicting writer gets so it can re-decide explicitly — the server never
@@ -39,7 +61,7 @@ export function diffDocumentSummary(base: CollabDocument | undefined, current: C
     if (removed.length > 0) parts.push(`layers removed: ${removed.join(', ')}`)
     if (changed.length > 0) parts.push(`layers changed: ${changed.join(', ')}`)
     if (orderChanged) parts.push('layer order changed')
-    if (JSON.stringify(base.view) !== JSON.stringify(current.view)) parts.push('view changed')
+    if (canonicalJson(base.view) !== canonicalJson(current.view)) parts.push('view changed')
     if (base.mode !== current.mode) parts.push(`mode changed to ${current.mode}`)
     if (base.aoiDigest !== current.aoiDigest) parts.push('aoi changed')
     if (parts.length === 0) parts.push('no document content change since the base revision')

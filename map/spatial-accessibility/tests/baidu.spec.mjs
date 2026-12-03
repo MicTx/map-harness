@@ -160,3 +160,47 @@ test('status mapping and route parser stay inside the existing vocabulary', () =
   assert.deepEqual(parsed, { metres: 1200, seconds: 180, path: [[116.3, 39.9], [116.31, 39.91]] })
   assert.equal(parseBaiduRoute({ result: { routes: [] } }), undefined)
 })
+
+test('baidu scrubs apiKey when fetchImpl rejects with request URL or AbortError', async () => {
+  const secret = 'baidu+secret/leak=777'
+  const encoded = encodeURIComponent(secret)
+  const transportReject = createBaiduNetworkProvider({
+    apiKey: secret,
+    apiKeyEnv: 'BAIDU_API_KEY',
+    bbox: BBOX,
+    fetchImpl: async (url) => {
+      throw Object.assign(new Error(`connect ECONNREFUSED ${url}`), { cause: new Error(`cause ${url}`) })
+    },
+  })
+  await assert.rejects(
+    () => transportReject.route(A, B, { mode: 'drive', slice: 'midday' }),
+    (error) => error instanceof AccessibilityError
+      && error.code === 'TEMPORARILY_UNAVAILABLE'
+      && !error.message.includes(secret)
+      && !error.message.includes(encoded)
+      && !(error.stack ?? '').includes(secret)
+      && !(error.stack ?? '').includes(encoded)
+      && error.cause === undefined,
+  )
+
+  const controller = new AbortController()
+  const abortReject = createBaiduNetworkProvider({
+    apiKey: secret,
+    apiKeyEnv: 'BAIDU_API_KEY',
+    bbox: BBOX,
+    fetchImpl: async (url) => {
+      controller.abort()
+      throw Object.assign(new Error(`Aborted ${url}`), { name: 'AbortError', cause: new Error(`cause ${url}`) })
+    },
+  })
+  await assert.rejects(
+    () => abortReject.route(A, B, { mode: 'drive', slice: 'midday', signal: controller.signal }),
+    (error) => error instanceof Error
+      && error.name === 'AbortError'
+      && !error.message.includes(secret)
+      && !error.message.includes(encoded)
+      && !(error.stack ?? '').includes(secret)
+      && !(error.stack ?? '').includes(encoded)
+      && error.cause === undefined,
+  )
+})

@@ -257,8 +257,21 @@ async function waitForInstanceRecord(mapHome, timeoutMs = 15_000) {
  */
 async function killDetachedService(mapHome, timeoutMs = 15_000) {
   const record = join(mapHome, 'map-run', 'instance.json')
-  const read = () => { try { return JSON.parse(readFileSync(record, 'utf8')) } catch { return undefined } }
-  const alive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
+  const read = () => {
+    try {
+      return JSON.parse(readFileSync(record, 'utf8'))
+    } catch (_recordReadError) {
+      return undefined
+    }
+  }
+  const alive = pid => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch (_processExitError) {
+      return false
+    }
+  }
   const state = read()
   const pid = Number.isInteger(state?.pid) ? state.pid : undefined
   if (pid !== undefined && alive(pid)) { try { process.kill(pid, 'SIGKILL') } catch (_alreadyExited) { /* raced its exit */ } }
@@ -605,7 +618,8 @@ async function waitForMapColor(page, rgb, expected, options = {}) {
     if (Date.now() > deadline) {
       if (process.env.LW_DEBUG) {
         const box = await page.locator('[data-map-container]:not([data-map-view])').first().boundingBox()
-        writeFileSync('/tmp/pixels-fail.png', await page.screenshot({ clip: box ?? undefined }))
+        const debugDir = process.env.LW_DEBUG_DIR || options.evidenceDir || tmpdir()
+        writeFileSync(join(debugDir, 'pixels-fail.png'), await page.screenshot({ clip: box ?? undefined }))
       }
       assert.fail(`map band ${expected} check for rgb(${rgb.join(', ')}) failed after ${String(timeout)} ms: ${last.count}/${last.total} matching pixels`)
     }
@@ -1225,6 +1239,7 @@ for (const [legacyPreset, offlineHint, onlineSource] of [[false, false, false], 
   } finally {
     if (browser) await browser.close()
     if (app) await stopProcessTree(app)
+    provider.closeAllConnections?.()
     await new Promise(resolveClose => provider.close(resolveClose))
     rmSync(temp, { recursive: true, force: true })
   }
@@ -1391,6 +1406,7 @@ test('spatial workflow: online search auto-stitches multi-page and tiled POIs in
   } finally {
     if (browser) await browser.close()
     if (app) await stopProcessTree(app)
+    provider.closeAllConnections?.()
     await new Promise(resolveClose => provider.close(resolveClose))
     rmSync(temp, { recursive: true, force: true })
   }
@@ -1562,6 +1578,7 @@ test('P0b chain: register, resolve, buffer the second point, load the artifact, 
     sourceOverwriteAfterRegister()
     await stopProcessTree(app)
     app = undefined
+    provider.closeAllConnections?.()
     await new Promise(resolveClose => provider.close(resolveClose))
     provider = undefined
     mainRequests = 0
@@ -1614,7 +1631,10 @@ test('P0b chain: register, resolve, buffer the second point, load the artifact, 
   } finally {
     if (browser) await browser.close()
     if (app) await stopProcessTree(app)
-    if (provider) await new Promise(resolveClose => provider.close(resolveClose))
+    if (provider) {
+      provider.closeAllConnections?.()
+      await new Promise(resolveClose => provider.close(resolveClose))
+    }
     rmSync(temp, { recursive: true, force: true })
   }
 })
@@ -2130,6 +2150,7 @@ test('rendered pixels: the classified polygons paint the map band, survive the 3
   } finally {
     if (browser) await browser.close()
     if (app) await stopProcessTree(app)
+    provider.closeAllConnections?.()
     await new Promise(resolveClose => provider.close(resolveClose))
     rmSync(temp, { recursive: true, force: true })
   }
@@ -2414,6 +2435,7 @@ test('implicit viewport context: a user drag posts no chat message, and the next
   } finally {
     if (browser) await browser.close()
     if (app) await stopProcessTree(app)
+    provider.closeAllConnections?.()
     await new Promise(resolveClose => provider.close(resolveClose))
     rmSync(temp, { recursive: true, force: true })
   }
@@ -2637,6 +2659,7 @@ test('panel user writes: a panel click applies immediately, the model reads the 
   } finally {
     if (browser) await browser.close()
     if (app) await stopProcessTree(app)
+    provider.closeAllConnections?.()
     await new Promise(resolveClose => provider.close(resolveClose))
     rmSync(temp, { recursive: true, force: true })
   }
@@ -3173,6 +3196,7 @@ test('layer workbench: styles, legend chips and panel requests stay consistent t
       && !/did not activate|trace-warnings|Wayback catalog fetch failed/.test(line)).slice(-6)
     assert.deepEqual(failures, [])
   } finally {
+    provider.closeAllConnections?.()
     await new Promise(resolveClose => provider.close(resolveClose))
     if (page !== undefined) await page.close().catch(() => {})
     if (browser !== undefined) await browser.close().catch(() => {})
@@ -3638,7 +3662,11 @@ test('map basemap: controlled source pairs render, panel labels toggle, and a se
     }
     throw error
   } finally {
-    await new Promise(resolveClose => provider.close(resolveClose))
+    await new Promise(resolveClose => {
+      provider.closeAllConnections?.()
+      provider.close(resolveClose)
+    })
+    sourceServer.closeAllConnections?.()
     await new Promise(resolveClose => sourceServer.close(resolveClose))
     if (page !== undefined) await page.close().catch(() => {})
     if (browser !== undefined) await browser.close()
@@ -3956,6 +3984,7 @@ test('user annotations: draw, edit, undo, export, and recover in a second Loader
     }, null, 2))
     throw error
   } finally {
+    provider.closeAllConnections?.()
     await new Promise(resolveClose => provider.close(resolveClose))
     if (page !== undefined) await page.close().catch(() => {})
     if (browser !== undefined) await browser.close()
@@ -4308,6 +4337,7 @@ test('layer workbench: dialogue exports reach the browser and survive an app res
     if (page !== undefined) await page.close().catch(() => {})
     if (browser !== undefined) await browser.close().catch(() => {})
     if (app !== undefined) await stopProcessTree(app, mapHome)
+    provider.closeAllConnections?.()
     await new Promise(resolveClose => provider.close(resolveClose))
     rmSync(temp, { recursive: true, force: true })
   }
@@ -4461,6 +4491,7 @@ test('layer workbench: POI search becomes a layer and service failures report ho
       && !/did not activate|trace-warnings|Wayback catalog fetch failed/.test(line)).slice(-6)
     assert.deepEqual(failures, [])
   } finally {
+    provider.closeAllConnections?.()
     await new Promise(resolveClose => provider.close(resolveClose))
     if (page !== undefined) await page.close().catch(() => {})
     if (browser !== undefined) await browser.close().catch(() => {})
@@ -4501,7 +4532,10 @@ test('spatial workflow: facility coverage comparison reaches the map, linked tab
           }
         }
       } finally {
-        if (provider?.listening) await new Promise(resolveClose => provider.close(resolveClose))
+        if (provider?.listening) {
+          provider.closeAllConnections?.()
+          await new Promise(resolveClose => provider.close(resolveClose))
+        }
         if (process.env.MAP_APPLICATION_RUNTIME_REPORT === undefined) rmSync(temp, { recursive: true, force: true })
       }
     }
@@ -5402,6 +5436,7 @@ test('symbology: semantic symbols render with collision-free layer-colored label
   } finally {
     if (browser) await browser.close()
     if (app) await stopProcessTree(app)
+    provider.closeAllConnections?.()
     await new Promise(resolveClose => provider.close(resolveClose))
     rmSync(temp, { recursive: true, force: true })
   }
@@ -7578,7 +7613,16 @@ test('final map state: the settled camera and hidden layer survive a page reload
     await page.mouse.down()
     await page.mouse.move(dragX + 140, dragY + 24, { steps: 12 })
     await page.mouse.up()
-    await page.waitForTimeout(2_500)
+    await page.waitForFunction((before) => {
+      const camera = [...(window.__mapHarness?.values() ?? [])][0]?.camera ?? null
+      return camera !== null
+        && (Math.abs(camera.center[0] - before.center[0]) > 0.005
+          || Math.abs(camera.center[1] - before.center[1]) > 0.005)
+    }, cameraBefore, { timeout: 10_000 })
+    const persistDeadline = Date.now() + 10_000
+    while (!changeRequests.some(entry => entry.record?.change?.op === 'set-view') && Date.now() < persistDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
     const cameraAfterDrag = await cameraOf()
     assert.ok(cameraBefore !== null && cameraAfterDrag !== null
       && (Math.abs(cameraAfterDrag.center[0] - cameraBefore.center[0]) > 0.005

@@ -8,16 +8,8 @@ import type { GeoJsonFeatureCollection } from './registry.ts'
 import { stableDigestOf } from './stable-digest.ts'
 import { VISUAL_CHANGE_LAYER_ID } from './comparison-limits.ts'
 import type { MapProjectedLayer } from './protocol.ts'
+import { candidateDisplayGeometry } from './protocol/shared-schemas.ts'
 import type { VisualChangeRecord } from './comparison-protocol.ts'
-
-/** Geometry kinds the browser's generic GeoJSON carrier renders. */
-const displayGeometry = (record: VisualChangeRecord): { readonly type: 'Point' | 'LineString' | 'Polygon'; readonly coordinates: unknown } => {
-  if (record.geometry.type === 'Point') return { type: 'Point', coordinates: [...record.geometry.coordinates] }
-  if (record.geometry.type === 'LineString') return {
-    type: 'LineString', coordinates: record.geometry.coordinates.map(point => [...point]),
-  }
-  return { type: 'Polygon', coordinates: record.geometry.coordinates.map(ring => ring.map(point => [...point])) }
-}
 
 /**
  * Build the active-change-candidate layer, or `undefined` when none is proposed.
@@ -32,7 +24,7 @@ export function visualChangeLayerOf(changes: readonly VisualChangeRecord[]): Map
     features: active.map(change => ({
       type: 'Feature',
       id: change.changeId,
-      geometry: displayGeometry(change),
+      geometry: candidateDisplayGeometry(change.geometry),
       properties: {
         name: change.category,
         kind: change.kind,

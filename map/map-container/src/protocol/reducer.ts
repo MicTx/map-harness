@@ -11,6 +11,7 @@ import {
   type MapObservationRecord,
 } from '../observation-protocol.ts'
 import {
+  MAX_ACTIVE_VISUAL_PROPOSALS,
   VISUAL_PROPOSAL_META_KIND,
   decodeVisualProposalMeta,
   visualProposalPairingCode,
@@ -155,6 +156,29 @@ export function observationCandidateOf(
   return { ok: true, state: parsedCandidate.data }
 }
 
+function pruneVisualProposals(
+  combined: readonly VisualProposalRecord[],
+  operations: readonly MapOperationRecord[],
+): readonly VisualProposalRecord[] {
+  const limit = MAX_ACTIVE_VISUAL_PROPOSALS * 3
+  if (combined.length <= limit) return combined
+  const undoPinned = new Set<string>()
+  for (const operation of operations) {
+    const proposalId = operation.annotationInverse?.visualProposal?.proposalId
+    if (proposalId !== undefined) undoPinned.add(proposalId)
+  }
+  let excess = combined.length - limit
+  const retained: VisualProposalRecord[] = []
+  for (const proposal of combined) {
+    if (excess > 0 && proposal.status !== 'proposed' && !undoPinned.has(proposal.proposalId)) {
+      excess -= 1
+      continue
+    }
+    retained.push(proposal)
+  }
+  return retained
+}
+
 /**
  * Fold one accepted visual-proposal batch into candidate records and derive the read-only layer.
  * @param state - accepted projection state with the pending call removed.
@@ -184,7 +208,7 @@ export function settleVisualProposalResult(
   }
   const code = visualProposalPairingCode(state, decoded.meta, pending.callId, pending.callSeq, state.visualProposals)
   if (code !== null) return withDiagnostic(state, resultSeq, code)
-  const proposals = [...state.visualProposals, ...decoded.meta.record.proposals]
+  const proposals = pruneVisualProposals([...state.visualProposals, ...decoded.meta.record.proposals], state.operations)
   const derived = visualProposalLayerOf(proposals)
   const ordinary = state.layers.filter(layer => layer.role !== 'visual-proposal'
     && layer.id !== VISUAL_PROPOSAL_LAYER_ID)
@@ -603,6 +627,8 @@ function decodeLegacyMapChangeMeta(name: MapPendingToolName, meta: unknown, call
     case 'map_apply_patch':
     case 'map_undo':
     case 'map_use':
+    default:
+      // Post-P0a tools always emit versioned metas and never decode through the legacy path.
       change = undefined
       break
   }
@@ -1173,6 +1199,22 @@ export function settleAgentAnnotation(state: MapProjectionState, meta: AgentAnno
   }
 }
 
+function applyCandidateAnnotation(
+  state: MapProjectionState,
+  layers: MapProjectedLayer[],
+  create: AnnotationUserChange,
+  context: { readonly sessionId: string; readonly at: string; readonly featureId: string; readonly operationId: string },
+): { readonly ok: true; readonly layers: MapProjectedLayer[] } | { readonly ok: false; readonly code: MapDiagnosticCode } {
+  try {
+    const annotationNext = annotationLayerAfterChange(annotationLayerOf(state), create, context)
+    const ordinary = layers.filter(layer => layer.role !== 'user-annotation' && layer.id !== USER_ANNOTATION_LAYER_ID)
+    return { ok: true, layers: annotationNext === undefined ? ordinary : [annotationNext, ...ordinary] }
+  } catch (error) {
+    if (error instanceof MapChangeValidationError) return { ok: false, code: error.code }
+    return { ok: false, code: 'invalid-meta' }
+  }
+}
+
 /**
  * Settle one user map change written directly from the UI panel.
  * @param state - the accepted state.
@@ -1223,23 +1265,14 @@ export function settleUserChange(
     const nextProposals = state.visualProposals.map(candidate => candidate.proposalId === proposal.proposalId ? reviewed : candidate)
     let layers = state.layers.filter(layer => layer.role !== 'visual-proposal' && layer.id !== VISUAL_PROPOSAL_LAYER_ID)
     if (change.op === 'visual-proposal-accept') {
-      const annotation = annotationLayerOf(state)
-      const create: AnnotationUserChange = {
+      const updated = applyCandidateAnnotation(state, layers, {
         op: 'annotation-create',
         geometry: change.geometry ?? proposal.geometry,
         name: change.name ?? proposal.category,
         ...(change.description !== undefined ? { description: change.description } : proposal.note === '' ? {} : { description: proposal.note }),
-      }
-      try {
-        const annotationNext = annotationLayerAfterChange(annotation, create, {
-          sessionId: input.sessionId ?? '', at: reviewedAt, featureId: acceptedFeatureId as string, operationId,
-        })
-        const ordinary = layers.filter(layer => layer.role !== 'user-annotation' && layer.id !== USER_ANNOTATION_LAYER_ID)
-        layers = annotationNext === undefined ? ordinary : [annotationNext, ...ordinary]
-      } catch (error) {
-        if (error instanceof MapChangeValidationError) return withDiagnostic(state, seq, error.code)
-        return withDiagnostic(state, seq, 'invalid-meta')
-      }
+      }, { sessionId: input.sessionId ?? '', at: reviewedAt, featureId: acceptedFeatureId as string, operationId })
+      if (!updated.ok) return withDiagnostic(state, seq, updated.code)
+      layers = updated.layers
     }
     const derived = visualProposalLayerOf(nextProposals)
     if (derived !== undefined) layers = [derived, ...layers]
@@ -1288,23 +1321,14 @@ export function settleUserChange(
     const nextChanges = state.visualChanges.map(entry => entry.changeId === candidate.changeId ? reviewed : entry)
     let layers = state.layers.filter(layer => layer.role !== 'visual-change' && layer.id !== VISUAL_CHANGE_LAYER_ID)
     if (change.op === 'visual-change-accept') {
-      const annotation = annotationLayerOf(state)
-      const create: AnnotationUserChange = {
+      const updated = applyCandidateAnnotation(state, layers, {
         op: 'annotation-create',
         geometry: change.geometry ?? candidate.geometry,
         name: change.name ?? candidate.category,
         ...(change.description !== undefined ? { description: change.description } : candidate.note === '' ? {} : { description: candidate.note }),
-      }
-      try {
-        const annotationNext = annotationLayerAfterChange(annotation, create, {
-          sessionId: input.sessionId ?? '', at: reviewedAt, featureId: acceptedFeatureId as string, operationId,
-        })
-        const ordinary = layers.filter(layer => layer.role !== 'user-annotation' && layer.id !== USER_ANNOTATION_LAYER_ID)
-        layers = annotationNext === undefined ? ordinary : [annotationNext, ...ordinary]
-      } catch (error) {
-        if (error instanceof MapChangeValidationError) return withDiagnostic(state, seq, error.code)
-        return withDiagnostic(state, seq, 'invalid-meta')
-      }
+      }, { sessionId: input.sessionId ?? '', at: reviewedAt, featureId: acceptedFeatureId as string, operationId })
+      if (!updated.ok) return withDiagnostic(state, seq, updated.code)
+      layers = updated.layers
     }
     const derived = visualChangeLayerOf(nextChanges)
     if (derived !== undefined) layers = [derived, ...layers]

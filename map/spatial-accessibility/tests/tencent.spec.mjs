@@ -118,3 +118,47 @@ test('Tencent polyline decoding, status mapping, and route parser stay bounded',
   assert.equal(parsed?.metres, 1200)
   assert.deepEqual(parsed?.path, [[116.305, 39.905], [116.355, 39.935]])
 })
+
+test('tencent scrubs apiKey when fetchImpl rejects with request URL or AbortError', async () => {
+  const secret = 'tencent+secret/leak=777'
+  const encoded = encodeURIComponent(secret)
+  const transportReject = createTencentNetworkProvider({
+    apiKey: secret,
+    apiKeyEnv: 'TENCENT_MAP_KEY',
+    bbox: BBOX,
+    fetchImpl: async (url) => {
+      throw Object.assign(new Error(`connect ECONNREFUSED ${url}`), { cause: new Error(`cause ${url}`) })
+    },
+  })
+  await assert.rejects(
+    () => transportReject.route(A, B, { mode: 'drive', slice: 'midday' }),
+    (error) => error instanceof AccessibilityError
+      && error.code === 'TEMPORARILY_UNAVAILABLE'
+      && !error.message.includes(secret)
+      && !error.message.includes(encoded)
+      && !(error.stack ?? '').includes(secret)
+      && !(error.stack ?? '').includes(encoded)
+      && error.cause === undefined,
+  )
+
+  const controller = new AbortController()
+  const abortReject = createTencentNetworkProvider({
+    apiKey: secret,
+    apiKeyEnv: 'TENCENT_MAP_KEY',
+    bbox: BBOX,
+    fetchImpl: async (url) => {
+      controller.abort()
+      throw Object.assign(new Error(`Aborted ${url}`), { name: 'AbortError', cause: new Error(`cause ${url}`) })
+    },
+  })
+  await assert.rejects(
+    () => abortReject.route(A, B, { mode: 'drive', slice: 'midday', signal: controller.signal }),
+    (error) => error instanceof Error
+      && error.name === 'AbortError'
+      && !error.message.includes(secret)
+      && !error.message.includes(encoded)
+      && !(error.stack ?? '').includes(secret)
+      && !(error.stack ?? '').includes(encoded)
+      && error.cause === undefined,
+  )
+})

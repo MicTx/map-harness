@@ -283,3 +283,32 @@ test('annotation export freezes accepted GeoJSON with map-projection provenance'
     await chain.dispose()
   }
 })
+
+test('map_edit_annotation decodes JSON-stringified change objects including symbol normalization', async () => {
+  const chain = await chainRig('json-str')
+  try {
+    const session = chain.rig.session('json-str')
+    insertAnnotation(session, 0)
+    const changePayload = {
+      op: 'annotation-update',
+      featureId,
+      expectedUpdatedAt: at,
+      name: 'Updated site',
+      symbol: SYMBOL_PRESETS[0].symbol,
+    }
+    const call = chain.rig.call(session, 'ann-str', 'map_edit_annotation', {
+      change: JSON.stringify(changePayload),
+      expected_revision: 1,
+    })
+    const proposed = await mapEditAnnotation.execute(
+      { change: JSON.stringify(changePayload), expected_revision: 1 },
+      chain.rig.exec(session, { callId: 'ann-str' }),
+    )
+    assert.equal(proposed.status, 'proposed')
+    assert.equal(proposed.meta.change.name, 'Updated site')
+    assert.ok(proposed.meta.change.symbol?.symbolVersion)
+    void call
+  } finally {
+    await chain.dispose()
+  }
+})

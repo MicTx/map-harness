@@ -40,11 +40,19 @@ export const LBS_VENDORS: readonly LbsVendorSpec[] = [
 
 /** The staged-form face the controller consumes; `SettingsFormModel` implements it. */
 export interface LbsFormModel {
-  /** @param project - builds the state from the form's current reads. */
+  /**
+   * Bind a projection function to the form's state store.
+   * @param project - builds the state from the form's current reads.
+   * @returns a snapshot store publishing the projected section state.
+   */
   bind<S>(project: () => S): SnapshotStore<S>
   /** @returns the form frame state. */
   shell(): SettingsFormShell
-  /** @param field - the row id. */
+  /**
+   * Read the staged draft text for one row.
+   * @param field - the row id.
+   * @returns the staged draft text wrapper.
+   */
   field(field: string): { text: string }
   /** @returns the shared edit/save/discard actions. */
   actions(): SettingsFormActions
@@ -154,7 +162,11 @@ export class LbsSectionController {
     this.store.set(this.projection())
   }
 
-  /** Remove one row's stored key through the credentials domain. */
+  /**
+   * Remove one row's stored key through the credentials domain.
+   * @param id - vendor row id to clear.
+   * @returns resolves once the clear attempt and refresh finish.
+   */
   async clear(id: string): Promise<void> {
     const vendor = LBS_VENDORS.find(item => item.id === id)
     const row = this.rows.get(id)
@@ -169,12 +181,17 @@ export class LbsSectionController {
     }
   }
 
-  /** The face the section's slot entry injects. */
+  /**
+   * Expose the face injected into the settings section slot.
+   * @returns the section face bound to this controller.
+   */
   inject(): LbsSectionFace {
     return this.face
   }
 
-  /** Release the model's accepted-value subscription. */
+  /**
+   * Release the model's accepted-value subscription.
+   */
   dispose(): void { this.model.dispose() }
 
   private projection(): LbsSectionState {

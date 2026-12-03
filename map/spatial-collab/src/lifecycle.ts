@@ -2,7 +2,7 @@
  * The writer lease lifecycle: join, disconnect, reconnect, release, and
  * permission revoke for the writers of one session's collaborative document.
  *
- * The lifecycle contract (spec §3.1 lifecycle row, design §11.3):
+ * The lifecycle contract:
  * - `gate()` is the only way to enter a commit segment. It fails loud for an
  *   unknown, disconnected (transport closed), released, revoked, or disposed
  *   writer, and while open it pins the writer's in-flight count.
@@ -31,9 +31,11 @@ export type CollabLifecycleCode =
 
 /** The named failure every lifecycle call surfaces (never a silent skip). */
 export class CollabLifecycleError extends Error {
+  /** Machine-readable lifecycle refusal code. */
   readonly code: CollabLifecycleCode
   constructor(code: CollabLifecycleCode, message: string) {
     super(message)
+    this.name = 'CollabLifecycleError'
     this.code = code
   }
 }
@@ -81,28 +83,45 @@ export class WriterRegistry {
       canCommit: record.canCommit ?? true,
       status: 'active',
     }
+    this.releasedIds.delete(record.id)
     this.writers.set(record.id, { record: stored, inFlight: 0, closed: new Set() })
     return stored
   }
 
-  /** Read one writer's record, or `undefined` when unknown/released. */
+  /**
+   * Read one writer's record, or `undefined` when unknown/released.
+   * @param id - the writer identifier.
+   * @returns the writer record when joined, else `undefined`.
+   */
   writerOf(id: string): CollabWriterRecord | undefined {
     return this.writers.get(id)?.record
   }
 
-  /** Every writer record (release order preserved). */
+  /**
+   * Every writer record (join order preserved).
+   * @returns snapshot array of active and offline writer records.
+   */
   list(): readonly CollabWriterRecord[] {
     return [...this.writers.values()].map(entry => entry.record)
   }
 
-  /** Close the transport for one writer; the identity stays for a reconnect. */
+  /**
+   * Close the transport for one writer; the identity stays for a reconnect.
+   * @param id - the writer identifier.
+   */
   disconnect(id: string): void {
+    if (this.disposed) throw new CollabLifecycleError('service-disposed', 'the writer registry is disposed')
     const entry = this.requireWriter(id)
     entry.record = { ...entry.record, status: 'offline' }
   }
 
-  /** Resume one disconnected writer. */
+  /**
+   * Resume one disconnected writer.
+   * @param id - the writer identifier.
+   * @returns the updated writer record in `'active'` status.
+   */
   reconnect(id: string): CollabWriterRecord {
+    if (this.disposed) throw new CollabLifecycleError('service-disposed', 'the writer registry is disposed')
     const entry = this.requireWriter(id)
     if (entry.record.status !== 'offline') {
       throw new CollabLifecycleError('writer-active', `writer ${id} is not disconnected`)
@@ -111,8 +130,14 @@ export class WriterRegistry {
     return entry.record
   }
 
-  /** Flip one writer's write permission; both directions are explicit. */
+  /**
+   * Flip one writer's write permission; both directions are explicit.
+   * @param id - the writer identifier.
+   * @param canCommit - whether the writer is permitted to open commit gates.
+   * @returns the updated writer record.
+   */
   setPermission(id: string, canCommit: boolean): CollabWriterRecord {
+    if (this.disposed) throw new CollabLifecycleError('service-disposed', 'the writer registry is disposed')
     const entry = this.requireWriter(id)
     entry.record = { ...entry.record, canCommit }
     return entry.record
@@ -125,6 +150,7 @@ export class WriterRegistry {
    * @returns a promise settling once the writer is quiescent and removed.
    */
   release(id: string): Promise<void> {
+    if (this.disposed) throw new CollabLifecycleError('service-disposed', 'the writer registry is disposed')
     const entry = this.writers.get(id)
     if (entry === undefined) {
       throw this.releasedIds.has(id)
@@ -149,9 +175,9 @@ export class WriterRegistry {
    * @returns the gate to close when the handler settles.
    */
   gate(id: string): CollabGate {
+    if (this.disposed) throw new CollabLifecycleError('service-disposed', 'the writer registry is disposed')
     const entry = this.writers.get(id)
     if (entry === undefined) {
-      if (this.disposed) throw new CollabLifecycleError('service-disposed', 'the writer registry is disposed')
       if (this.releasedIds.has(id)) throw new CollabLifecycleError('writer-released', `writer ${id} was released`)
       throw new CollabLifecycleError('unknown-writer', `writer ${id} is not joined`)
     }

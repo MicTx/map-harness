@@ -11,10 +11,10 @@ import { createHash } from 'node:crypto'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { AttachmentId } from '@deepseek-ai/dsh-attachment'
-import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
+import { decodeJsonParam } from './json-param.ts'
+import { imageAttachmentReferenceSchema } from './visual-change-evidence.ts'
 import {
   MAX_MAP_OBSERVATION_HISTORY,
   MAX_VISUAL_CHANGE_CANDIDATES,
@@ -190,27 +190,6 @@ function comparisonRecordOf(
 }
 
 /** Render two exact image blocks after a text summary that carries no meta. */
-const imageAttachmentReferenceSchema = z.object({
-  attachmentId: z.string().min(1).max(256).transform(AttachmentId),
-  mediaType: z.literal('image/png'),
-  bytes: z.number().int().positive(),
-  width: z.number().int().positive(),
-  height: z.number().int().positive(),
-  name: z.string().max(512).optional(),
-  originalDimensions: z.object({
-    width: z.number().int().positive(),
-    height: z.number().int().positive(),
-  }).strict().optional(),
-}).strict().transform((ref): ImageAttachmentRef => ({
-  attachmentId: ref.attachmentId,
-  mediaType: ref.mediaType,
-  bytes: ref.bytes,
-  width: ref.width,
-  height: ref.height,
-  ...(ref.name === undefined ? {} : { name: ref.name }),
-  ...(ref.originalDimensions === undefined ? {} : { originalDimensions: ref.originalDimensions }),
-}))
-
 function renderComparison(_args: JsonValue, value: JsonValue): ContentBlock[] {
   const parsed = z.json().parse(value)
   const fields = z.object({
@@ -369,7 +348,7 @@ export const mapMarkChanges = defineTool({
       || (limitations !== undefined && (typeof limitations !== 'string' || limitations.length > 512))) {
       throw new SpatialError('INVALID_PROPOSAL', 'map_mark_changes requires comparison_id and bounded items.')
     }
-    const parsedItems = parseVisualChangeItems(items)
+    const parsedItems = parseVisualChangeItems(decodeJsonParam(items, 'items'))
     if (parsedItems === undefined) throw new SpatialError('INVALID_PROPOSAL', 'Every candidate must use one bounded geometry and a non-probability self-assessment.')
     const session = sessionOf(exec)
     const map = serviceOf<MapContainerService>(exec, 'map')

@@ -142,11 +142,13 @@ The `visualProposals` projection field holds model sketch and target candidates 
 - Session-bound source routes expose only deployment-owned facts:
   `/api/map/sources/catalog` returns the bounded public page,
   `/api/map/sources/render` returns the exact carrier recipe for the accepted
-  projection state, and `/api/map/sources/resource` admits only closed
+  projection state, `/api/map/sources/resource` admits only closed
   metadata/tile/export operations after strict identity, epoch, provider,
-  size, media, DNS, and redirect checks. Controlled responses use bounded
+  size, media, DNS, and redirect checks, `/api/map/wayback` serves catalog,
+  local-change, metadata, and coverage queries, and `/api/map/wayback/admit`
+  verifies fixed-release selections. Controlled responses use bounded
   reads and explicit cache policy; failures carry stable source codes and no
-  private upstream detail. Service reload deregisters all three paths before
+  private upstream detail. Service reload deregisters all five paths before
   awaiting disposal, allowing their immediate registration by the new service.
 - `GET /api/map/artifact` streams one exact catalog version's bytes to the
   session's browser: the parameter set is exactly `session` + `ref`

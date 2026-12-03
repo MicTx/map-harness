@@ -326,3 +326,71 @@ test('construction validates loudly: an empty token refuses', () => {
     (error) => error instanceof AccessibilityError && error.code === 'ACCESS_INVALID_INPUT' && error.message.includes('MAPBOX_ACCESS_TOKEN'),
   )
 })
+
+test('mapbox serviceArea returns contour polygons and redacts echoed tokens in error messages', async () => {
+  const provider = fixtureProvider()
+  const area = await provider.serviceArea(BEIJING_A, 10, { mode: 'walk', slice: 'midday' })
+  assert.ok(Array.isArray(area.polygons) && area.polygons.length === 1)
+  assert.equal(area.polygons[0].minutes, 10)
+  assert.ok(area.polygons[0].ring.length >= 4)
+
+  const leaky = createMapboxNetworkProvider({
+    accessToken: FIXTURE_TOKEN,
+    accessTokenEnv: 'MAPBOX_ACCESS_TOKEN',
+    bbox: BBOX,
+    fetchImpl: async () => ({
+      ok: false,
+      status: 401,
+      text: async () => JSON.stringify({ code: 'InvalidToken', message: `rejected token ${FIXTURE_TOKEN}` }),
+    }),
+  })
+  await assert.rejects(
+    () => leaky.route(BEIJING_A, BEIJING_B, { mode: 'walk', slice: 'midday' }),
+    (error) => error instanceof AccessibilityError && error.code === 'PERMISSION_DENIED'
+      && !error.message.includes(FIXTURE_TOKEN) && error.message.includes('[redacted]'),
+  )
+})
+
+test('mapbox scrubs accessToken when fetchImpl rejects with request URL or AbortError', async () => {
+  const secret = 'pk.MAPBOX_URL+LEAK/777=test'
+  const encoded = encodeURIComponent(secret)
+  const transportReject = createMapboxNetworkProvider({
+    accessToken: secret,
+    accessTokenEnv: 'MAPBOX_ACCESS_TOKEN',
+    bbox: BBOX,
+    fetchImpl: async (url) => {
+      throw Object.assign(new Error(`connect ECONNREFUSED ${url}`), { cause: new Error(`cause ${url}`) })
+    },
+  })
+  await assert.rejects(
+    () => transportReject.route(BEIJING_A, BEIJING_B, { mode: 'drive', slice: 'midday' }),
+    (error) => error instanceof AccessibilityError
+      && error.code === 'TEMPORARILY_UNAVAILABLE'
+      && !error.message.includes(secret)
+      && !error.message.includes(encoded)
+      && !(error.stack ?? '').includes(secret)
+      && !(error.stack ?? '').includes(encoded)
+      && error.cause === undefined,
+  )
+
+  const controller = new AbortController()
+  const abortReject = createMapboxNetworkProvider({
+    accessToken: secret,
+    accessTokenEnv: 'MAPBOX_ACCESS_TOKEN',
+    bbox: BBOX,
+    fetchImpl: async (url) => {
+      controller.abort()
+      throw Object.assign(new Error(`Aborted ${url}`), { name: 'AbortError', cause: new Error(`cause ${url}`) })
+    },
+  })
+  await assert.rejects(
+    () => abortReject.route(BEIJING_A, BEIJING_B, { mode: 'drive', slice: 'midday', signal: controller.signal }),
+    (error) => error instanceof Error
+      && error.name === 'AbortError'
+      && !error.message.includes(secret)
+      && !error.message.includes(encoded)
+      && !(error.stack ?? '').includes(secret)
+      && !(error.stack ?? '').includes(encoded)
+      && error.cause === undefined,
+  )
+})

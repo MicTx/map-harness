@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { mapRig } from '../../map-container/tests/map-rig.mjs'
 import * as spatialCatalogPlugin from '../../spatial-catalog/src/plugin.ts'
 import {
+  geoBuffer,
   geoUnion,
   geoDifference,
   geoPerimeter,
@@ -22,11 +23,14 @@ import {
   geoNearest,
   geoContour,
 } from '../src/geo-tools.ts'
+import { projDefinitionOf } from '../src/geo-source.ts'
 import { vizDensity, vizExportKml } from '../src/viz-tools.ts'
+import { decodeVizStyleMeta } from '../src/viz-meta.ts'
 import { terrainSlope } from '../src/terrain-tools.ts'
 import { decodeTerrainSlopeMeta, TERRAIN_META_KIND } from '../src/terrain-meta.ts'
 import { catalogRegister } from '../src/catalog-tools.ts'
 import { mapAddLayer } from '../src/map-tools.ts'
+import proj4 from 'proj4'
 
 const M = 180 / (6_371_000 * Math.PI) // one meter in degrees at the equator
 const M_PER_DEG = 1 / M // ≈ 111,195 meters per degree
@@ -191,6 +195,43 @@ test('kernel density has the closed-form baseline and publishes a versioned arti
   assert.equal(result.unit, '个/km^2')
   assert.match(result.artifact.ref, /^art-/)
   assert.ok(result.limitations.some(line => line.includes('never statistical significance')), 'intensity is not significance')
+  const decodedDensity = decodeVizStyleMeta(vizDensity.output.presentationMeta({}, result))
+  assert.equal(decodedDensity.status, 'ok')
+  assert.equal(decodedDensity.meta.tool, 'viz_density')
+  assert.equal(decodedDensity.meta.dataRef, registered.resource.ref)
+  assert.deepEqual(decodedDensity.meta.breaks, [])
+
+  // Path-loaded layers refuse early before computing density.
+  const pathLayerFile = env.write('path-spots', {
+    type: 'FeatureCollection',
+    features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: {} }],
+  })
+  const addPathCall = env.rig.call(env.session, 'add-path-spots', 'map_add_layer', { path: pathLayerFile, layer_id: 'path-spots' })
+  const addedPath = await mapAddLayer.execute({ path: pathLayerFile, layer_id: 'path-spots' }, env.rig.exec(env.session, { callId: 'add-path-spots' }))
+  env.rig.result(env.session, addPathCall, { meta: addedPath.meta })
+  await assert.rejects(
+    vizDensity.execute({ layer_id: 'path-spots', radius_km: 1 }, env.rig.exec(env.session, { callId: 'den-path' })),
+    /INVALID_ARGUMENT:.*workspace path/,
+  )
+
+  // Artifact-backed layers (e.g. geo_buffer -> map_add_layer) derive downstream density cleanly.
+  const bufCall = env.rig.call(env.session, 'buf-spots', 'geo_buffer', {
+    ref: { resource: registered.resource.ref, feature: registered.feature_refs[0].feature_ref },
+    distance_m: 100,
+  })
+  const buffered = await geoBuffer.execute({
+    ref: { resource: registered.resource.ref, feature: registered.feature_refs[0].feature_ref },
+    distance_m: 100,
+  }, env.rig.exec(env.session, { callId: 'buf-spots' }))
+  env.rig.result(env.session, bufCall, { text: 'ok' })
+  const addArtCall = env.rig.call(env.session, 'add-art-kml', 'map_add_layer', { ref: buffered.artifact.ref, layer_id: 'art-poly' })
+  const addedArt = await mapAddLayer.execute({ ref: buffered.artifact.ref, layer_id: 'art-poly' }, env.rig.exec(env.session, { callId: 'add-art-kml' }))
+  env.rig.result(env.session, addArtCall, { meta: addedArt.meta })
+  env.rig.call(env.session, 'kml-art', 'viz_export_kml', { layer_id: 'art-poly' })
+  const kmlFromArtifact = await vizExportKml.execute({ layer_id: 'art-poly' }, env.rig.exec(env.session, { callId: 'kml-art' }))
+  const decodedArtKml = decodeVizStyleMeta(vizExportKml.output.presentationMeta({}, kmlFromArtifact))
+  assert.equal(decodedArtKml.status, 'ok')
+  assert.equal(decodedArtKml.meta.dataRef, buffered.artifact.ref)
 
   await assert.rejects(
     vizDensity.execute({ layer_id: 'spots', radius_km: 0.001 }, env.rig.exec(env.session, { callId: 'den-2' })),
@@ -220,6 +261,30 @@ test('IDW contours interpolate the known middle value and refuse thin or unorder
   assert.equal(result.status, 'succeeded')
   assert.ok(result.isoline_features > 0, 'the mid-value isoline exists')
   assert.ok(result.limitations.some(line => line.includes('no extrapolation')), 'the no-extrapolation limit is stated')
+
+  // Stringified JSON breaks and CGCS2000 EPSG:4547 resource ref match WGS84 path parity.
+  const def4547 = projDefinitionOf('EPSG:4547')
+  const cgcsSamples = {
+    type: 'FeatureCollection',
+    features: samples.features.map(feature => ({
+      ...feature,
+      geometry: {
+        type: 'Point',
+        coordinates: proj4('EPSG:4326', def4547, [
+          117 + feature.geometry.coordinates[0],
+          39 + feature.geometry.coordinates[1],
+        ]),
+      },
+    })),
+  }
+  const cgcsPath = env.write('samples-4547', cgcsSamples)
+  env.rig.call(env.session, 'reg-4547', 'catalog_register', { path: cgcsPath, crs: 'EPSG:4547', name: 'samples-4547' })
+  const reg4547 = await catalogRegister.execute({ path: cgcsPath, crs: 'EPSG:4547', name: 'samples-4547' }, env.rig.exec(env.session, { callId: 'reg-4547' }))
+  const fromPath4547 = await geoContour.execute({ path: cgcsPath, crs: 'EPSG:4547', field: 'v', breaks: '[5]', cell_size: 0.2 }, env.rig.exec(env.session, { callId: 'c-path-4547' }))
+  const fromRef4547 = await geoContour.execute({ ref: reg4547.resource.ref, field: 'v', breaks: '[5]', cell_size: 0.2 }, env.rig.exec(env.session, { callId: 'c-ref-4547' }))
+  assert.deepEqual(fromRef4547.bbox, fromPath4547.bbox)
+  assert.equal(fromRef4547.isoline_features, fromPath4547.isoline_features)
+  assert.deepEqual(fromRef4547.breaks, [5])
 
   await assert.rejects(
     geoContour.execute({ path, field: 'v', breaks: [5, 5] }, env.rig.exec(env.session, { callId: 'c2' })),
@@ -310,6 +375,23 @@ test('KML export publishes a fixed-version artifact and never claims to be a Sha
   assert.match(result.artifact.ref, /^art-/)
   assert.equal(typeof result.map_revision, 'number', 'the export pins the map revision')
   assert.ok(result.limitations.some(line => line.includes('never a Shapefile')), 'the Shapefile confusion is preempted')
+  const decodedKml = decodeVizStyleMeta(vizExportKml.output.presentationMeta({}, result))
+  assert.equal(decodedKml.status, 'ok')
+  assert.equal(decodedKml.meta.tool, 'viz_export_kml')
+  assert.equal(decodedKml.meta.dataRef, registered.resource.ref)
+  assert.deepEqual(decodedKml.meta.breaks, [])
+
+  const pathKmlFile = env.write('path-places', {
+    type: 'FeatureCollection',
+    features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [116.4, 39.9] }, properties: { name: 'p' } }],
+  })
+  const addPathKmlCall = env.rig.call(env.session, 'add-path-kml', 'map_add_layer', { path: pathKmlFile, layer_id: 'path-places' })
+  const addedPathKml = await mapAddLayer.execute({ path: pathKmlFile, layer_id: 'path-places' }, env.rig.exec(env.session, { callId: 'add-path-kml' }))
+  env.rig.result(env.session, addPathKmlCall, { meta: addedPathKml.meta })
+  await assert.rejects(
+    vizExportKml.execute({ layer_id: 'path-places' }, env.rig.exec(env.session, { callId: 'kml-path' })),
+    /INVALID_ARGUMENT:.*workspace path/,
+  )
 
   await assert.rejects(
     vizExportKml.execute({ layer_id: 'ghost' }, env.rig.exec(env.session, { callId: 'kml-2' })),

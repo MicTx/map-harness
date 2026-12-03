@@ -88,7 +88,7 @@ const after = observation('obs-after', 'obs-2', 5, afterSelection)
 const candidate = { before, after, beforeCallId: 'obs-1', afterCallId: 'obs-2' }
 
 test('current projection generation carries bounded history and refuses stale rows', () => {
-  assert.equal(MAP_PROJECTION_STATE_VERSION, 22)
+  assert.equal(MAP_PROJECTION_STATE_VERSION, 23)
   const state = initialMapProjectionState()
   assert.equal(state.observationHistory.length, 0)
   assert.equal(state.comparisons.length, 0)
@@ -259,4 +259,61 @@ test('a visual proposal may name the footprint layer that superseded it; the pro
   assert.equal(marked.status === 'ok' ? marked.meta.record.proposals[0].status : undefined, 'proposed', 'supersession is a property, not a status change')
   const empty = decodeVisualProposalMeta(build({ ...proposal, supersededBy: '' }))
   assert.equal(empty.status, 'refused', 'an empty replacement id is refused')
+})
+
+test('comparison folding accepts delegated v4 observations and refuses v4 sourceVersion without visualAnalysis', () => {
+  const verdict = compareObservationEvidence(candidate)
+  assert.equal(verdict.status, 'ok')
+  const v4Before = {
+    ...before,
+    visualAnalysis: { provider: 'vision-prov', model: 'vision-child', childSessionId: 'child-1' },
+  }
+  const v4After = {
+    ...after,
+    visualAnalysis: { provider: 'vision-prov', model: 'vision-child', childSessionId: 'child-2' },
+  }
+  const record = {
+    comparisonId: 'vcompare-0123456789abcdef01234567',
+    callId: 'compare-v4', callSeq: 10,
+    beforeObservationId: before.observationId,
+    afterObservationId: after.observationId,
+    beforeAttachmentSha256: before.attachment.sha256,
+    afterAttachmentSha256: after.attachment.sha256,
+    beforeRelease: {
+      role: 'before', sourceId: 'esri-wayback', releaseId: '10',
+      publishedAt: '2014-02-20T00:00:00.000Z', acquiredAt: null,
+      acquisitionScope: 'unknown', overlayCount: 1, overlayVisible: true,
+    },
+    afterRelease: {
+      role: 'after', sourceId: 'esri-wayback', releaseId: '32246',
+      publishedAt: '2026-01-26T00:00:00.000Z', acquiredAt: null,
+      acquisitionScope: 'unknown', overlayCount: 1, overlayVisible: true,
+    },
+    comparability: verdict.comparability,
+    limitations: verdict.limitations,
+    sourceKind: 'map-observation', sourceVersion: 4,
+    composition, focus: null, createdAt: '2026-11-10T00:00:00.000Z',
+  }
+  const meta = buildVisualComparisonMeta(record)
+  assert.deepEqual(decodeVisualComparisonMeta(meta), record)
+
+  const seed = (obsHistory) => {
+    let state = { ...initialMapProjectionState(), observationHistory: obsHistory }
+    state = mapContainerProjectionDefinition.apply(state, {
+      seq: 10, time: 100, type: 'tool/call',
+      data: { turn: 1, step: 1, callId: 'compare-v4', name: 'map_compare_views', arguments: '{}' },
+    })
+    return mapContainerProjectionDefinition.apply(state, {
+      seq: 11, time: 101, type: 'tool/result', sourceEventSeqs: [10],
+      data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'compare-v4', content: [], isError: false }, meta },
+    })
+  }
+
+  const foldedV4 = seed([v4Before, v4After])
+  assert.equal(foldedV4.comparisons.length, 1)
+  assert.equal(foldedV4.comparisons[0].sourceVersion, 4)
+
+  const refusedV3 = seed([before, after])
+  assert.equal(refusedV3.comparisons.length, 0)
+  assert.equal(refusedV3.diagnostics.at(-1)?.code, 'comparison-pairing')
 })

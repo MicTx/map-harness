@@ -214,7 +214,9 @@ export async function compareScenarios(
       }
     }
     const coverageShare = covered / totalDemand
-    const costNorm = spec.budget !== undefined ? candidate.cost / spec.budget : maxCost > 0 ? candidate.cost / maxCost : 0
+    const costNorm = spec.budget !== undefined
+      ? (spec.budget === 0 ? (candidate.cost === 0 ? 0 : 1) : candidate.cost / spec.budget)
+      : maxCost > 0 ? candidate.cost / maxCost : 0
     return {
       id: candidate.id,
       feasible,
@@ -227,7 +229,7 @@ export async function compareScenarios(
   })
   const feasibleRanked = evaluated
     .filter(row => row.feasible)
-    .sort((a, b) => b.objective - a.objective || (a.id < b.id ? -1 : 1))
+    .sort((a, b) => b.objective - a.objective || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   const rankOf = new Map(feasibleRanked.map((row, index) => [row.id, index + 1]))
   const rows: ScenarioRankRow[] = evaluated.map(row => ({
     ...row,
@@ -254,7 +256,9 @@ export async function compareScenarios(
           if (group.demand > 0) worst = worst === null ? served / group.demand : Math.min(worst, served / group.demand)
         }
         const coverageShare = covered / totalDemand
-        const costNorm = spec.budget !== undefined ? candidate.cost / spec.budget : maxCost > 0 ? candidate.cost / maxCost : 0
+        const costNorm = spec.budget !== undefined
+          ? (spec.budget === 0 ? (candidate.cost === 0 ? 0 : 1) : candidate.cost / spec.budget)
+          : maxCost > 0 ? candidate.cost / maxCost : 0
         const objective = objectiveOf(coverageShare, worst, costNorm, weights)
         if (objective > best || (objective === best && top !== null && candidate.id < top)) {
           best = objective
@@ -290,6 +294,7 @@ interface AllocatePass {
   readonly totalDemand: number
   readonly groupDemand: ReadonlyMap<string, number>
   readonly budget: number | undefined
+  readonly maxCost: number
   readonly radius: number
 }
 
@@ -315,7 +320,7 @@ function assignDemand(pass: AllocatePass, openIds: ReadonlySet<string>): {
   const coveredByGroup = new Map<string, number>()
   let uncovered = 0
   let coveredTotal = 0
-  const ordered = [...pass.demandRows].sort((a, b) => b.demand - a.demand || (a.id < b.id ? -1 : 1))
+  const ordered = [...pass.demandRows].sort((a, b) => b.demand - a.demand || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   for (const row of ordered) {
     const candidates = [...openIds]
       .map(id => {
@@ -323,7 +328,7 @@ function assignDemand(pass: AllocatePass, openIds: ReadonlySet<string>): {
         return site === undefined ? null : { id, distance: haversineMeters(row.coordinates, [site.lon, site.lat]) }
       })
       .filter((entry): entry is { id: string; distance: number } => entry !== null && entry.distance <= pass.radius)
-      .sort((a, b) => a.distance - b.distance || (a.id < b.id ? -1 : 1))
+      .sort((a, b) => a.distance - b.distance || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     let placed = false
     for (const candidate of candidates) {
       const capacity = remaining.get(candidate.id) ?? 0
@@ -357,7 +362,7 @@ function allocateObjective(pass: AllocatePass, state: ReturnType<typeof assignDe
   }
   const costNorm = pass.budget !== undefined
     ? pass.budget === 0 ? (openedCost === 0 ? 0 : 1) : openedCost / pass.budget
-    : 1
+    : pass.maxCost > 0 ? openedCost / pass.maxCost : 0
   return objectiveOf(coverageShare, worst, costNorm, pass.weights)
 }
 
@@ -425,6 +430,10 @@ export async function allocateLocations(
   for (const [index, row] of rows.entries()) {
     if (!isFiniteNumber(row.demand) || row.demand < 0) {
       dropped['invalid-demand'] = (dropped['invalid-demand'] ?? 0) + 1
+      continue
+    }
+    if (!Array.isArray(row.coordinates) || !isFiniteNumber(row.coordinates[0]) || !isFiniteNumber(row.coordinates[1])) {
+      dropped['invalid-coordinates'] = (dropped['invalid-coordinates'] ?? 0) + 1
       continue
     }
     demandRows.push({ ...row, id: row.id || `demand-${index + 1}` })
@@ -516,6 +525,10 @@ export async function allocateLocations(
       },
     }
   }
+  const maxCost = affordable.reduce((sum, id) => {
+    const site = spec.sites.find(candidate => candidate.id === id)
+    return sum + (site?.cost ?? 0)
+  }, 0)
   const pass: AllocatePass = {
     demandRows,
     sites: spec.sites,
@@ -524,6 +537,7 @@ export async function allocateLocations(
     totalDemand,
     groupDemand,
     budget: spec.budget,
+    maxCost,
     radius: spec.coverageRadiusMeters,
   }
   // Always compute the greedy baseline so global results can show the exact delta.
@@ -539,7 +553,7 @@ export async function allocateLocations(
   const capacityOfOpen = [...openIds].reduce((s, id) => s + (spec.sites.find(candidate => candidate.id === id)?.capacity ?? 0), 0)
   const capacityShortfall = Math.max(0, totalDemand - capacityOfOpen)
   const groups: AllocateGroupRow[] = [...groupDemand.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([group, demand]) => ({
       group,
       demand,
@@ -562,7 +576,7 @@ export async function allocateLocations(
       sensitivity.push({ label: `${key}×${multiplier}`, weights: normalizedWeights(raw), topId: [...sweepOpen].sort().join('+') || null })
     }
   }
-  const baseSet = [...openIds].sort().join('+')
+  const baseSet = [...openIds].sort().join('+') || null
   const rankStable = sensitivity.every(row => row.topId === baseSet)
   const enumeration = {
     domain: 'declared-affordable-sites' as const,

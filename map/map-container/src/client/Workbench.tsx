@@ -9,7 +9,7 @@
  * chart, and the export cannot disagree. Copy is locale-owned; point classes
  * graduate by size — the non-color encoding.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import {
   MAX_ATTRIBUTE_ROWS,
@@ -29,6 +29,7 @@ import {
   framesOf,
   histogramOf,
   legendOf,
+  measureValueOf,
   selectFeatureIds,
   selectionFilterOf,
   TimelineError,
@@ -114,16 +115,17 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
       setAxisError(null)
       return
     }
+    const observed = active.features.map(feature => {
+      const raw = feature.properties?.[binding.timeField]
+      return typeof raw === 'string' ? Date.parse(raw) : Number.NaN
+    })
     // Frames derive from the frozen feature set: recompute only when the
-    // binding or the data identity changes, never on unrelated renders.
-    const observedKey = `${axisBindingKey}|${active.dataRef}|${active.features.length}`
+    // binding, data identity, or observed timestamps change.
+    const observedDigest = observed.map(value => (Number.isFinite(value) ? String(value) : 'NaN')).join(',')
+    const observedKey = `${axisBindingKey}|${active.dataRef}|${active.features.length}|${observedDigest}`
     if (observedRef.current === observedKey) return
     observedRef.current = observedKey
     try {
-      const observed = active.features.map(feature => {
-        const raw = feature.properties?.[binding.timeField]
-        return typeof raw === 'string' ? Date.parse(raw) : Number.NaN
-      })
       setAxis(createTimeAxis(framesOf(binding, observed)))
       setAxisError(null)
     } catch (error) {
@@ -243,6 +245,9 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
       anchor.href = url
       anchor.download = `map-export-r${manifest.mapRevision}${manifest.filterRevision === null ? '' : `-${manifest.filterRevision}`}.json`
       anchor.click()
+      const revokedUrl = url
+      url = undefined
+      setTimeout(() => URL.revokeObjectURL(revokedUrl), 0)
       setExportStatus({
         ok: true,
         text: t('workbench.export.done', { revision: String(manifest.mapRevision), filter: manifest.filterRevision ?? '—' }),
@@ -250,9 +255,8 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
     } catch (_downloadError: unknown) {
       // The manifest status stands on its own when the environment refuses
       // programmatic downloads (kiosk profiles, sandboxed iframes).
-      setExportStatus({ ok: false, text: t('workbench.export.failed', { revision: String(manifest.mapRevision) }) })
-    } finally {
       if (url !== undefined) URL.revokeObjectURL(url)
+      setExportStatus({ ok: false, text: t('workbench.export.failed', { revision: String(manifest.mapRevision) }) })
     }
   }
 
@@ -260,16 +264,7 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
     return null
   }
   const legend = legendOf(active.style)
-  const bins = histogramOf(legend, active.style, active.features.map(feature => {
-    const raw = feature.properties?.[active.style.field]
-    const denominator = active.style.denominatorField === undefined ? undefined : feature.properties?.[active.style.denominatorField]
-    if (active.style.denominatorField !== undefined) {
-      const numerator = typeof raw === 'number' ? raw : Number.NaN
-      const denominatorValue = typeof denominator === 'number' ? denominator : Number.NaN
-      return Number.isFinite(denominatorValue) && denominatorValue > 0 ? numerator / denominatorValue : Number.NaN
-    }
-    return typeof raw === 'number' ? raw : Number.NaN
-  }))
+  const bins = histogramOf(legend, active.style, active.features.map(feature => measureValueOf(feature.properties ?? null, active.style)))
   const maxCount = Math.max(...bins.map(bin => bin.count), 1)
 
   return (
@@ -279,7 +274,7 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
       aria-label={t('workbench.title')}
     >
       {(selectionIds.length > 0 || (pinnedFrame !== null && binding !== undefined)) && (
-        <p role="status" aria-live="polite" style={{ margin: '0 0 4px' }}>
+        <p data-workbench-status="" role="status" aria-live="polite">
           {selectionIds.length > 0 ? t('workbench.table.selected', { count: String(selectionIds.length) }) : ''}
           {pinnedFrame !== null && binding !== undefined
             ? `${selectionIds.length > 0 ? ' · ' : ''}${formatFrameLabel(pinnedFrame, binding.timezone, binding.granularity)}${pinnedFrame.occupied ? '' : ` (${t('workbench.timeline.unoccupied')})`}`
@@ -288,12 +283,12 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
       )}
 
       {binding !== undefined && axis !== null && (
-        <section data-workbench-timeline="" aria-label={t('workbench.timeline.title')} style={{ marginBottom: 4 }}>
-          <h3 style={{ margin: '2px 0' }}>
+        <section data-workbench-timeline="" aria-label={t('workbench.timeline.title')}>
+          <h3>
             {t('workbench.timeline.title')} — {t('workbench.timeline.frame', { n: String(axis.index + 1), total: String(axis.frames.length) })}
             {frame !== null && !frame.occupied ? ` · ${t('workbench.timeline.unoccupied')}` : ''}
           </h3>
-          <div role="group" aria-label={t('workbench.timeline.title')} style={{ display: 'flex', gap: 6 }}>
+          <div data-workbench-timeline-controls="" role="group" aria-label={t('workbench.timeline.title')}>
             <button type="button" aria-label={t('workbench.timeline.prev')} onClick={() => { setAxisTouched(true); setSelectedIds(new Set()); setAxis(previous => (previous === null ? previous : axisStep(previous, -1))) }}>◀</button>
             {axis.playing
               ? <button type="button" aria-label={t('workbench.timeline.pause')} onClick={() => { setAxisTouched(true); setSelectedIds(new Set()); setAxis(previous => (previous === null ? previous : axisPause(previous))) }}>⏸</button>
@@ -311,21 +306,34 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
         </section>
       )}
       {axisError !== null && (
-        <p role="alert" style={{ margin: '2px 0' }}>timeline: {axisError}</p>
+        <p data-workbench-error="" role="alert">{t('workbench.timeline.error', { code: axisError })}</p>
       )}
 
-      <section data-workbench-chart="" aria-label={t('workbench.chart.title')} style={{ marginBottom: 4 }}>
-        <h3 style={{ margin: '2px 0' }}>{t('workbench.chart.title')}</h3>
-        <div role="group" aria-label={t('workbench.chart.title')} style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 56 }}>
+      <section data-workbench-chart="" aria-label={t('workbench.chart.title')}>
+        <h3>{t('workbench.chart.title')}</h3>
+        <div data-workbench-bars="" role="group" aria-label={t('workbench.chart.title')}>
           {bins.map((bin, at) => {
             const textLabel = bin.kind === 'class'
               ? t('workbench.chart.bar', { n: String((bin.classIndex ?? 0) + 1), count: String(bin.count), from: fmt(bin.from ?? 0), to: fmt(bin.to ?? 0) })
-              : `${bin.kind}: ${bin.count}`
+              : t(
+                bin.kind === 'underflow'
+                  ? 'workbench.chart.binUnderflow'
+                  : bin.kind === 'overflow'
+                    ? 'workbench.chart.binOverflow'
+                    : 'workbench.chart.binMissing',
+                { count: String(bin.count) },
+              )
             const brushed = brush !== null && bin.kind === 'class' && brush.min === bin.from
+            const barStyle = {
+              '--map-workbench-bar-height': `${Math.max((bin.count / maxCount) * 48, 2)}px`,
+              '--map-workbench-bar-bg': bin.color,
+            } as CSSProperties
             return (
               <button
                 key={`${bin.kind}-${at}`}
                 type="button"
+                data-workbench-bar=""
+                data-interactive={bin.kind === 'class' ? '' : undefined}
                 aria-label={textLabel}
                 aria-pressed={brushed}
                 title={textLabel}
@@ -333,19 +341,15 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
                   if (bin.kind !== 'class') return
                   setSelectedIds(new Set()); setBrush(previous => (previous !== null && previous.min === bin.from ? null : { min: bin.from ?? 0, max: bin.to ?? 0 }))
                 }}
-                style={{
-                  width: 34, height: `${Math.max((bin.count / maxCount) * 48, 2)}px`,
-                  background: bin.color, border: brushed ? '2px solid #222' : '1px solid #666',
-                  padding: 0, cursor: bin.kind === 'class' ? 'pointer' : 'default',
-                }}
+                style={barStyle}
               >
-                <span style={{ fontSize: 9 }}>{bin.count}</span>
+                <span data-workbench-bar-count="">{bin.count}</span>
               </button>
             )
           })}
         </div>
         {brush !== null && (
-          <p style={{ margin: '2px 0 0' }}>
+          <p data-workbench-brush-summary="">
             {t('workbench.chart.brush', { from: fmt(brush.min), to: fmt(brush.max) })}{' '}
             <button type="button" aria-label={t('workbench.chart.clear')} onClick={() => { setSelectedIds(new Set()); setBrush(null) }}>{t('workbench.chart.clear')}</button>
           </p>
@@ -353,17 +357,17 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
       </section>
 
       {table !== null && (
-        <section data-workbench-table="" aria-label={t('workbench.table.title')} style={{ marginBottom: 4 }}>
-          <h3 style={{ margin: '2px 0' }}>
+        <section data-workbench-table="" aria-label={t('workbench.table.title')}>
+          <h3>
             {t('workbench.table.title')} — {t('workbench.table.page', { page: String(currentPage + 1), pages: String(totalPages) })}
           </h3>
-          <table aria-label={t('workbench.table.title')} style={{ borderCollapse: 'collapse', width: '100%' }}>
-            <caption className="visually-hidden" style={{ display: 'none' }}>{t('workbench.table.title')}</caption>
+          <table aria-label={t('workbench.table.title')}>
+            <caption className="visually-hidden">{t('workbench.table.title')}</caption>
             <thead>
               <tr>
-                <th scope="col" style={{ textAlign: 'left' }}>{t('workbench.table.featureColumn')}</th>
-                <th scope="col" style={{ textAlign: 'left' }}>{active.style.field}</th>
-                {active.style.denominatorField !== undefined && <th scope="col" style={{ textAlign: 'left' }}>{active.style.denominatorField}</th>}
+                <th scope="col">{t('workbench.table.featureColumn')}</th>
+                <th scope="col">{active.style.field}</th>
+                {active.style.denominatorField !== undefined && <th scope="col">{active.style.denominatorField}</th>}
               </tr>
             </thead>
             <tbody>
@@ -385,7 +389,7 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
               ))}
             </tbody>
           </table>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div data-workbench-table-pager="">
             <button type="button" aria-label={t('workbench.table.prevPage')} disabled={currentPage === 0} onClick={() => setPage(Math.max(currentPage - 1, 0))}>◀</button>
             <button type="button" aria-label={t('workbench.table.nextPage')} disabled={currentPage >= totalPages - 1} onClick={() => setPage(Math.min(currentPage + 1, totalPages - 1))}>▶</button>
           </div>
@@ -395,21 +399,21 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
         </section>
       )}
 
-      <section data-workbench-export="" aria-label={t('workbench.export.button')} style={{ marginBottom: 4 }}>
+      <section data-workbench-export="" aria-label={t('workbench.export.button')}>
         <button type="button" data-workbench-export-button="" aria-label={t('workbench.export.button')} onClick={exportView}>
           {t('workbench.export.button')}
         </button>
         {exportStatus !== null && (
-          <p role="status" data-workbench-export-status="" data-ok={exportStatus.ok ? '' : undefined} style={{ margin: '2px 0 0' }}>{exportStatus.text}</p>
+          <p role="status" data-workbench-export-status="" data-ok={exportStatus.ok ? '' : undefined}>{exportStatus.text}</p>
         )}
       </section>
 
-      <section data-workbench-history="" aria-label={t('workbench.history.title')} style={{ marginBottom: 2 }}>
-        <h3 style={{ margin: '2px 0' }}>
+      <section data-workbench-history="" aria-label={t('workbench.history.title')}>
+        <h3>
           {t('workbench.history.title')}
           {wire.aoi !== null ? ` · ${t('workbench.aoi.set')}${wire.aoi.name === undefined ? '' : `: ${wire.aoi.name}`}` : ` · ${t('workbench.aoi.none')}`}
         </h3>
-        <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+        <ol>
           {wire.operations.slice(-8).map(op => (
             <li key={op.index} data-workbench-history-entry="">
               {t('workbench.history.entry', {

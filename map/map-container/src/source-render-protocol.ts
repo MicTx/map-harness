@@ -113,13 +113,21 @@ export const MAX_SOURCE_CONDITIONAL_HEADER_CHARS = 4_096
 
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
-/** Brand one canonical lowercase UUIDv4 as an activation identity. */
+/**
+ * Brand one canonical lowercase UUIDv4 as an activation identity.
+ * @param raw - canonical lowercase UUIDv4 string.
+ * @returns branded {@link SourceRuntimeEpoch}.
+ */
 export function SourceRuntimeEpoch(raw: string): SourceRuntimeEpoch {
   if (!uuidV4.test(raw)) throw new TypeError('invalid SourceRuntimeEpoch')
   return brandString<SourceRuntimeEpoch>(raw)
 }
 
-/** Brand one canonical lowercase UUIDv4 as an admitted-native identity. */
+/**
+ * Brand one canonical lowercase UUIDv4 as an admitted-native identity.
+ * @param raw - canonical lowercase UUIDv4 string.
+ * @returns branded {@link NativeSourceEpoch}.
+ */
 export function NativeSourceEpoch(raw: string): NativeSourceEpoch {
   if (!uuidV4.test(raw)) throw new TypeError('invalid NativeSourceEpoch')
   return brandString<NativeSourceEpoch>(raw)
@@ -279,7 +287,11 @@ function parseRenderLayer(
   }
 }
 
-/** Decode and strictly validate one bounded public render recipe. */
+/**
+ * Decode and strictly validate one bounded public render recipe.
+ * @param value - untrusted JSON render descriptor candidate.
+ * @returns parsed {@link MapSourceRenderDescriptor} result or a named source refusal.
+ */
 export function parseMapSourceRenderDescriptor(value: unknown): SourceParseResult<MapSourceRenderDescriptor> {
   let encoded: string | undefined
   try {

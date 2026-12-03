@@ -228,15 +228,19 @@ export interface GestureMetrics {
   deferredByRate: number
   explicitEmitted: number
   refusedOversized: number
+  refusedInvalid: number
   /** Last emitted wire text, for handle assertions. */
   lastText: string | null
 }
 
 function emptyMetrics(): GestureMetrics {
-  return { draftsFormed: 0, stableEmitted: 0, deferredByRate: 0, explicitEmitted: 0, refusedOversized: 0, lastText: null }
+  return { draftsFormed: 0, stableEmitted: 0, deferredByRate: 0, explicitEmitted: 0, refusedOversized: 0, refusedInvalid: 0, lastText: null }
 }
 
-/** Fresh zero counters, for faces that must report metrics without a live view. */
+/**
+ * Fresh zero counters, for faces that must report metrics without a live view.
+ * @returns zeroed gesture metrics record.
+ */
 export function emptyGestureMetrics(): GestureMetrics {
   return emptyMetrics()
 }
@@ -275,6 +279,7 @@ export interface GestureObserver {
 /**
  * Create the observer for one live view.
  * @param options - session/occurrence identity, generation reader, emission sink, optional clock.
+ * @returns gesture observer state machine.
  */
 export function createGestureObserver(options: GestureObserverOptions): GestureObserver {
   const clock = options.clock ?? realGestureClock
@@ -289,7 +294,7 @@ export function createGestureObserver(options: GestureObserverOptions): GestureO
   let windowOpenUntil = 0
   let programmaticUntil = 0
   let draft: GestureCameraSnapshot | undefined
-  let lastStableAt = 0
+  let lastStableAt = Number.NEGATIVE_INFINITY
   let disposed = false
 
   function clearTimer(handle: unknown): void {
@@ -312,7 +317,8 @@ export function createGestureObserver(options: GestureObserverOptions): GestureO
     const observation = build(kind, snapshot)
     const serialized = serializeObservationText(observation)
     if (!serialized.ok) {
-      metrics.refusedOversized += 1
+      if (serialized.reason === 'oversized') metrics.refusedOversized += 1
+      else metrics.refusedInvalid += 1
       return
     }
     metrics.lastText = serialized.text

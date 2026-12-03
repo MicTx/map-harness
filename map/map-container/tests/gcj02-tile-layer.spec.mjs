@@ -1,6 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
+import { registerHooks } from 'node:module'
+
+const doublesUrl = new URL('./arcgis-doubles.mjs', import.meta.url).href
+const hook = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === '@arcgis/core/layers/BaseTileLayer.js') {
+      const source = `export { FakeTileLayer as default } from ${JSON.stringify(doublesUrl)}`
+      return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true }
+    }
+    return nextResolve(specifier, context)
+  },
+})
+void hook
+
+const {
+  Gcj02XYZTileLayer,
   sourceTileRange,
   sourcePixelOf,
   tileLatitudeOf,
@@ -8,7 +23,7 @@ import {
   tileXOf,
   tileYOf,
   wgs84ToGcj02,
-} from '../src/client/gcj02-tile-layer.ts'
+} = await import('../src/client/gcj02-tile-layer.ts')
 
 test('GCJ-02 tile correction round-trips WGS84 screen coordinates', () => {
   const level = 13
@@ -41,4 +56,36 @@ test('GCJ-02 source range covers every requested pixel and validates tile coordi
   }
   assert.throws(() => sourceTileRange(level, -1, 0), RangeError)
   assert.throws(() => sourceTileRange(level, 0, 2 ** level), RangeError)
+})
+
+test('Gcj02XYZTileLayer.fetchTile closes decoded ImageBitmaps even when drawImage throws', async t => {
+  const savedDocument = globalThis.document
+  const savedFetch = globalThis.fetch
+  const savedCreateImageBitmap = globalThis.createImageBitmap
+  t.after(() => {
+    if (savedDocument === undefined) delete globalThis.document
+    else globalThis.document = savedDocument
+    globalThis.fetch = savedFetch
+    if (savedCreateImageBitmap === undefined) delete globalThis.createImageBitmap
+    else globalThis.createImageBitmap = savedCreateImageBitmap
+  })
+  let closed = 0
+  globalThis.fetch = async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 })
+  globalThis.createImageBitmap = async () => ({
+    width: 256,
+    height: 256,
+    close() { closed += 1 },
+  })
+  globalThis.document = {
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        drawImage() { throw new Error('draw boom') },
+      }),
+    }),
+  }
+  const layer = new Gcj02XYZTileLayer({ urlTemplate: 'https://example.invalid/{z}/{x}/{y}.png', title: 'GCJ02', copyright: 'test' })
+  await assert.rejects(() => layer.fetchTile(13, 3098, 6743), /draw boom/)
+  assert.equal(closed, 1)
 })

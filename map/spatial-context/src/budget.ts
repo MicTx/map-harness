@@ -3,7 +3,7 @@
  * context bytes, scanned features) and the elapsed-time bound the loop
  * checks BEFORE expensive actions, plus the per-gap remediation limit.
  *
- * Rules (design §5.5, audit D10): counts, bytes, and time are hard limits;
+ * Hard budget rules: counts, bytes, and time are hard limits;
  * provider cost is only ever recorded as an estimate and is not a limit.
  * The ledger lives in the decisionFrame projection state, outside the plan —
  * a planRevision update, retry, or resume can never reset consumed budget.
@@ -41,8 +41,15 @@ export interface BudgetConfig {
   readonly maxGapRetries: number
 }
 
-/** Resolve the effective budget: validated overrides over the defaults. */
+/**
+ * Resolve the effective budget: validated overrides over the defaults.
+ * @param overrides - optional partial deployment overrides.
+ * @returns validated budget configuration.
+ */
 export function resolveBudgetConfig(overrides: Partial<BudgetConfig> | undefined): BudgetConfig {
+  if (overrides !== undefined && (typeof overrides !== 'object' || overrides === null || Array.isArray(overrides))) {
+    throw new TypeError('budget overrides must be a plain object')
+  }
   const merged = { ...DEFAULT_BUDGET_CONFIG, ...overrides }
   for (const [key, value] of Object.entries(merged)) {
     if (!Number.isInteger(value) || value < 1) {
@@ -76,7 +83,10 @@ export interface BudgetLedger {
   readonly gapRetries: Readonly<Record<string, number>>
 }
 
-/** The initial zero ledger. */
+/**
+ * The initial zero ledger.
+ * @returns fresh budget ledger with all counters at zero.
+ */
 export function initialBudgetLedger(): BudgetLedger {
   return { stepsUsed: 0, metaBytes: 0, contextBytes: 0, scanFeatures: 0, gapRetries: {} }
 }
@@ -164,7 +174,11 @@ export function checkGapRetry(
   return undefined
 }
 
-/** Fold one settled model step into the ledger (pure). */
+/**
+ * Fold one settled model step into the ledger (pure).
+ * @param ledger - the counters folded so far.
+ * @returns the updated ledger with `stepsUsed` incremented.
+ */
 export function foldStep(ledger: BudgetLedger): BudgetLedger {
   return { ...ledger, stepsUsed: ledger.stepsUsed + 1 }
 }
@@ -174,6 +188,7 @@ export function foldStep(ledger: BudgetLedger): BudgetLedger {
  * @param ledger - the counters folded so far.
  * @param metaBytes - serialized size of the record that was folded.
  * @param scanFeatures - features the record consumed (0 when none).
+ * @returns the updated ledger with added meta bytes and scanned features.
  */
 export function foldConsumption(ledger: BudgetLedger, metaBytes: number, scanFeatures: number): BudgetLedger {
   return {
@@ -183,7 +198,12 @@ export function foldConsumption(ledger: BudgetLedger, metaBytes: number, scanFea
   }
 }
 
-/** Fold one admitted snapshot injection into the ledger (pure). */
+/**
+ * Fold one admitted snapshot injection into the ledger (pure).
+ * @param ledger - the counters folded so far.
+ * @param bytes - UTF-8 byte length of the admitted snapshot.
+ * @returns the updated ledger with added context bytes.
+ */
 export function foldContextBytes(ledger: BudgetLedger, bytes: number): BudgetLedger {
   return { ...ledger, contextBytes: ledger.contextBytes + bytes }
 }
@@ -195,6 +215,7 @@ export function foldContextBytes(ledger: BudgetLedger, bytes: number): BudgetLed
  * @param ledger - the counters folded so far.
  * @param gapId - the gap the update touches.
  * @param status - the update's new status.
+ * @returns the updated ledger with incremented retry count when re-opened.
  */
 export function foldGapRetry(
   ledger: BudgetLedger,

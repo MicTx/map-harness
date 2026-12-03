@@ -1,7 +1,17 @@
+import type { ReactNode } from 'react'
 import type { SidebarBrandMarkOwnerProps } from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { HeroBrandMarkOwnerProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import styles from './Brand.module.css'
 import { BUILD_ORG_NAME } from './edition-env.ts'
-import { BRAND_HEADLINE, editionLine } from './edition.ts'
+import { BRAND_HEADLINE, communityEditionLabel, editionLine } from './edition.ts'
+
+/** Optional overrides for rendering the Map Harness name block. */
+export interface MapHarnessNameProps {
+  /** Deploying organization name override (defaults to build-time `DSH_CLIENT_MAP_ORG_NAME`). */
+  readonly orgName?: string
+  /** Localized community fallback override (defaults to `communityEditionLabel()`). */
+  readonly communityLabel?: string
+}
 
 /**
  * Render the Map Harness mark: a map-pin glyph drawn inline so the overlay
@@ -10,7 +20,10 @@ import { BRAND_HEADLINE, editionLine } from './edition.ts'
  * @param props - Host-supplied mark presentation.
  * @returns the map pin mark.
  */
-export function MapHarnessMark({ size, className }: SidebarBrandMarkOwnerProps & Partial<Pick<HeroBrandMarkOwnerProps, 'className'>>) {
+export function MapHarnessMark(
+  props: SidebarBrandMarkOwnerProps & Partial<Pick<HeroBrandMarkOwnerProps, 'className'>>,
+): ReactNode {
+  const { size, className } = props
   return (
     <svg
       className={className}
@@ -33,13 +46,14 @@ export function MapHarnessMark({ size, className }: SidebarBrandMarkOwnerProps &
 
 /**
  * Render the brand headline over its edition line (organization or community).
+ * @param props - Optional org name or localized community label overrides.
  * @returns the two-line product name.
  */
-export function MapHarnessName() {
+export function MapHarnessName(props: MapHarnessNameProps = {}): ReactNode {
   return (
-    <span style={{ display: 'inline-flex', flexDirection: 'column', lineHeight: 1.25 }}>
+    <span className={styles['name']}>
       <span>{BRAND_HEADLINE}</span>
-      <span style={{ fontSize: '0.75em', opacity: 0.7 }}>{editionLine(BUILD_ORG_NAME)}</span>
+      <span className={styles['edition']}>{editionLine(props.orgName ?? BUILD_ORG_NAME, props.communityLabel ?? communityEditionLabel())}</span>
     </span>
   )
 }

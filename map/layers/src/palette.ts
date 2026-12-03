@@ -62,9 +62,15 @@ function hexOf(channels: readonly [number, number, number]): string {
   return `#${channels.map(channel => Math.round(channel).toString(16).padStart(2, '0')).join('')}`
 }
 
-/** One channel-wise deterministic shade of a hex color. */
+/**
+ * One channel-wise deterministic shade of a hex color, clamped to `[0, 255]`.
+ * @param hex - 6-digit `#rrggbb` color string.
+ * @param factor - finite channel multiplier.
+ * @returns the shaded 6-digit hex color string.
+ */
 export function shadeOf(hex: string, factor: number): string {
-  return hexOf(channelsOf(hex).map(channel => channel * factor) as [number, number, number])
+  if (!Number.isFinite(factor)) throw new RangeError('shadeOf factor must be finite')
+  return hexOf(channelsOf(hex).map(channel => Math.min(255, Math.max(0, Math.round(channel * factor)))) as [number, number, number])
 }
 
 /**

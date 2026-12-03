@@ -4,7 +4,7 @@
  * of one patch all run — one pure function call, no await points, so no
  * interleaving writer can slip between the check and the acceptance.
  *
- * Semantics (design §11.3, single-server serial commit):
+ * Semantics (single-server serial commit):
  * - The base CAS comes first: `expectedRevision !== document.revision`
  *   conflicts with a `stale_revision` diff; the patch is never rewritten
  *   onto the new base and never auto-replayed.
@@ -38,11 +38,27 @@ import {
   type CollabPatchOp,
   type CollabUndoVerdict,
 } from './contract.ts'
-import { diffDocumentSummary } from './diff.ts'
+import { canonicalJson, diffDocumentSummary } from './diff.ts'
 
 /** The document identity digest for view/aoi values: canonical JSON text (bounded inputs by schema). */
 function valueDigest(value: unknown): string {
-  return JSON.stringify(value)
+  return canonicalJson(value)
+}
+
+function viewDigestMatches(documentView: CollabDocument['view'], expectedDigest: string): boolean {
+  const canonical = valueDigest(documentView)
+  if (canonical === expectedDigest) return true
+  if (expectedDigest.startsWith('{')) {
+    try {
+      const parsed: unknown = JSON.parse(expectedDigest)
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        return valueDigest(parsed) === canonical
+      }
+    } catch (malformedViewDigestJson) {
+      void malformedViewDigestJson
+    }
+  }
+  return false
 }
 
 /** Find one layer's index in the document, or `-1`. */
@@ -84,7 +100,7 @@ function documentExpectationConflict(
       detail: `expected layer order [${expect.order.join(', ')}], current is [${document.layers.map(layer => layer.id).join(', ')}]`,
     }
   }
-  if (expect.viewDigest !== undefined && valueDigest(document.view) !== expect.viewDigest) {
+  if (expect.viewDigest !== undefined && !viewDigestMatches(document.view, expect.viewDigest)) {
     return { code: 'view_conflict', detail: 'the view changed since this patch was prepared' }
   }
   if (expect.mode !== undefined && document.mode !== expect.mode) {
@@ -332,17 +348,18 @@ export function checkUndoTarget(
       return
     }
     const currentDigest = document.layers[at]?.digest
-    const inverseAdds = inverse.some(op => op.kind === 'upsert-layer' && op.layer.id === id)
-    if (inverseAdds) {
-      // Undoing an add (or re-adding a removal): present with the post digest
-      // means the operation's effect is live (or the removal was undone with
-      // the same content); a different digest means someone rewrote it.
-      if (postDigest === undefined || currentDigest === postDigest) slices.push('matched')
-      else changed = `layer ${id} changed after the operation`
+    if (currentDigest === postDigest) {
+      slices.push('matched')
       return
     }
-    if (currentDigest !== postDigest) changed = `layer ${id} changed after the operation`
-    else slices.push('matched')
+    const inverseUpsert = inverse.find((op): op is Extract<CollabPatchOp, { kind: 'upsert-layer' }> =>
+      op.kind === 'upsert-layer' && op.layer.id === id,
+    )
+    if (inverseUpsert !== undefined && currentDigest === inverseUpsert.layer.digest) {
+      slices.push('undone')
+      return
+    }
+    changed = `layer ${id} changed after the operation`
   }
 
   for (const layer of post.layers ?? []) judgeLayer(layer.id, layer.digest)
@@ -422,5 +439,8 @@ export function checkUndoTarget(
 
   if (changed !== undefined) return { verdict: 'changed', detail: changed }
   if (slices.length > 0 && slices.every(slice => slice === 'undone')) return { verdict: 'already-undone' }
+  if (slices.some(slice => slice === 'undone')) {
+    return { verdict: 'changed', detail: 'part of the operation was already undone while other slices remain live' }
+  }
   return { verdict: 'matched' }
 }

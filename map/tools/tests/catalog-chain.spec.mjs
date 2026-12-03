@@ -16,7 +16,8 @@ import { MAP_META_SCHEMA_VERSION } from '../../map-container/src/protocol.ts'
 import { mapRig } from '../../map-container/tests/map-rig.mjs'
 import * as spatialCatalogPlugin from '../../spatial-catalog/src/plugin.ts'
 import { autoColorOf } from '../../layers/src/index.ts'
-import { catalogRegister, catalogResolve, mapSave } from '../src/catalog-tools.ts'
+import { catalogMerge, catalogRegister, catalogResolve, mapSave } from '../src/catalog-tools.ts'
+import { SpatialError } from '../src/spatial-errors.ts'
 import { mapAddLayer } from '../src/map-tools.ts'
 import { geoBuffer, geoArea, geoDistance } from '../src/geo-tools.ts'
 import { decodeCatalogResultMeta } from '../src/catalog-meta.ts'
@@ -468,6 +469,35 @@ test('legacy layers keep folding beside versioned layers in one projection', asy
     assert.equal(state.layers[1].resourceRef, registered.resource.ref)
     assert.ok(state.layers[0].displayDigest.length > 0, 'both layers carry a display identity token')
     assert.equal(state.revision, 2)
+  } finally {
+    await chain.dispose()
+  }
+})
+
+test('catalog_register and catalog_merge reject negative, fractional, and non-numeric retry_of values', async () => {
+  const chain = await chainRig('retry-validation')
+  try {
+    const session = chain.rig.session('retry-validation')
+    for (const badRetry of [-1, 1.5]) {
+      chain.rig.call(session, `reg-${String(badRetry)}`, 'catalog_register', { retry_of: badRetry })
+      await assert.rejects(
+        catalogRegister.execute({ retry_of: badRetry }, chain.rig.exec(session, { callId: `reg-${String(badRetry)}` })),
+        error => error instanceof SpatialError && error.code === 'INVALID_ARGUMENT' && /retry_of/.test(error.message),
+      )
+      chain.rig.call(session, `merge-${String(badRetry)}`, 'catalog_merge', { retry_of: badRetry })
+      await assert.rejects(
+        catalogMerge.execute({ retry_of: badRetry }, chain.rig.exec(session, { callId: `merge-${String(badRetry)}` })),
+        error => error instanceof SpatialError && error.code === 'INVALID_ARGUMENT' && /retry_of/.test(error.message),
+      )
+    }
+    await assert.rejects(
+      catalogRegister.execute({ retry_of: '1' }, chain.rig.exec(session, { callId: 'reg-str' })),
+      /"retry_of" must be a number/,
+    )
+    await assert.rejects(
+      catalogMerge.execute({ retry_of: '1' }, chain.rig.exec(session, { callId: 'merge-str' })),
+      /"retry_of" must be a number/,
+    )
   } finally {
     await chain.dispose()
   }

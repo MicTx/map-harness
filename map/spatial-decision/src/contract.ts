@@ -47,7 +47,7 @@ export type NotApplicableReason =
   | 'combination-domain-too-large'
 
 /**
- * The epistemic claim level an attribution result carries (design §12.2).
+ * The epistemic claim level an attribution result carries.
  * `association` and `model-explanation` never upgrade to `causal`; the causal
  * level requires a declared identification design whose balance, overlap, and
  * interference diagnostics all pass, and it still states its assumptions.
@@ -95,8 +95,9 @@ export const MAX_FACTORS = 8
 /** Maximum forecast feature fields one spec accepts. */
 export const MAX_FORECAST_FEATURES = 8
 
-/** Forward-holdout length bounds (in forecast time bins). */
+/** Minimum forward-holdout length (in forecast time bins). */
 export const MIN_HOLDOUT_STEPS = 1
+/** Maximum forward-holdout length (in forecast time bins). */
 export const MAX_HOLDOUT_STEPS = 64
 
 /** Default forward-holdout length the tool resolution writes into the spec. */
@@ -145,7 +146,7 @@ export const INTERFERENCE_SHARE_LIMIT = 0.1
  * Default comparison weights the scenario tools write into the resolved spec
  * when the caller declares none. The resolved spec records
  * `defaultScenario: true` for them: they are one interpretable default
- * scenario, never the objective unique optimum (design §12.2).
+ * scenario, never the objective unique optimum.
  */
 export const DEFAULT_SCENARIO_WEIGHTS: ScenarioWeights = { coverage: 0.5, equity: 0.3, cost: 0.2 }
 
@@ -203,9 +204,10 @@ export interface AllocateSite {
   readonly cost: number
 }
 
-/** The versioned location-allocation input: demand points from one resource version plus inline sites. */
+/** The opening strategy for location allocation. */
 export type LocationAllocateMode = 'greedy' | 'global'
 
+/** The versioned location-allocation input: demand points from one resource version plus inline sites. */
 export interface LocationAllocateSpec {
   readonly goalRevision: number
   /** Exact resource ref (`res-…@vN`) of the demand points. */
@@ -225,7 +227,7 @@ export interface LocationAllocateSpec {
   readonly methodVersion: string
 }
 
-/** Feature availability at the prediction origin (design §12.2). */
+/** Feature availability at the prediction origin. */
 export type FeatureAvailability = 'known-at-origin' | 'concurrent'
 
 /** One forecast feature: its field and when its values are known. */
@@ -384,7 +386,11 @@ export const ARTIFACT_REF_PATTERN = /^art-[A-Za-z0-9-]+@v[1-9][0-9]*$/
 /** ISO-8601 timestamp with an explicit offset or `Z`. */
 const ISO_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/
 
-/** Narrow one JSON value to a string-keyed object. */
+/**
+ * Narrow one JSON value to a string-keyed object.
+ * @param value - unknown candidate value.
+ * @returns `true` when `value` is a non-null non-array object.
+ */
 export function isRecord(value: unknown): value is { readonly [key: string]: unknown } {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -457,7 +463,11 @@ export function validateAssociationSpec(input: unknown): readonly DecisionIssue[
   return issues
 }
 
-/** Validate the raw explain spec input and return every structural issue. */
+/**
+ * Validate the raw explain spec input and return every structural issue.
+ * @param input - untrusted spec value.
+ * @returns validation issues; empty when structurally valid.
+ */
 export function validateExplainSpec(input: unknown): readonly DecisionIssue[] {
   return validateAssociationSpec(input)
 }
@@ -494,7 +504,11 @@ function checkEffectTreatment(spec: { readonly [key: string]: unknown }, issues:
   checkIntervalLevel(spec.intervalLevel, 'intervalLevel', issues)
 }
 
-/** Validate the raw effect spec input and return every structural issue. */
+/**
+ * Validate the raw effect spec input and return every structural issue.
+ * @param input - untrusted spec value.
+ * @returns validation issues; empty when structurally valid.
+ */
 export function validateEffectSpec(input: unknown): readonly DecisionIssue[] {
   if (!isRecord(input)) return [{ code: 'spec-invalid', field: 'spec', message: 'spec must be an object' }]
   const issues: DecisionIssue[] = []
@@ -538,7 +552,11 @@ function checkForecastFeatures(spec: { readonly [key: string]: unknown }, issues
   }
 }
 
-/** Validate the raw forecast spec input and return every structural issue. */
+/**
+ * Validate the raw forecast spec input and return every structural issue.
+ * @param input - untrusted spec value.
+ * @returns validation issues; empty when structurally valid.
+ */
 export function validateForecastSpec(input: unknown): readonly DecisionIssue[] {
   if (!isRecord(input)) return [{ code: 'spec-invalid', field: 'spec', message: 'spec must be an object' }]
   const issues: DecisionIssue[] = []
@@ -580,7 +598,11 @@ export function validateForecastSpec(input: unknown): readonly DecisionIssue[] {
   return issues
 }
 
-/** Validate the raw prediction spec input and return every structural issue. */
+/**
+ * Validate the raw prediction spec input and return every structural issue.
+ * @param input - untrusted spec value.
+ * @returns validation issues; empty when structurally valid.
+ */
 export function validateForecastPredictSpec(input: unknown): readonly DecisionIssue[] {
   if (!isRecord(input)) return [{ code: 'spec-invalid', field: 'spec', message: 'spec must be an object' }]
   const issues: DecisionIssue[] = []
@@ -620,7 +642,11 @@ function checkWeights(spec: { readonly [key: string]: unknown }, issues: Decisio
   }
 }
 
-/** Validate the raw scenario-comparison spec input and return every structural issue. */
+/**
+ * Validate the raw scenario-comparison spec input and return every structural issue.
+ * @param input - untrusted spec value.
+ * @returns validation issues; empty when structurally valid.
+ */
 export function validateScenarioCompareSpec(input: unknown): readonly DecisionIssue[] {
   if (!isRecord(input)) return [{ code: 'spec-invalid', field: 'spec', message: 'spec must be an object' }]
   const issues: DecisionIssue[] = []
@@ -673,7 +699,11 @@ export function validateScenarioCompareSpec(input: unknown): readonly DecisionIs
   return issues
 }
 
-/** Validate the raw location-allocation spec input and return every structural issue. */
+/**
+ * Validate the raw location-allocation spec input and return every structural issue.
+ * @param input - untrusted spec value.
+ * @returns validation issues; empty when structurally valid.
+ */
 export function validateLocationAllocateSpec(input: unknown): readonly DecisionIssue[] {
   if (!isRecord(input)) return [{ code: 'spec-invalid', field: 'spec', message: 'spec must be an object' }]
   const issues: DecisionIssue[] = []

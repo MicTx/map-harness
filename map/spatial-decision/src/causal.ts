@@ -167,6 +167,10 @@ async function computeCrossSectional(
   const dropped: Record<string, number> = {}
   const marked: MarkedRow[] = []
   for (const row of rows) {
+    if (!Array.isArray(row.coordinates) || !isFiniteNumber(row.coordinates[0]) || !isFiniteNumber(row.coordinates[1])) {
+      dropped['invalid-coordinates'] = (dropped['invalid-coordinates'] ?? 0) + 1
+      continue
+    }
     const outcome = row.values[spec.outcomeField]
     const covariates: number[] = spec.factorFields.map(field => row.values[field] ?? Number.NaN)
     const treatedRaw = row.marks?.[spec.treatmentField]
@@ -315,20 +319,37 @@ async function computeDiD(
   // Panel: one unit's pre and post rows.
   const panel = new Map<string, { pre?: { outcome: number; covariates: readonly number[]; coordinates: LonLat; treated: boolean }; post?: { outcome: number; coordinates: LonLat } }>()
   for (const row of rows) {
+    if (!Array.isArray(row.coordinates) || !isFiniteNumber(row.coordinates[0]) || !isFiniteNumber(row.coordinates[1])) {
+      dropped['invalid-coordinates'] = (dropped['invalid-coordinates'] ?? 0) + 1
+      continue
+    }
     const outcome = row.values[spec.outcomeField]
     const covariates: number[] = spec.factorFields.map(field => row.values[field] ?? Number.NaN)
     const unitRaw = row.marks?.[unitField]
     const periodRaw = row.marks?.[periodField]
     const treatedRaw = row.marks?.[spec.treatmentField]
-    if (!isFiniteNumber(outcome) || unitRaw === undefined || treatedRaw === undefined) {
+    const validUnit = typeof unitRaw === 'string' || typeof unitRaw === 'number' || typeof unitRaw === 'boolean'
+    if (!isFiniteNumber(outcome) || !validUnit || treatedRaw === undefined) {
       dropped['missing-fields'] = (dropped['missing-fields'] ?? 0) + 1
       continue
     }
     const unit = String(unitRaw)
     const entry = panel.get(unit) ?? {}
     if (periodRaw === spec.preValue) {
+      if (covariates.some(cell => !isFiniteNumber(cell))) {
+        dropped['missing-fields'] = (dropped['missing-fields'] ?? 0) + 1
+        continue
+      }
+      if (entry.pre !== undefined) {
+        dropped['duplicate-panel-row'] = (dropped['duplicate-panel-row'] ?? 0) + 1
+        continue
+      }
       entry.pre = { outcome, covariates, coordinates: row.coordinates, treated: isTreated(treatedRaw, spec.treatedValue) }
     } else if (periodRaw === spec.postValue) {
+      if (entry.post !== undefined) {
+        dropped['duplicate-panel-row'] = (dropped['duplicate-panel-row'] ?? 0) + 1
+        continue
+      }
       entry.post = { outcome, coordinates: row.coordinates }
     } else {
       dropped['period-unmatched'] = (dropped['period-unmatched'] ?? 0) + 1
@@ -374,7 +395,7 @@ async function computeDiD(
       claimLevel: 'unknown',
     }
   }
-  if (deltas.length < MIN_ANALYSIS_ROWS) {
+  if (deltas.length < MIN_ANALYSIS_ROWS || treated.length < 2 || control.length < 2) {
     return {
       ...head,
       ...base,
@@ -395,15 +416,27 @@ async function computeDiD(
   const tStats = meanVar(treated.map(row => row.delta))
   const cStats = meanVar(control.map(row => row.delta))
   const estimate = tStats.mean - cStats.mean
-  const se = Math.sqrt(tStats.variance / treated.length + cStats.variance / control.length)
-  const df = (tStats.variance / treated.length + cStats.variance / control.length) ** 2
-    / ((tStats.variance / treated.length) ** 2 / (treated.length - 1) + (cStats.variance / control.length) ** 2 / (control.length - 1))
-  const critical = tQuantile((1 + spec.intervalLevel) / 2, df)
+  const tTerm = tStats.variance / treated.length
+  const cTerm = cStats.variance / control.length
+  const se = Math.sqrt(tTerm + cTerm)
+  let df: number
+  let low: number
+  let high: number
+  if (tTerm + cTerm === 0) {
+    df = treated.length + control.length - 2
+    low = estimate
+    high = estimate
+  } else {
+    df = (tTerm + cTerm) ** 2 / ((tTerm ** 2) / (treated.length - 1) + (cTerm ** 2) / (control.length - 1))
+    const critical = tQuantile((1 + spec.intervalLevel) / 2, df)
+    low = estimate - critical * se
+    high = estimate + critical * se
+  }
   const interval: EffectInterval = {
     estimate,
     se,
-    low: estimate - critical * se,
-    high: estimate + critical * se,
+    low,
+    high,
     level: spec.intervalLevel,
     df,
   }

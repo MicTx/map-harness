@@ -326,6 +326,14 @@ test('paths that leave the grid hull, oversample, or collapse refuse with named 
 
   const tooLong = computeLineOfSight(spec(), surface, obstacles, observerAt(0, 5), { lon: 0, lat: 100_100 * M, heightM: 5 })
   assert.equal(tooLong.code, 'path-too-long')
+
+  const nanHeight = computeLineOfSight(spec(), surface, obstacles, observerAt(0, Number.NaN), observerAt(500, 0))
+  assert.equal(nanHeight.status, 'refused')
+  assert.equal(nanHeight.code, 'degenerate-path')
+
+  const nanCoord = computeLineOfSight(spec(), surface, obstacles, observerAt(0, 5), { lon: Number.NaN, lat: 0, heightM: 0 })
+  assert.equal(nanCoord.status, 'refused')
+  assert.equal(nanCoord.code, 'degenerate-path')
 })
 
 test('a surface that fails its control points is never analyzed', () => {

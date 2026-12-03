@@ -25,7 +25,15 @@ interface CatalogRouter {
  * @returns a policy that returns admitted text without committing it. Catalog
  * lookups are awaited only when a mounted catalog has candidate refs to check.
  */
-export function createSnapshotAdmission(ctx: Context, frameOf: (session: Session) => SpatialContextState | undefined) {
+export function createSnapshotAdmission(
+  ctx: Context,
+  frameOf: (session: Session) => SpatialContextState | undefined,
+): (
+  session: Session,
+  claimed: readonly UserMessage[],
+  budget: BudgetConfig,
+  mapSession?: Session,
+) => string | undefined | Promise<string | undefined> {
   const indexes = new WeakMap<Session, VisibleSnapshotIndex>()
   return function admitSnapshot(
     session: Session,

@@ -17,11 +17,11 @@ import { MAX_REGISTER_BYTES } from '@map-harness/spatial-catalog'
 import { DATA_EXPORT_FORMATS, type GeoJsonFeatureCollection, type MapLayerDataRef } from '@map-harness/map-container'
 import { buildCatalogResultMeta } from './catalog-meta.ts'
 import { buildDataExportMeta, decodeDataExportMeta, type DataExportArtifactEntry, type DataExportMeta } from './data-meta.ts'
-import { catalogServiceOf, requirePendingPublish, sessionOf, type ToolSession } from './catalog-tools.ts'
+import { assertValidRetryOf, catalogServiceOf, requirePendingPublish, sessionOf, type ToolSession } from './catalog-tools.ts'
 import { resolveLayerFeatureCollection } from './layer-data.ts'
 import { admitImport } from './import-format/detect.ts'
 import type { ImportFormat } from './import-format/admission.ts'
-import { serializeExport, type ExportFormat } from './export-format/index.ts'
+import { exportExtensionOf, serializeExport, type ExportFormat } from './export-format/index.ts'
 import { loadGeoJsonString } from './geo-source.ts'
 import { renderJson } from './output.ts'
 import { decodeJsonParam } from './json-param.ts'
@@ -110,9 +110,10 @@ export const dataImport = defineTool({
     }
     const pending = requirePendingPublish(exec, catalog, session, 'data_import')
     if (retryOf !== undefined) {
-      const published = await catalog.lookupPublication('register', retryOf)
+      const validatedRetryOf = assertValidRetryOf(retryOf)
+      const published = await catalog.lookupPublication('register', validatedRetryOf)
       if (published === undefined) {
-        throw new CatalogError('CATALOG_OPERATION_NOT_PUBLISHED', `call seq ${retryOf} has no published registration in this session`)
+        throw new CatalogError('CATALOG_OPERATION_NOT_PUBLISHED', `call seq ${validatedRetryOf} has no published registration in this session`)
       }
       const { resource } = await catalog.readResourceBytes(published.resultRef, publishDomain, MAX_REGISTER_BYTES)
       return {
@@ -357,9 +358,10 @@ export const dataExport = defineTool({
     const domain = catalog.deploymentDomain()
     const pending = requirePendingPublish(exec, catalog, session, 'data_export')
     if (retryOf !== undefined) {
-      const publishedRef = await catalog.lookupPublication('artifact', retryOf)
+      const validatedRetryOf = assertValidRetryOf(retryOf)
+      const publishedRef = await catalog.lookupPublication('artifact', validatedRetryOf)
       if (publishedRef === undefined) {
-        throw new CatalogError('CATALOG_OPERATION_NOT_PUBLISHED', `call seq ${retryOf} has no published artifact in this session`)
+        throw new CatalogError('CATALOG_OPERATION_NOT_PUBLISHED', `call seq ${validatedRetryOf} has no published artifact in this session`)
       }
       const { artifact } = await catalog.readArtifactBytes(publishedRef.resultRef, domain)
       const featureCount = typeof artifact.method.parameters.feature_count === 'number' ? artifact.method.parameters.feature_count : 0
@@ -409,7 +411,7 @@ export const dataExport = defineTool({
         pending,
         source,
         format: format as ExportFormat,
-        name: name ?? `${source.layerId ?? source.sourceRef}.${serializeExport(format as ExportFormat, source.collection, { name: 'probe' }).extension}`,
+        name: name ?? `${source.layerId ?? source.sourceRef}.${exportExtensionOf(format as ExportFormat)}`,
         ...(options.operationSlot === undefined ? {} : { operationSlot: options.operationSlot }),
       })
       return {

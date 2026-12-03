@@ -48,6 +48,7 @@ import { serviceOf } from './service-context.ts'
 import { resolveMapReadSession } from './team-scope.ts'
 import { admitCameraChange, type SourceVerificationFace } from './basemap-admission.ts'
 import { assertHeatmapAdmissible, modelSymbolOf } from './layer-tools.ts'
+import { decodeJsonParam } from './json-param.ts'
 import { bboxOf, renderJson, round6, type LayerSummary } from './output.ts'
 
 /**
@@ -110,7 +111,7 @@ type ToolSession = NonNullable<ToolRunContext['agent']>['session']
 function sessionOf(exec: ToolRunContext): ToolSession {
   const session = exec.agent?.session
   if (session === undefined || typeof session.id !== 'string') {
-    throw new Error('map tools require an agent session caller')
+    throw new SpatialError('INVALID_ARGUMENT', 'map tools require an agent session caller')
   }
   return session
 }
@@ -1132,7 +1133,8 @@ export const mapDraw = defineTool({
     const service = mapServiceOf(exec)
     const pending = requirePendingMutation(exec, service, session, 'map_draw')
     const layerName = name ?? `drawn ${kind}`
-    const data = drawnCollectionOf(kind, coordinates, label ?? layerName)
+    const decodedCoordinates = decodeJsonParam(coordinates, 'coordinates')
+    const data = drawnCollectionOf(kind, decodedCoordinates, label ?? layerName)
     assertDisplaySupported(data)
     const state = service.stateOf(session)
     const layer: MapProjectedLayer = {

@@ -18,6 +18,7 @@ import type { ScreenPoint } from '@arcgis/core/core/types.js'
 import { deriveGeoreference, type ControlSample } from './capture-math.ts'
 import { LABEL_FONT_FAMILY, LABEL_FONT_PX, LABEL_STROKE_COLOR, LABEL_STROKE_WIDTH_PX } from './labeling.ts'
 import { mapCaptureFooterColors } from './map-theme.ts'
+import { postTerminalRequest } from './terminal-post.ts'
 
 /** The minimal 2D view surface the capture reads. */
 export interface CaptureView {
@@ -35,7 +36,11 @@ export interface CaptureView {
   toMap(point: { x: number; y: number }): { x: number; y: number } | null
 }
 
-/** Adapt an actual ArcGIS view to the capture face using Screenshot.data dimensions. */
+/**
+ * Adapt an actual ArcGIS view to the capture face using Screenshot.data dimensions.
+ * @param view - live ArcGIS 2D or 3D view.
+ * @returns normalized capture view adapter.
+ */
 export function captureViewOf(view: MapView | SceneView): CaptureView {
   return {
     get destroyed() { return view.destroyed },
@@ -112,7 +117,11 @@ export type CaptureRefusal = 'no-view' | 'not-ready' | 'stale' | 'capture-failed
 /** The transaction verdict: the composited product, or a named refusal with optional SDK detail. */
 export type CaptureVerdict = CaptureProduct | { readonly refusal: CaptureRefusal; readonly detail?: string }
 
-/** Whether one verdict is a refusal. */
+/**
+ * Whether one verdict is a refusal.
+ * @param verdict - capture transaction verdict.
+ * @returns `true` when the verdict is a named refusal.
+ */
 export function isCaptureRefusal(verdict: CaptureVerdict): verdict is { refusal: CaptureRefusal; detail?: string } {
   return 'refusal' in verdict
 }
@@ -176,6 +185,9 @@ function attributionLines(
 /**
  * Read one camera snapshot from the live view, or `null` when the SDK cannot
  * report it (allowed only with a `none` georeference naming unreadable-camera).
+ * @param view - frozen capture view face.
+ * @param mode - active view mode (`'map'` or `'scene'`).
+ * @returns plain camera snapshot, or `null` when fields are missing or non-finite.
  */
 export function cameraOf(view: CaptureView, mode: 'map' | 'scene'): ObservationCamera | null {
   const center = view.center
@@ -209,7 +221,13 @@ function sample(view: CaptureView, x: number, y: number): ControlSample {
  * Run the compositing stage: draw the SDK screenshot, overlay the committed
  * labels at their CSS positions (same font/stroke source as the DOM overlay),
  * and append the attribution footer. Returns the PNG base64 without header.
- * @returns `null` when no canvas context exists (a hard failure, never a silent uncomposited fallback).
+ * @param shot - raw SDK screenshot dimensions and data URL.
+ * @param cssViewSize - logical CSS viewport dimensions.
+ * @param labels - committed overlay labels in CSS coordinates.
+ * @param attribution - source attribution footer text.
+ * @param decodeImage - image decoder callback.
+ * @param signal - optional abort signal.
+ * @returns composited PNG payload and rectangles, or `null` when no canvas context exists (a hard failure, never a silent uncomposited fallback).
  */
 export function compositeCapture(
   shot: { dataUrl: string; width: number; height: number },
@@ -273,7 +291,12 @@ export function compositeCapture(
   })
 }
 
-/** Load an image element for compositing (browser seam). */
+/**
+ * Load an image element for compositing (browser seam).
+ * @param dataUrl - image data URL from the SDK screenshot.
+ * @param signal - optional abort signal.
+ * @returns decoded image dimensions and element, or `null` on error/abort.
+ */
 export function loadImageElement(
   dataUrl: string,
   signal?: AbortSignal,
@@ -304,26 +327,15 @@ export function loadImageElement(
 }
 
 /** Post one terminal observation action without extending its capture deadline. */
-async function postTerminalAction(body: unknown, expiresAtMs: number): Promise<Response | undefined> {
-  const remaining = expiresAtMs - Date.now()
-  if (remaining <= 0) return undefined
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(new DOMException('observation deadline expired', 'TimeoutError')), remaining)
-  try {
-    return await fetch('/api/map/observation', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    })
-  } catch {
-    return undefined
-  } finally {
-    clearTimeout(timer)
-  }
+function postTerminalAction(body: unknown, expiresAtMs: number): Promise<Response | undefined> {
+  return postTerminalRequest('/api/map/observation', body, expiresAtMs, 'observation deadline expired')
 }
 
-/** Whether one thrown value is the shared capture deadline expiring. */
+/**
+ * Whether one thrown value is the shared capture deadline expiring.
+ * @param error - thrown value to inspect.
+ * @returns `true` when `error` is an object with `name === 'TimeoutError'`.
+ */
 export function isCaptureDeadlineError(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'name' in error
     && (error as { readonly name?: unknown }).name === 'TimeoutError'
@@ -351,9 +363,8 @@ async function awaitCaptureStage<T>(
       options.signal.addEventListener('abort', abort, { once: true })
       timer = setTimeout(() => reject(new DOMException('capture deadline expired', 'TimeoutError')), remaining)
     })
-    options.signal.throwIfAborted()
-    if (Date.now() >= options.expiresAtMs) throw new DOMException('capture deadline expired', 'TimeoutError')
     const pending = operation()
+    void pending.catch(() => {})
     return await Promise.race([
       pending,
       aborted,
@@ -364,7 +375,11 @@ async function awaitCaptureStage<T>(
   }
 }
 
-/** Wait for one browser paint frame under the same capture signal/deadline. */
+/**
+ * Wait for one browser paint frame under the same capture signal/deadline.
+ * @param options - capture abort signal and deadline.
+ * @returns promise settling on the next animation frame or 16ms fallback.
+ */
 export async function waitForCaptureFrame(options: CaptureOperationOptions): Promise<void> {
   let frame: number | undefined
   let fallback: ReturnType<typeof setTimeout> | undefined
@@ -379,7 +394,12 @@ export async function waitForCaptureFrame(options: CaptureOperationOptions): Pro
   }
 }
 
-/** Compare capture identities while excluding only ArcGIS update state. */
+/**
+ * Compare capture identities while excluding only ArcGIS update state.
+ * @param left - frozen baseline capture identity.
+ * @param right - current sampled capture identity.
+ * @returns `true` when all non-updating fields match.
+ */
 export function sameCaptureIdentityOutsideUpdating(left: CaptureIdentity, right: CaptureIdentity): boolean {
   return left.viewId === right.viewId
     && left.generation === right.generation
@@ -394,7 +414,12 @@ export function sameCaptureIdentityOutsideUpdating(left: CaptureIdentity, right:
     && left.paintSignature === right.paintSignature
 }
 
-/** Compare the transient ArcGIS activity omitted from the stable capture identity. */
+/**
+ * Compare the transient ArcGIS activity omitted from the stable capture identity.
+ * @param left - frozen baseline capture identity.
+ * @param right - current sampled capture identity.
+ * @returns `true` when both stable fields and updating flags match.
+ */
 export function sameCaptureIdentity(left: CaptureIdentity, right: CaptureIdentity): boolean {
   return sameCaptureIdentityOutsideUpdating(left, right)
     && left.renderUpdateEpoch === right.renderUpdateEpoch
@@ -471,6 +496,7 @@ export async function runCaptureWithUpdatingRetry(
  * @param labels - the committed LabelOverlay labels to composite.
  * @param attribution - the source attribution text for the footer.
  * @param decodeImage - image decode seam (browser `Image` in production).
+ * @param options - shared capture cancellation signal and absolute deadline.
  * @returns the capture product, or a refusal code.
  */
 export async function runCaptureTransaction(
@@ -552,7 +578,9 @@ export async function runCaptureTransaction(
 
 /**
  * Post one observation claim to the host route and await the token.
- * @returns the claim token, or `null` when the claim was refused.
+ * @param identity - session, call, request sequence, revision, and deadline.
+ * @param signal - cancellation signal for the claim wait.
+ * @returns claim verdict with token or refusal status.
  */
 export async function claimObservation(
   identity: { sessionId: string; callId: string; requestSeq: number; revision: number; expiresAtMs: number },
@@ -578,7 +606,15 @@ export async function claimObservation(
   }
 }
 
-/** Post one token-authenticated decline for a pending request (never a fake capture). */
+/**
+ * Post one token-authenticated decline for a pending request (never a fake capture).
+ * @param identity - session, call, and request sequence.
+ * @param token - claim token issued for the request.
+ * @param code - authored decline code.
+ * @param signal - abort signal for the active attempt.
+ * @param expiresAtMs - original request deadline in epoch milliseconds.
+ * @returns `true` when the host acknowledged the decline.
+ */
 export async function declineObservation(
   identity: { sessionId: string; callId: string; requestSeq: number },
   token: string,
@@ -601,7 +637,13 @@ export async function declineObservation(
   } catch { return false }
 }
 
-/** Post one capture submission with its token and receipt. */
+/**
+ * Post one capture submission with its token and receipt.
+ * @param identity - session, call, request sequence, revision, and claim token.
+ * @param capture - composited PNG and capture receipt fields.
+ * @param signal - abort signal for the submission request.
+ * @returns `{ ok: true }` or `{ ok: false, code }`.
+ */
 export async function submitObservation(
   identity: { sessionId: string; callId: string; requestSeq: number; revision: number; token: string },
   capture: MapObservationCapture,
@@ -622,7 +664,13 @@ export async function submitObservation(
   } catch { return { ok: false } }
 }
 
-/** Cancel a claimed wait with its token; cleanup runs even when the owner signal has aborted. */
+/**
+ * Cancel a claimed wait with its token; cleanup runs even when the owner signal has aborted.
+ * @param identity - session, call, and request sequence.
+ * @param token - claim token issued for the request.
+ * @param expiresAtMs - original request deadline in epoch milliseconds.
+ * @returns `true` when the host acknowledged the cancellation.
+ */
 export async function cancelObservation(
   identity: { sessionId: string; callId: string; requestSeq: number },
   token: string,

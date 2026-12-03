@@ -137,3 +137,19 @@ test('a mid-workload budget refusal happens before the commit and keeps the acce
   assert.equal(after.revision, beforeRevision, 'the revision did not move — nothing folded')
   assert.equal(JSON.stringify(after), beforeJson, 'the accepted map state is byte-identical after the refusal')
 })
+
+test('workload rate calculation rejects zero-nanosecond durations instead of emitting Infinity', async () => {
+  const workload = reduced({ spatialOpRepeats: 1, repetitions: 1 })
+  const fixtures = generatePerfFixtures(workload)
+  const ledger = new PerfBudgetLedger((await import('../src/contract.ts')).PERF_DEPLOYMENT_BUDGETS)
+  const originalHrtime = process.hrtime.bigint
+  process.hrtime.bigint = () => 1_000_000n
+  try {
+    await assert.rejects(
+      () => runSpatialOpWorkload(new PerfSampler(), ledger, workload, fixtures, 0.5),
+      /batch duration must be positive/,
+    )
+  } finally {
+    process.hrtime.bigint = originalHrtime
+  }
+})

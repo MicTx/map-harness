@@ -172,12 +172,21 @@ export function ioFailureCode(error: unknown): string {
   return 'unknown failure'
 }
 
-/** Determine the serialization format of one chunk entry (legacy manifests omit `format` -> `'ndjson'`). */
+/**
+ * Determine the serialization format of one chunk entry (legacy manifests omit `format` -> `'ndjson'`).
+ * @param entry - chunk manifest entry.
+ * @returns chunk serialization format.
+ */
 export function chunkFormatOf(entry: ScaleChunkEntry): 'ndjson' | 'geoparquet' {
   return entry.format ?? 'ndjson'
 }
 
-/** Resolve one chunk filename under `chunks/` for its format. */
+/**
+ * Resolve one chunk filename under `chunks/` for its format.
+ * @param index - zero-based chunk index.
+ * @param format - chunk serialization format.
+ * @returns chunk filename.
+ */
 export function chunkFileName(index: number, format: 'ndjson' | 'geoparquet'): string {
   return format === 'geoparquet' ? `${index}.parquet` : `${index}.ndjson`
 }
@@ -221,12 +230,19 @@ export function openScaleStore(root: string, options: ScaleStoreOptions = {}): S
 
 // -- ingest ------------------------------------------------------------------
 
-/** Filename-safe short digest form a version directory carries. */
+/**
+ * Filename-safe short digest form a version directory carries.
+ * @param contentDigest - full sha256 hex content digest.
+ * @returns twelve-character directory prefix.
+ */
 export function digestDir(contentDigest: string): string {
   return contentDigest.slice(0, 12)
 }
 
-/** Validate basic ingest input fields consistently for both NDJSON and GeoParquet writers. */
+/**
+ * Validate basic ingest input fields consistently for both NDJSON and GeoParquet writers.
+ * @param input - ingest request to validate.
+ */
 export function validateScaleIngestInput(input: ScaleIngestInput): void {
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(input.resourceId)) {
     throw new ScaleStoreError('SCALE_INVALID_INPUT', `resourceId "${input.resourceId}" must match [a-z0-9][a-z0-9-]{0,63}`)
@@ -236,6 +252,9 @@ export function validateScaleIngestInput(input: ScaleIngestInput): void {
   }
   if (typeof input.sourceDigest !== 'string' || input.sourceDigest.length !== 64) {
     throw new ScaleStoreError('SCALE_INVALID_INPUT', 'sourceDigest must be a sha256 hex digest')
+  }
+  if (typeof input.nativeCrs !== 'string' || input.nativeCrs.trim().length === 0) {
+    throw new ScaleStoreError('SCALE_INVALID_INPUT', 'nativeCrs is required')
   }
   if (typeof input.authorization !== 'string' || input.authorization.length === 0) {
     throw new ScaleStoreError('SCALE_INVALID_INPUT', 'authorization domain is required')
@@ -347,7 +366,12 @@ function ingestInto(root: string, input: ScaleIngestInput, gate?: ScaleAdmission
   }
 }
 
-/** Normalize one feature into the stored row form, refusing non-object features. */
+/**
+ * Normalize one feature into the stored row form, refusing non-object features.
+ * @param feature - raw GeoJSON feature object.
+ * @param index - zero-based feature index.
+ * @returns normalized stored row.
+ */
 export function rowOf(feature: unknown, index: number): StoredRow {
   if (typeof feature !== 'object' || feature === null) {
     throw new ScaleStoreError('SCALE_INVALID_INPUT', `feature ${index} is not an object`)
@@ -359,11 +383,14 @@ export function rowOf(feature: unknown, index: number): StoredRow {
   return { i: index, g: record.geometry ?? null, p: (record.properties ?? {}) as Record<string, unknown> }
 }
 
-/** Infer the stored schema from the rows' observed property types and geometries. */
+/**
+ * Infer the stored schema from the rows' observed property types and geometries.
+ * @param rows - normalized stored rows.
+ * @returns inferred schema summary.
+ */
 export function schemaOf(rows: readonly StoredRow[]): ScaleSchema {
   const types = new Map<string, ScaleField['type']>()
   const geometryTypes = new Set<string>()
-  const rank: ScaleField['type'][] = ['unknown', 'boolean', 'string', 'number']
   for (const row of rows) {
     for (const [name, value] of Object.entries(row.p)) {
       const observed: ScaleField['type'] = typeof value === 'number' ? 'number'
@@ -371,8 +398,9 @@ export function schemaOf(rows: readonly StoredRow[]): ScaleSchema {
         : typeof value === 'boolean' ? 'boolean'
         : 'unknown'
       const existing = types.get(name)
-      // A column observed at mixed types widens toward the less specific type.
-      if (existing === undefined || rank.indexOf(observed) > rank.indexOf(existing)) types.set(name, observed)
+      // A column observed at mixed types widens toward the less specific type (`unknown`).
+      if (existing === undefined) types.set(name, observed)
+      else if (existing !== observed) types.set(name, 'unknown')
     }
     const geometry = row.g as { type?: unknown } | null
     if (typeof geometry?.type === 'string') geometryTypes.add(geometry.type)
@@ -384,7 +412,12 @@ export function schemaOf(rows: readonly StoredRow[]): ScaleSchema {
   }
 }
 
-/** Observe the declared time field's ISO range, refusing rows that carry none. */
+/**
+ * Observe the declared time field's ISO range, refusing rows that carry none.
+ * @param rows - normalized stored rows.
+ * @param timeField - optional property name declaring ISO event time.
+ * @returns observed `[from, to]` ISO range, or `null` when `timeField` is omitted.
+ */
 export function timeRangeOf(rows: readonly StoredRow[], timeField: string | undefined): { from: string; to: string } | null {
   if (timeField === undefined) return null
   let from: string | null = null
@@ -400,7 +433,11 @@ export function timeRangeOf(rows: readonly StoredRow[], timeField: string | unde
   return from === null || to === null ? null : { from, to }
 }
 
-/** The bbox over one chunk's stored coordinates, or `null` when none are numeric. */
+/**
+ * The bbox over one chunk's stored coordinates, or `null` when none are numeric.
+ * @param rows - stored rows in one chunk.
+ * @returns `[minLon, minLat, maxLon, maxLat]` bbox or `null`.
+ */
 export function bboxOfRows(rows: readonly StoredRow[]): [number, number, number, number] | null {
   let minLon = Number.POSITIVE_INFINITY
   let minLat = Number.POSITIVE_INFINITY
@@ -426,13 +463,18 @@ export function bboxOfRows(rows: readonly StoredRow[]): [number, number, number,
 
 // -- reads -------------------------------------------------------------------
 
-/** Read and parse one version manifest, or `null` when the version directory has not committed. */
+/**
+ * Read and parse one version manifest, or `null` when the version directory has not committed.
+ * @param versionDir - committed version directory path.
+ * @returns parsed manifest, or `null` when `manifest.json` does not exist (`ENOENT`).
+ */
 export function readManifestAt(versionDir: string): ScaleResourceManifest | null {
   let raw: string
   try {
     raw = readFileSync(join(versionDir, 'manifest.json'), 'utf8')
-  } catch {
-    return null
+  } catch (error: unknown) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
+    throw new ScaleStoreError('SCALE_IO', `manifest could not be read: ${ioFailureCode(error)}`)
   }
   let parsed: unknown
   try {
@@ -470,7 +512,12 @@ function readVersionAt(root: string, ref: string, authorization: string): { mani
   return { manifest, manifestDigest: manifestDigestOf(manifest), dir }
 }
 
-/** Verify one chunk file against its manifest entry and return its exact bytes. */
+/**
+ * Verify one chunk file against its manifest entry and return its exact bytes.
+ * @param dir - committed version directory path.
+ * @param entry - manifest chunk descriptor to verify.
+ * @returns digest-verified raw chunk bytes.
+ */
 export function readVerifiedChunk(dir: string, entry: ScaleChunkEntry): Buffer {
   const filename = chunkFileName(entry.index, chunkFormatOf(entry))
   let bytes: Buffer
@@ -514,7 +561,11 @@ function sampleOf(row: StoredRow): ScaleSampleRow {
   }
 }
 
-/** The first numeric coordinate pair of one geometry in depth-first order, or `[null, null]`. */
+/**
+ * The first numeric coordinate pair of one geometry in depth-first order, or `[null, null]`.
+ * @param geometry - GeoJSON geometry object or `null`.
+ * @returns `[lon, lat]` pair or `[null, null]`.
+ */
 export function firstPosition(geometry: { coordinates?: unknown } | null): [number | null, number | null] {
   const walk = (coords: unknown): [number, number] | null => {
     if (!Array.isArray(coords)) return null
@@ -530,7 +581,11 @@ export function firstPosition(geometry: { coordinates?: unknown } | null): [numb
   return walk(geometry?.coordinates) ?? [null, null]
 }
 
-/** Round to the shared six-decimal exchange precision. */
+/**
+ * Round to the shared six-decimal exchange precision.
+ * @param value - numeric value to round.
+ * @returns value rounded to six decimal places.
+ */
 export function round6(value: number): number {
   return Math.round(value * 1e6) / 1e6
 }
@@ -577,7 +632,14 @@ function readRange(dir: string, manifest: ScaleResourceManifest, read: { fromChu
 /** One axis-aligned WGS84 bbox: `[minLon, minLat, maxLon, maxLat]`. */
 export type ScaleBbox = readonly [number, number, number, number]
 
-/** The WGS84 extent grid cell bbox: the grid spans the manifest bbox at 2^z × 2^z cells (y from south). */
+/**
+ * The WGS84 extent grid cell bbox: the grid spans the manifest bbox at 2^z × 2^z cells (y from south).
+ * @param manifestBbox - overall manifest `[minLon, minLat, maxLon, maxLat]` bbox.
+ * @param z - extent-grid zoom level.
+ * @param x - extent-grid column index.
+ * @param y - extent-grid row index (from south).
+ * @returns cell bbox `[minLon, minLat, maxLon, maxLat]`.
+ */
 export function tileBboxOf(manifestBbox: ScaleBbox, z: number, x: number, y: number): ScaleBbox {
   const [minLon, minLat, maxLon, maxLat] = manifestBbox
   const cells = 2 ** z
@@ -591,7 +653,12 @@ export function tileBboxOf(manifestBbox: ScaleBbox, z: number, x: number, y: num
   ]
 }
 
-/** True when two bboxes intersect (closed intervals, edge contact included). */
+/**
+ * True when two bboxes intersect (closed intervals, edge contact included).
+ * @param a - first `[minLon, minLat, maxLon, maxLat]` bbox.
+ * @param b - second `[minLon, minLat, maxLon, maxLat]` bbox.
+ * @returns whether the two closed bboxes overlap.
+ */
 export function bboxIntersects(a: ScaleBbox, b: ScaleBbox): boolean {
   return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
 }
@@ -647,7 +714,11 @@ function readTile(dir: string, manifest: ScaleResourceManifest, read: { z: numbe
   }
 }
 
-/** The manifest bbox over every chunk bbox, or `null` when none carry coordinates. */
+/**
+ * The manifest bbox over every chunk bbox, or `null` when none carry coordinates.
+ * @param manifest - scale resource manifest.
+ * @returns union bbox or `null`.
+ */
 export function manifestBboxOf(manifest: ScaleResourceManifest): [number, number, number, number] | null {
   let bbox: [number, number, number, number] | null = null
   for (const chunk of manifest.chunks) {
@@ -797,7 +868,11 @@ export function jobChunksOf(store: ScaleObjectStore, version: { manifest: ScaleR
   }))
 }
 
-/** Stat one staged file's size (the crash-recovery fixture checks staging residue). */
+/**
+ * Stat one staged file's size (the crash-recovery fixture checks staging residue).
+ * @param path - staged file path.
+ * @returns byte size, or `-1` when the path cannot be stated.
+ */
 export function stagedSize(path: string): number {
   try {
     return statSync(path).size
@@ -806,17 +881,29 @@ export function stagedSize(path: string): number {
   }
 }
 
-/** A fresh private staging directory under the given root (0700 by mkdtemp). */
+/**
+ * A fresh private staging directory under the given root (0700 by mkdtemp).
+ * @param root - parent staging root directory.
+ * @param label - prefix label for the temporary directory.
+ * @returns created staging directory path.
+ */
 export function newStagingDir(root: string, label: string): string {
   return mkdtempSync(join(root, `${label}-`))
 }
 
-/** Remove one staging directory tree (the job's temp-resource cleanup). */
+/**
+ * Remove one staging directory tree (the job's temp-resource cleanup).
+ * @param dir - staging directory path to remove.
+ */
 export function removeStagingDir(dir: string): void {
   rmSync(dir, { recursive: true, force: true })
 }
 
-/** Random hex token for staging/job names. */
+/**
+ * Random hex token for staging/job names.
+ * @param bytes - number of random bytes to generate (default 8).
+ * @returns lowercase hexadecimal token string.
+ */
 export function randomToken(bytes = 8): string {
   return randomBytes(bytes).toString('hex')
 }

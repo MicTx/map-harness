@@ -172,7 +172,12 @@ function nextBinKey(binKey: number, granularity: Granularity): number {
   return binKey + (granularity === 'week' ? 7 : 1) * MS_PER_DAY
 }
 
-/** The expected UTC calendar bins of one half-open window, oldest first. */
+/**
+ * The expected UTC calendar bins of one half-open window, oldest first.
+ * @param window - half-open ISO-8601 observation window.
+ * @param granularity - UTC calendar bin granularity (`day`, `week`, or `month`).
+ * @returns sorted epoch-millisecond bin start keys inside `window`.
+ */
 export function expectedBinsOf(window: TimeWindow, granularity: Granularity): number[] {
   const from = new Date(window.from).getTime()
   const to = new Date(window.to).getTime()
@@ -210,8 +215,12 @@ function admitObservations(
   const to = new Date(window.to).getTime()
   const admitted: Observation[] = []
   for (const observation of observations) {
-    if (!Number.isFinite(observation.value) || !Number.isFinite(observation.timeMs)) {
-      diagnostics.push({ code: 'observation-invalid', observationId: observation.id, message: 'the observation carries no usable value or event time and is excluded' })
+    if (!Number.isFinite(observation.value)
+      || !Number.isFinite(observation.timeMs)
+      || !Array.isArray(observation.coordinates)
+      || !Number.isFinite(observation.coordinates[0])
+      || !Number.isFinite(observation.coordinates[1])) {
+      diagnostics.push({ code: 'observation-invalid', observationId: observation.id, message: 'the observation carries no usable value, event time, or coordinates and is excluded' })
       continue
     }
     if (observation.timeMs < from || observation.timeMs >= to) {
@@ -431,7 +440,15 @@ export async function computeChange(
   return evidence
 }
 
-/** DBSCAN over space-time: cluster labels per observation (`-1` noise). */
+/**
+ * DBSCAN over space-time: cluster labels per observation (`-1` noise).
+ * @param observations - admitted space-time observations.
+ * @param binIndexes - calendar bin index aligned with `observations`.
+ * @param epsMeters - spatial neighborhood radius in meters.
+ * @param epsBins - temporal neighborhood radius in bins.
+ * @param minPts - minimum neighborhood size (including self) for a core point.
+ * @returns per-observation cluster labels (`-1` for noise) and cluster count.
+ */
 export function dbscan(
   observations: readonly Observation[],
   binIndexes: readonly number[],
@@ -460,16 +477,26 @@ export function dbscan(
     }
     labels[i] = clusterId
     const queue = [...neighbors]
+    const queued = new Set<number>(neighbors)
     while (queue.length > 0) {
       const j = queue.shift() ?? 0
       const label = labels[j]
-      if (label === -1) labels[j] = clusterId
+      if (label === -1) {
+        labels[j] = clusterId
+        continue
+      }
       if (label !== -2) continue
       labels[j] = clusterId
       const jNeighbors = neighborIndexesOf(j)
       if (jNeighbors.length + 1 >= minPts) {
         for (const k of jNeighbors) {
-          if ((labels[k] ?? -2) === -2) queue.push(k)
+          const kLabel = labels[k] ?? -2
+          if (kLabel === -1) {
+            labels[k] = clusterId
+          } else if (kLabel === -2 && !queued.has(k)) {
+            queued.add(k)
+            queue.push(k)
+          }
         }
       }
     }
@@ -580,10 +607,11 @@ export async function computeCluster(
   let holdoutNoise = 0
   for (const index of holdoutIndexes) {
     const observation = admitted[index] as Observation
-    const timeBin = binKeyOf(observation.timeMs, spec.granularity)
-    const reached = prefixObservations.some((candidate, prefixIndex) => {
+    const obsBin = binIndexes[index] ?? -1
+    const reached = obsBin >= 0 && prefixObservations.some((candidate, prefixIndex) => {
       if (!coreOfPrefix.has(prefixIndex)) return false
-      if (Math.abs(timeBin - binKeyOf(candidate.timeMs, spec.granularity)) > spec.epsBins) return false
+      const candBin = prefixBins[prefixIndex] ?? -1
+      if (candBin < 0 || Math.abs(obsBin - candBin) > spec.epsBins) return false
       return haversineMeters(observation.coordinates, candidate.coordinates) <= spec.epsMeters
     })
     if (reached) holdoutAssigned += 1

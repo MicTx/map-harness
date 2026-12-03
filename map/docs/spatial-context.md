@@ -19,7 +19,7 @@ host 投影是帧折叠的前提。map-web fallback 为未挂载监听器的 pre
 - **mapRevision** — 权威地图表达 revision 是 `mapContainer` 投影的 revision 计数器；快照将其渲染为只读事实。样式/视图变化不使数值证据失效；目标、输入或方法变化经 plan 重新打开适用性。
 - **更广的分析家族** — 账本折叠每个统一空间工具真实的 `tool/result.meta` 协议：`spatial-stat`、`spatial-decision`、`viz-style`、`accessibility-run`、`spatial-terrain` 与 `spatial-scale` 记录经有界消费者侧 reader 解码，并钉住生产者精确的 schema 版本/kind；条目保留记录自身的 status 与 refs。非终态的可达性 run 保持 `unknown` 并附显式未终态 limitation——绝不算成功；`indeterminate` 的视线或坡度同样折叠为 `unknown`。`terrain_slope` 记录保留平均与最大坡度及缺测格数。地图 mutation 只计预算（地图投影拥有它们）。折叠名册由 parity 测试钉住 `SPATIAL_MCP_TOOL_NAMES`；`analysis-result` reader 的工具名单钉住 map-tools geo 名册，parity 测试为每个列出的工具解码一条生产者构造的记录。
 
-`decisionFrame` 状态代次是 `DECISION_FRAME_STATE_VERSION`（2）。来自其他代次的投影缓存行被丢弃，帧从 Session 日志重新折叠，两个方向都如此。
+`decisionFrame` 状态代次是 `DECISION_FRAME_STATE_VERSION`（3）。来自其他代次的投影缓存行被丢弃，帧从 Session 日志重新折叠，两个方向都如此。
 
 - **地图事实** — 快照的地图块由当前投影组合：逐层可见性（`显示/隐藏`，超过 8 条截断并显式说明）、视窗（center/zoom/wkid）与研究 AOI（name + bounding ring）渲染为三条不同行——视窗绝不与 AOI 混同，未设置 AOI 会被明说。未结算的空间调用以 pending 计数出现。撤销的图层就是消失：组合读取撤销后的权威状态。当地图容器的 `mapViewport` 注册表持有浏览器落定的相机时，投影视窗之后跟一行 `用户视窗`（center、zoom、visible extent、wkid、2D/3D），一行 `地图环境` 说明 mode 与权威底图及兼容注记标题（组合 fixture 为 `Fixture Basemap + Fixture Labels`；显式注记可以缺失）。增量只在用户移动相机后重复 `用户视窗` 行。
 

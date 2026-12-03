@@ -36,15 +36,19 @@ export interface FeatureInspection {
  * @returns the value, ellipsized past {@link MAX_POPUP_VALUE_CHARS} code points.
  */
 export function popupValueOf(value: string): string {
-  const chars = [...value]
+  const chars = Array.from(value)
   return chars.length > MAX_POPUP_VALUE_CHARS ? `${chars.slice(0, MAX_POPUP_VALUE_CHARS - 1).join('')}…` : value
 }
 
 /** Render one scalar attribute as display text (`null` shows as an em dash). */
 function displayOf(value: unknown): string {
   if (value === null || value === undefined) return '—'
+  if (typeof value === 'string') return value
   if (typeof value === 'number') return Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(10)))
-  return String(value)
+  if (typeof value === 'boolean' || typeof value === 'bigint') return String(value)
+  if (typeof value === 'symbol') return value.description ?? 'Symbol'
+  if (typeof value === 'function') return '[Function]'
+  return JSON.stringify(value) ?? '—'
 }
 
 /**

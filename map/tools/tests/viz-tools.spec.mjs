@@ -373,6 +373,23 @@ test('null and out-of-domain values classify into explicit missing/underflow/ove
       'a field with no finite values refuses instead of inventing classes',
     )
     assert.equal(env.rig.state(session).layers.find(layer => layer.id === 'nulls').style, undefined, 'nothing folded onto the layer')
+
+    // viz_create_style still enforces breaks.length >= 1 in decodeVizStyleMeta.
+    const emptyBreaksMeta = {
+      schemaVersion: 1,
+      kind: 'viz-style',
+      tool: 'viz_create_style',
+      styleVersion: 'sty-1@v1',
+      dataRef: registered.resource.ref,
+      field: 'score',
+      unit: '分',
+      measure: 'total',
+      breaks: [],
+      breaksSourceRef: null,
+      artifactRefs: [],
+      limitations: [],
+    }
+    assert.deepEqual(decodeVizStyleMeta(emptyBreaksMeta), { status: 'refused', code: 'invalid-meta' })
   } finally {
     await env.dispose()
   }

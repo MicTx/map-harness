@@ -13,6 +13,7 @@
     { "path": "../../packages/util/brand" },
     { "path": "../../packages/core/session" },
     { "path": "../../packages/session/session-projection" },
-    { "path": "../../packages/credentials/credentials" }
+    { "path": "../../packages/credentials/credentials" },
+    { "path": "../lbs-keyring" }
   ]
 }

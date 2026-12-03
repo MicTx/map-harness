@@ -23,11 +23,11 @@ export {
 }
 
 /**
- * Persisted-state generation of the `mapContainer` unit. Bumped through v22
- * (`dataRef` externalization), discarding incompatible cache rows so old logs
- * refold cleanly from raw session events.
+ * Persisted-state generation of the `mapContainer` unit. Bumped through v23
+ * (canonical key-sorted `stableDigestOf`), discarding incompatible cache rows
+ * so old logs refold cleanly from raw session events.
  */
-export const MAP_PROJECTION_STATE_VERSION = 22
+export const MAP_PROJECTION_STATE_VERSION = 23
 
 /**
  * Wire/protocol version of the durable map `tool/result.meta` record.

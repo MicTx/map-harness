@@ -56,7 +56,11 @@ export type AccessibilityRunStatus =
 /** The terminal statuses; everything else is either live or adjudicated unknown. */
 const TERMINAL_STATUSES: readonly AccessibilityRunStatus[] = ['partial', 'succeeded', 'failed', 'cancelled', 'outcomeUnknown']
 
-/** True when one status is terminal. */
+/**
+ * True when one status is terminal.
+ * @param status - the run status to inspect.
+ * @returns `true` if the status is terminal and no further transitions occur.
+ */
 export function isTerminalStatus(status: AccessibilityRunStatus): boolean {
   return TERMINAL_STATUSES.includes(status)
 }
@@ -233,7 +237,11 @@ function adjudicateOrphans(db: DatabaseSync, epoch: number): void {
   }
 }
 
-/** Sweep helper exposed for recovery tests: rerun the orphan adjudication explicitly. */
+/**
+ * Sweep helper exposed for recovery tests: rerun the orphan adjudication explicitly.
+ * @param store - the open run store to scan for dead-epoch runs.
+ * @returns the run ids adjudicated as `outcomeUnknown`.
+ */
 export function sweepOrphans(store: AccessibilityRunStore): readonly string[] {
   const orphans = store.db.prepare(
     'SELECT run_id FROM accessibility_runs WHERE status IN (\'queued\', \'running\', \'cancelRequested\') AND (worker_epoch IS NULL OR worker_epoch < ?)',
@@ -337,6 +345,11 @@ export class AccessibilityRunService {
     return this.store.epoch
   }
 
+  /** Whether this run service has begun or completed disposal. */
+  get isDisposed(): boolean {
+    return this.disposed
+  }
+
   /**
    * Submit one spec for execution. The spec is validated first, the run row
    * is persisted in one transaction, and only then does the worker start —
@@ -386,7 +399,21 @@ export class AccessibilityRunService {
       }
       throw new AccessibilityError('ACCESS_IO', `run row could not be persisted: ${String(error)}`)
     }
-    this.startWorker(runId, input.buildCompute(input.spec))
+    let compute: RunCompute
+    try {
+      compute = input.buildCompute(input.spec)
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error)
+      const code = error instanceof AccessibilityError ? error.code : 'ACCESS_IO'
+      try {
+        const applied = this.transition(runId, ['queued'], 'failed', null)
+        if (applied) appendDiagnostic(this.store.db, runId, code, message)
+      } catch (secondary: unknown) {
+        console.warn?.(`accessibility runs: failure transition could not be written: ${String(secondary)}`)
+      }
+      throw error
+    }
+    this.startWorker(runId, compute)
     return {
       runId,
       operationRef: input.operationRef,
@@ -458,6 +485,8 @@ export class AccessibilityRunService {
 
   /**
    * Read one run without re-executing anything.
+   * @param runId - the durable run id to look up.
+   * @returns the persisted run record.
    * @throws {AccessibilityError} `ACCESS_NOT_FOUND` for an unknown runId.
    */
   get(runId: string): AccessibilityRunRecord {
@@ -466,7 +495,11 @@ export class AccessibilityRunService {
     return decodeRow(row)
   }
 
-  /** Read one run by its operation identity, or `undefined`. */
+  /**
+   * Read one run by its operation identity, or `undefined`.
+   * @param operationRef - the session-derived operation identity.
+   * @returns the matching run record, or `undefined` when absent.
+   */
   byOperationRef(operationRef: RunOperationRef): AccessibilityRunRecord | undefined {
     const row = this.store.db.prepare('SELECT * FROM accessibility_runs WHERE operation_ref = ?').get(operationRef) as LiveRow | undefined
     return row === undefined ? undefined : decodeRow(row)
@@ -478,6 +511,8 @@ export class AccessibilityRunService {
    * (stop at a checkpoint) or its real terminal outcome (completed first).
    * Cancelling an unknown run fails loud; cancelling a terminal run is a
    * no-op that returns its current record.
+   * @param runId - the durable run id to cancel.
+   * @returns the updated run record after applying the cancel request.
    */
   cancel(runId: string): AccessibilityRunRecord {
     const current = this.get(runId)

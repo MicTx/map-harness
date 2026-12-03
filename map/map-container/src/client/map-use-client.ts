@@ -13,6 +13,7 @@ import type {
   MapInteractionOutcome,
 } from '../interaction-protocol.ts'
 import type { MapObservationRecord, ObservationCamera } from '../observation-protocol.ts'
+import { postTerminalRequest } from './terminal-post.ts'
 
 /** The live-view identity compared with one observation. */
 export interface LiveMapUseFence {
@@ -33,7 +34,12 @@ function near(left: number, right: number): boolean {
   return left === right || Math.abs(left - right) <= 1e-9 * Math.max(1, Math.abs(left), Math.abs(right))
 }
 
-/** Compare one live camera with the observation's recorded camera. */
+/**
+ * Compare one live camera with the observation's recorded camera.
+ * @param actual - live view camera snapshot, or `null` when unreadable.
+ * @param expected - observation's recorded camera snapshot, or `null`.
+ * @returns `true` when mode, WKID, scale, rotation, zoom, center, extent, and padding match within tolerance.
+ */
 export function cameraMatchesObservation(actual: ObservationCamera | null, expected: ObservationCamera | null): boolean {
   if (actual === null || expected === null) return actual === expected
   return actual.mode === expected.mode
@@ -50,6 +56,9 @@ export function cameraMatchesObservation(actual: ObservationCamera | null, expec
  * Decide why the live view no longer matches the observation. Gesture epoch
  * changes are user takeover; camera-epoch-only changes are programmatic or
  * foreign camera moves and report a stale observation instead.
+ * @param observation - frozen observation record referenced by the interaction request.
+ * @param live - live view fence sampled immediately before executing or submitting.
+ * @returns decline code when mismatched, or `null` when the fence still holds.
  */
 export function fenceRefusalOf(
   observation: MapObservationRecord,
@@ -69,26 +78,16 @@ export function fenceRefusalOf(
 }
 
 /** Post one terminal interaction action without extending its deadline. */
-async function postTerminal(body: unknown, expiresAtMs: number): Promise<Response | undefined> {
-  const remaining = expiresAtMs - Date.now()
-  if (remaining <= 0) return undefined
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(new DOMException('map use deadline expired', 'TimeoutError')), remaining)
-  try {
-    return await fetch('/api/map/use', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    })
-  } catch {
-    return undefined
-  } finally {
-    clearTimeout(timer)
-  }
+function postTerminal(body: unknown, expiresAtMs: number): Promise<Response | undefined> {
+  return postTerminalRequest('/api/map/use', body, expiresAtMs, 'map use deadline expired')
 }
 
-/** Claim one interaction fence. */
+/**
+ * Claim one interaction fence.
+ * @param identity - session, call, sequence, and absolute deadline.
+ * @param signal - cancellation signal for the claim request.
+ * @returns claim status and opaque token when claimed.
+ */
 export async function claimMapUse(
   identity: { readonly sessionId: string; readonly callId: string; readonly requestSeq: number; readonly expiresAtMs: number },
   signal: AbortSignal,
@@ -113,7 +112,13 @@ export async function claimMapUse(
   }
 }
 
-/** Submit one validated outcome for a claimed fence. */
+/**
+ * Submit one validated outcome for a claimed fence.
+ * @param identity - session, call, sequence, and claim token.
+ * @param outcome - validated interaction outcome payload.
+ * @param signal - cancellation signal for the submit request.
+ * @returns `true` when the host accepted the outcome.
+ */
 export async function submitMapUse(
   identity: { readonly sessionId: string; readonly callId: string; readonly requestSeq: number; readonly token: string },
   outcome: MapInteractionOutcome,
@@ -132,7 +137,14 @@ export async function submitMapUse(
   }
 }
 
-/** Decline one claimed fence with an authored reason. */
+/**
+ * Decline one claimed fence with an authored reason.
+ * @param identity - session, call, and request sequence.
+ * @param token - claim token issued for the request.
+ * @param code - authored decline code.
+ * @param expiresAtMs - request deadline in epoch milliseconds.
+ * @returns `true` when the decline was accepted by the host.
+ */
 export async function declineMapUse(
   identity: { readonly sessionId: string; readonly callId: string; readonly requestSeq: number },
   token: string,
@@ -145,7 +157,13 @@ export async function declineMapUse(
   return response?.ok === true
 }
 
-/** Cancel a claimed fence after an unexpected local failure. */
+/**
+ * Cancel a claimed fence after an unexpected local failure.
+ * @param identity - session, call, and request sequence.
+ * @param token - claim token issued for the request.
+ * @param expiresAtMs - request deadline in epoch milliseconds.
+ * @returns `true` when the cancellation was accepted by the host.
+ */
 export async function cancelMapUse(
   identity: { readonly sessionId: string; readonly callId: string; readonly requestSeq: number },
   token: string,
@@ -155,7 +173,12 @@ export async function cancelMapUse(
   return response?.ok === true
 }
 
-/** Persist a user takeover for the exact trusted turn. */
+/**
+ * Persist a user takeover for the exact trusted turn.
+ * @param sessionId - owning Session identifier.
+ * @param turnStartSeq - starting sequence of the active turn.
+ * @returns `true` when the host recorded the stop signal.
+ */
 export async function stopMapUseTurn(sessionId: string, turnStartSeq: number): Promise<boolean> {
   const response = await postTerminal({ action: 'stop', sessionId, turnStartSeq }, Date.now() + 5000)
   return response?.ok === true

@@ -2,7 +2,7 @@
  * Fixed ArcGIS Wayback release selection from the plugin-owned catalog snapshot.
  * @module @map-harness/map-container/client/wayback-panel
  */
-import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import type { BasemapSource } from '@map-harness/map-layers'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
@@ -41,6 +41,7 @@ const NO_SNAPSHOT: WaybackCatalogSnapshot = Object.freeze({
   phase: 'empty', releases: Object.freeze([]), fetchedAt: null, digest: null, refreshing: false, reason: null,
 })
 const noSubscription = (): (() => void) => () => {}
+const getNoSnapshot = (): WaybackCatalogSnapshot => NO_SNAPSHOT
 const noRefresh = (): void => {}
 
 /**
@@ -51,7 +52,15 @@ const noRefresh = (): void => {}
  * @returns the current catalog view.
  */
 export function useWaybackCatalog(owner: WaybackCatalogOwner | undefined, enabled: boolean): WaybackCatalogView {
-  const snapshot = useSyncExternalStore(owner?.subscribe ?? noSubscription, owner?.getSnapshot ?? (() => NO_SNAPSHOT))
+  const subscribe = useCallback(
+    (listener: () => void): (() => void) => (owner === undefined ? noSubscription() : owner.subscribe(listener)),
+    [owner],
+  )
+  const getSnapshot = useCallback(
+    (): WaybackCatalogSnapshot => (owner === undefined ? getNoSnapshot() : owner.getSnapshot()),
+    [owner],
+  )
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot)
   useEffect(() => {
     if (owner === undefined || !enabled) return
     const refreshWhenStale = (): void => { void owner.ensureFresh() }
@@ -75,7 +84,11 @@ export function useWaybackCatalog(owner: WaybackCatalogOwner | undefined, enable
   }
 }
 
-/** Render the catalog as one selector; a release choice is admitted by the caller before it becomes a change. */
+/**
+ * Render the catalog as one selector; a release choice is admitted by the caller before it becomes a change.
+ * @param props - current release, catalog view, pending/failure state, and selection callbacks.
+ * @returns Wayback catalog selector element.
+ */
 export function WaybackPanel({ current, catalog, busy, pendingReleaseId, failure, t, onSelect, onClear }: WaybackPanelProps): ReactNode {
   const currentReleaseId = current?.id === 'esri-wayback' ? current.release.version ?? '' : ''
   const shownReleaseId = pendingReleaseId === null ? currentReleaseId : String(pendingReleaseId)

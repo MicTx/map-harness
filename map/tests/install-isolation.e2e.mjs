@@ -10,6 +10,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import test from 'node:test'
 import { readMapInstance, resolveMapInstance } from '../bin/instance-home.mjs'
 import { probeInstanceLock } from '../bin/instance-lock.mjs'
+import { trackedTmpDir } from './support/reliability.mjs'
 
 const repo = realpathSync(resolve(import.meta.dirname, '../..'))
 const requireBrowser = createRequire(join(repo, 'map/spatial-accessibility/package.json'))
@@ -21,16 +22,17 @@ const fixtureResponse = 'The isolation fixture is ready.'
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const redact = text => text.replace(/([?&]token=)[^\s"&]+/gu, '$1<redacted>')
 
-/** Include directory entries and symlink destinations without following projected package links. */
-/** The active spec package directory under `.spec/specs/`, from the bound `spec/<slug>` branch or the sole active package. */
-function packageDir(root) {
-  const specs = join(root, '.spec', 'specs')
-  const branch = spawnSync('git', ['branch', '--show-current'], { cwd: root, encoding: 'utf8' }).stdout.trim()
-  const fromBranch = branch.startsWith('spec/') ? branch.slice('spec/'.length) : ''
-  if (fromBranch !== '' && existsSync(join(specs, fromBranch))) return join(specs, fromBranch)
-  const active = readdirSync(specs, { withFileTypes: true }).filter(entry => entry.isDirectory() && entry.name !== 'archive')
-  if (active.length !== 1) throw new Error(`the isolation e2e needs exactly one active spec package under ${specs}; found ${active.length}`)
-  return join(specs, active[0].name)
+/** Resolve an isolated evidence directory outside the checkout unless explicitly overridden. */
+function evidenceLocation(t) {
+  const override = process.env.MAPHARNESS_ISOLATION_EVIDENCE_DIR?.trim()
+  if (override) {
+    const dir = join(resolve(override), `browser-${Date.now()}-${process.pid}`)
+    mkdirSync(dir, { recursive: true })
+    return dir
+  }
+  const tracked = trackedTmpDir('install-isolation-evidence')
+  t.after(() => tracked.dispose())
+  return tracked.path
 }
 
 function fingerprint(directory) {
@@ -308,8 +310,7 @@ test('real Chromium keeps DSH → Map A → Map B → A isolated on one origin a
   mkdirSync(join(userHome, 'tmp'), { recursive: true })
   const work = join(root, 'workspace')
   mkdirSync(work)
-  const evidence = join(packageDir(repo), 'evidence', `browser-${Date.now()}-${process.pid}`)
-  mkdirSync(evidence, { recursive: true })
+  const evidence = evidenceLocation(t)
   const report = { runner: 'built-cli-with-source-map-prelude', browser: 'Chromium', platform: process.platform,
     outcome: 'running', flows: [], screenshots: [], pageErrors: [], limitations: [
       'Runs the built CLI/Web artifacts through the source Map preload wrapper; it is not a native SEA or Windows qualification.',
@@ -555,7 +556,7 @@ test('real Chromium keeps DSH → Map A → Map B → A isolated on one origin a
   } finally {
     report.services = services.map(service => ({ pid: service.child.pid, logs: service.logs() }))
     writeFileSync(join(evidence, 'flow.json'), JSON.stringify(report, null, 2) + '\n')
-    console.log(`browser isolation evidence: ${relative(repo, evidence)}`)
+    console.log(`browser isolation evidence: ${evidence}`)
     await shutdown()
   }
 })

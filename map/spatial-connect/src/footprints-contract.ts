@@ -19,6 +19,7 @@ export type FootprintErrorCode =
 
 /** A footprint retrieval refusal with a machine-readable code. */
 export class FootprintError extends Error {
+  /** Machine-readable footprint refusal code. */
   readonly code: FootprintErrorCode
   /**
    * @param code - failure category.

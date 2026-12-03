@@ -8,6 +8,7 @@
     "src"
   ],
   "references": [
-    { "path": "../../packages/util/brand/tsconfig.json" }
+    { "path": "../../packages/util/brand/tsconfig.json" },
+    { "path": "../spatial-viz" }
   ]
 }

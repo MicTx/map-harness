@@ -21,14 +21,15 @@ import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { CatalogError, MAX_REGISTER_BYTES, parseCatalogRef } from '@map-harness/spatial-catalog'
-import { catalogServiceOf, requirePendingPublish } from './catalog-tools.ts'
+import { assertValidRetryOf, catalogServiceOf, requirePendingPublish } from './catalog-tools.ts'
+import { decodeJsonParam } from './json-param.ts'
 import {
   FEATURE_REF_INPUT_SCHEMA,
   versionedFeatureOf,
   type FeatureRefInput,
   type VersionedFeature,
 } from './ref-input.ts'
-import { loadGeoJson, type GeoSource, type LoadedGeoData } from './geo-source.ts'
+import { loadGeoJson, loadGeoJsonString, type GeoSource, type LoadedGeoData } from './geo-source.ts'
 import {
   GEO_META_KIND,
   buildGeoAnalysisMeta,
@@ -143,15 +144,16 @@ export const geoBuffer = defineTool({
       retry_of?: number
     }
     if (retryOf !== undefined) {
+      const validatedRetryOf = assertValidRetryOf(retryOf)
       // retryOf returns the original published artifact as-is: the path is
       // never re-read and no geometry is recomputed; product metrics derive
       // from the stored bytes.
       const session = sessionForPublish(exec)
       const catalog = catalogServiceOf(exec)
       requirePendingPublish(exec, catalog, session, 'geo_buffer')
-      const published = await catalog.lookupPublication('artifact', retryOf)
+      const published = await catalog.lookupPublication('artifact', validatedRetryOf)
       if (published === undefined) {
-        throw new CatalogError('CATALOG_OPERATION_NOT_PUBLISHED', `call seq ${retryOf} has no published artifact in this session`)
+        throw new CatalogError('CATALOG_OPERATION_NOT_PUBLISHED', `call seq ${validatedRetryOf} has no published artifact in this session`)
       }
       const { artifact, bytes } = await catalog.readArtifactBytes(published.resultRef, catalog.deploymentDomain())
       const product = JSON.parse(Buffer.from(bytes).toString('utf8')) as { features: Array<{ geometry: { coordinates?: unknown } }> }
@@ -290,7 +292,7 @@ export const geoBuffer = defineTool({
 function sessionForPublish(exec: ToolRunContext): Session {
   const session = exec.agent?.session
   if (session === undefined || typeof session.id !== 'string') {
-    throw new Error('publishing geo tools require an agent session caller')
+    throw new SpatialError('INVALID_ARGUMENT', 'publishing geo tools require an agent session caller')
   }
   return session
 }
@@ -840,7 +842,7 @@ export const geoPointLineDistance = defineTool({
       throw new SpatialError('GEOMETRY_UNSUPPORTED', `line input must be a LineString feature; got ${lineFeature.geometry?.type ?? 'no geometry'}`)
     }
     const nearest = nearestPointOnLine(lineFeature as never, pointFeature as never, { units: 'kilometers' })
-    const km = nearest.properties.dist as number
+    const km = nearest.properties.pointDistance
     const limitations = [
       'the distance is the true shortest point-to-segment distance along the line, never an endpoint distance',
       'distances are the turf planar-over-local scale approximation',
@@ -851,7 +853,7 @@ export const geoPointLineDistance = defineTool({
     return {
       distance_m: round6(km * 1000),
       nearest_point: (nearest.geometry.coordinates as number[]).map(round6) as [number, number],
-      nearest_index_on_line: nearest.properties.index,
+      nearest_index_on_line: nearest.properties.segmentIndex,
       ...(point.kind === 'path' ? { point_feature_index: point.index } : { point_resource_ref: point.consumed.resourceRef, point_feature_ref: point.consumed.featureRef }),
       ...(line.kind === 'path' ? { line_feature_index: line.index } : { line_resource_ref: line.consumed.resourceRef, line_feature_ref: line.consumed.featureRef }),
       status: 'succeeded',
@@ -997,7 +999,8 @@ async function geoContourBody(exec: ToolRunContext, args: Record<string, unknown
     throw new SpatialError('INVALID_ARGUMENT', 'give exactly one source: path or ref')
   }
   if (typeof field !== 'string' || field.length === 0) throw new SpatialError('INVALID_ARGUMENT', 'field is required')
-  const breakValues = Array.isArray(breaks) ? breaks.map(Number) : undefined
+  const decodedBreaks = decodeJsonParam(breaks, 'breaks')
+  const breakValues = Array.isArray(decodedBreaks) ? decodedBreaks.map(Number) : undefined
   const breaksValid = breakValues !== undefined && breakValues.length > 0 && breakValues.length <= 12
     && breakValues.every(value => Number.isFinite(value))
     && breakValues.every((value, at) => at === 0 || value > (breakValues[at - 1] as number))
@@ -1013,7 +1016,10 @@ async function geoContourBody(exec: ToolRunContext, args: Record<string, unknown
     const catalog = catalogServiceOf(exec)
     const resolved = await catalog.resolve({ ref, authorization: catalog.deploymentDomain() })
     const bytes = await catalog.readResourceBytes(ref, catalog.deploymentDomain(), MAX_REGISTER_BYTES)
-    collection = JSON.parse(Buffer.from(bytes.bytes).toString('utf8'))
+    collection = loadGeoJsonString(bytes.bytes, resolved.resource.nativeCrs) as {
+      type: 'FeatureCollection'
+      features: Feature<Geometry, GeoJsonProperties>[]
+    }
     inputIdentity = { resourceRef: ref, featureRef: 'collection', crs: resolved.resource.nativeCrs, featureIndex: 0 }
   } else {
     const source: GeoSource = crs === undefined ? { path: path as string } : { path: path as string, crs }

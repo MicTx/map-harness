@@ -7,8 +7,14 @@ import * as nativeToolExecutor from '../../../packages/core/tool-executor-native
 import { executeModelToolFixture } from '../../../packages/test-support/tool-testkit/lib/index.js'
 import { ToolCallId } from '../../../packages/llm/llm/lib/index.js'
 import * as directTools from '../src/a-index.ts'
+import * as mcpEntry from '../src/mcp.ts'
 import { createSpatialMcpToolDefinitions } from '../src/mcp-tools.ts'
+import { ARCGIS_MCP_SERVICE } from '../src/mcp-service.ts'
+import { jsonSchemaNodeToZod } from '../src/schema-registry.ts'
+import { SpatialError } from '../src/spatial-errors.ts'
 import { SPATIAL_MCP_TOOL_NAMES, spatialToolOf } from '../src/spatial-catalog.ts'
+import { CORE_SPATIAL_TOOL_NAMES, SPATIAL_TOOL_CALL_NAME, SPATIAL_TOOL_SEARCH_NAME } from '../src/tool-discovery.ts'
+import { resolveMapReadSession } from '../src/team-scope.ts'
 
 test('direct registration and reload expose the complete spatial MCP catalog', async () => {
   const ctx = new Context()
@@ -382,4 +388,121 @@ test('MCP map adapter refuses task-required tools at definition time', () => {
   } finally {
     void ctx.fiber.dispose()
   }
+})
+
+test('SpatialError sets name, resolveMapReadSession throws SpatialError, and MCP wrapper preserves error codes', async () => {
+  const err = new SpatialError('CRS_UNKNOWN', 'bad crs')
+  assert.equal(err.name, 'SpatialError')
+  assert.equal(err.code, 'CRS_UNKNOWN')
+
+  assert.throws(
+    () => resolveMapReadSession({}),
+    thrown => thrown instanceof SpatialError && thrown.name === 'SpatialError' && thrown.code === 'INVALID_ARGUMENT',
+  )
+
+  const ctx = new Context()
+  try {
+    const service = {
+      catalog: () => [geoDescriptor],
+      async callTool() {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'CRS_UNKNOWN: unsupported CRS EPSG:9999' }],
+          _meta: {
+            error: {
+              name: 'SpatialError',
+              code: 'CRS_UNKNOWN',
+              message: 'CRS_UNKNOWN: unsupported CRS EPSG:9999',
+            },
+          },
+        }
+      },
+    }
+    const [tool] = createSpatialMcpToolDefinitions(ctx, service)
+    await assert.rejects(
+      () => tool.execute({ path: 'a.geojson' }, { signal: new AbortController().signal }),
+      thrown => thrown instanceof SpatialError
+        && thrown.name === 'SpatialError'
+        && thrown.code === 'CRS_UNKNOWN'
+        && thrown.message === 'CRS_UNKNOWN: unsupported CRS EPSG:9999',
+    )
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+test('a-index binds late ARCGIS_MCP_SERVICE without duplicates and mcp entrypoint supports compact surface + telemetry', async () => {
+  const ctx = new Context()
+  try {
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(nativeToolExecutor)
+
+    const fiber = await ctx.plugin(directTools, { toolSurface: 'compact' })
+    const lateCalls = []
+    const telemetrySamples = []
+    const unprovideObs = ctx.reflect.provide('spatialObservability', {
+      recordOperation(sample) {
+        telemetrySamples.push(sample)
+      },
+    })
+    const lateService = {
+      catalog: () => SPATIAL_MCP_TOOL_NAMES.map(name => ({
+        name,
+        description: `MCP ${name}`,
+        inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+      })),
+      async callTool(name, args) {
+        lateCalls.push({ name, args })
+        return { content: [{ type: 'text', text: '{"ok":true}' }], structuredContent: { ok: true } }
+      },
+    }
+    const unprovideMcp = ctx.reflect.provide(ARCGIS_MCP_SERVICE, lateService)
+    const stateResult = await executeModelToolFixture(ctx, {
+      agent: { ctx, session: { id: 'late-mcp-session' } },
+      name: 'map_get_state',
+      arguments: {},
+      callId: ToolCallId('late-1'),
+      signal: AbortSignal.timeout(5_000),
+    })
+    assert.equal(stateResult.isError, false)
+    assert.equal(lateCalls.length, 1)
+    assert.equal(lateCalls[0].name, 'map_get_state')
+    assert.ok(telemetrySamples.some(s => s.plane === 'render' && s.outcome === 'succeeded'))
+    await fiber.dispose()
+    unprovideMcp()
+
+    const unprovideMcp2 = ctx.reflect.provide(ARCGIS_MCP_SERVICE, lateService)
+    const mcpFiber = await ctx.plugin(mcpEntry, { toolSurface: 'compact' })
+    // Verify compact mcp entrypoint exposes 21 core tools + search + call.
+    const compactNames = ctx.tools.schemas().map(tool => tool.name).sort()
+    assert.deepEqual(compactNames, [...CORE_SPATIAL_TOOL_NAMES, SPATIAL_TOOL_SEARCH_NAME, SPATIAL_TOOL_CALL_NAME].sort())
+    await mcpFiber.dispose()
+    unprovideMcp2()
+    unprovideObs()
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+test('jsonSchemaNodeToZod preserves numeric/string/array bounds, pattern, title, and object additionalProperties', () => {
+  const boundedObj = jsonSchemaNodeToZod({
+    type: 'object',
+    title: 'BoundedObject',
+    properties: {
+      code: { type: 'string', minLength: 2, maxLength: 6, pattern: '^[A-Z]+$' },
+      score: { type: 'number', minimum: 0, maximum: 10 },
+      tags: { type: 'array', items: { type: 'integer', minimum: 1 }, minItems: 1, maxItems: 3 },
+    },
+    required: ['code', 'score', 'tags'],
+    additionalProperties: { type: 'number', minimum: 5 },
+  })
+  assert.equal(boundedObj.safeParse({ code: 'AB', score: 5, tags: [1], extra: 6 }).success, true)
+  assert.equal(boundedObj.safeParse({ code: 'A', score: 5, tags: [1] }).success, false)
+  assert.equal(boundedObj.safeParse({ code: 'ab', score: 5, tags: [1] }).success, false)
+  assert.equal(boundedObj.safeParse({ code: 'AB', score: 11, tags: [1] }).success, false)
+  assert.equal(boundedObj.safeParse({ code: 'AB', score: 5, tags: [] }).success, false)
+  assert.equal(boundedObj.safeParse({ code: 'AB', score: 5, tags: [0] }).success, false)
+  assert.equal(boundedObj.safeParse({ code: 'AB', score: 5, tags: [1, 2, 3, 4] }).success, false)
+  assert.equal(boundedObj.safeParse({ code: 'AB', score: 5, tags: [1], extra: 4 }).success, false)
 })

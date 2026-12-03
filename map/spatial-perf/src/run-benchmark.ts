@@ -314,15 +314,18 @@ function calibrationReportOf(
   workDigest: string,
 ): PerfCalibrationReport {
   const sections = Object.fromEntries(PERF_CALIBRATION_SPEC.map(spec => {
-    const sectionReadings = readings
+    const sectionWorkloads = new Set<string>(
+      PERF_CALIBRATION_PAIRS.filter(pair => pair.section === spec.section).map(pair => pair.workload),
+    )
+    const sectionReadings = readings.filter(reading => sectionWorkloads.has(reading.workload))
     const rates = sectionReadings.map(reading => reading.unitsPerSecond)
-    const minimum = Math.min(...rates)
-    const maximum = Math.max(...rates)
+    const minimum = rates.length === 0 ? 0 : Math.min(...rates)
+    const maximum = rates.length === 0 ? 0 : Math.max(...rates)
     return [spec.section, {
       units: spec.batchUnits * spec.batches,
       batches: spec.batches,
       medianUnitsPerSecond: medianOf([...rates].sort((a, b) => a - b)),
-      readingSpreadRatio: maximum / minimum,
+      readingSpreadRatio: minimum <= 0 ? 0 : maximum / minimum,
       workDigest,
     }]
   })) as PerfCalibrationReport['sections']

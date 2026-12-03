@@ -9,8 +9,8 @@
 
 ## 同源 HTTP 路由与严格 CSP
 
-- `@map-harness/arcgis-mcp` 插件挂接宿主 `connection` 服务注册 `GET /api/map/mcp-apps`（`MAP_MCP_APPS_ROUTE`）：不带 `uri` 查询参数返回包含路由、CSP 策略、允许只读工具名单与 `apps` 清单的 JSON（`200`）；带 `?uri=ui://map-harness/map-state-viewer` 返回携带 `Content-Type: text/html;profile=mcp-app; charset=utf-8`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store` 的只读 HTML 查看器；未知 `uri` 返回 `404`；非 `GET`/`HEAD` 请求返回 `405`。
-- 严格内容安全策略 `MCP_APP_CSP_HEADER` 锁定为 `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`，并在 HTTP 响应头与 HTML `<meta>` 标签双重声明，阻止跨源脚本、表单提交与数据外泄。
+- `@map-harness/arcgis-mcp` 插件挂接宿主 `connection` 服务注册 `GET/HEAD /api/map/mcp-apps`（`MAP_MCP_APPS_ROUTE`）：不带 `uri` 查询参数返回包含路由、CSP 策略、允许只读工具名单与 `apps` 清单的 JSON（`200`）；带 `?uri=ui://map-harness/map-state-viewer` 返回携带 `Content-Type: text/html;profile=mcp-app; charset=utf-8`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store` 的只读 HTML 查看器；未知 `uri` 返回 `404`；`HEAD` 请求返回与对应 `GET` 相同的状态码和响应头且响应体为空；非 `GET`/`HEAD` 请求返回 `405`。
+- 严格内容安全策略 `MCP_APP_CSP_HEADER` 锁定为 `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`（`script-src` 不含 `'unsafe-inline'`），实际渲染时由 `buildMcpAppCspHeader(nonce)` 为每次响应生成随机 `'nonce-<random>'` 并写入 `script-src`，同时在 HTTP 响应头与 HTML `<meta>` 标签双重声明，阻止跨源脚本、表单提交与数据外泄。
 
 ## 只读工具桥与写操作拒绝
 

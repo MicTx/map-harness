@@ -34,7 +34,7 @@
  *
  * @module @map-harness/spatial-accessibility/tianditu
  */
-import { AccessibilityError, type AccessibilityErrorCode } from './errors.ts'
+import { AccessibilityError, redactCredentialText, rethrowSanitizedTransportError, type AccessibilityErrorCode } from './errors.ts'
 import { sha256Hex, type ExtentBox, type LonLat, type TravelMode } from './contract.ts'
 import type { NetworkProvider, NetworkNode, PoiPage } from './network.ts'
 
@@ -275,6 +275,25 @@ function failureKindOf(text: string): TiandituFailureKind {
   return 'unexpected'
 }
 
+/** Wait up to `ms` milliseconds, rejecting immediately with an AbortError if `signal` aborts. */
+async function sleepAbortable(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  signal?.throwIfAborted()
+  await new Promise<void>((resolve, reject) => {
+    let onAbort: (() => void) | undefined
+    const timer = setTimeout(() => {
+      if (onAbort !== undefined) signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    if (signal !== undefined) {
+      onAbort = () => {
+        clearTimeout(timer)
+        reject(signal.reason instanceof Error ? signal.reason : new DOMException('The operation was aborted', 'AbortError'))
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+  })
+}
+
 /** Build the accessibility failure for one vendor body (no key material ever enters the text). */
 function vendorFailure(text: string): AccessibilityError {
   const kind = failureKindOf(text)
@@ -349,19 +368,28 @@ export function createTiandituNetworkProvider(config: TiandituProviderConfig): N
     const requestSignal = signal === undefined
       ? AbortSignal.timeout(timeoutMs)
       : AbortSignal.any([AbortSignal.timeout(timeoutMs), signal])
-    const response = await doFetch(`${baseUrl}/drive?${params.toString()}`, { signal: requestSignal })
-    const text = await response.text()
-    if (!response.ok) {
+    let responseOk: boolean
+    let responseStatus: number
+    let text: string
+    try {
+      const response = await doFetch(`${baseUrl}/drive?${params.toString()}`, { signal: requestSignal })
+      responseOk = response.ok
+      responseStatus = response.status
+      text = await response.text()
+    } catch (error: unknown) {
+      rethrowSanitizedTransportError('tianditu', error, config.apiKey, signal)
+    }
+    if (!responseOk) {
       // The live service folds an invalid `tk` into HTTP 400 with JSON code
       // 308011 ("请求参数非法长度或不合规"); the key is the only caller-variable
       // parameter, so that form is a credential refusal, not a transport fault.
-      if (response.status === 400 && text.includes('308011')) {
+      if (responseStatus === 400 && text.includes('308011')) {
         throw new AccessibilityError('PERMISSION_DENIED', `tianditu rejected the credential (http 400, vendor code 308011)`)
       }
-      const code = response.status === 401 || response.status === 403
+      const code = responseStatus === 401 || responseStatus === 403
         ? 'PERMISSION_DENIED'
-        : response.status === 429 ? 'RATE_LIMITED' : 'TEMPORARILY_UNAVAILABLE'
-      throw new AccessibilityError(code, `tianditu transport answered http ${response.status}`)
+        : responseStatus === 429 ? 'RATE_LIMITED' : 'TEMPORARILY_UNAVAILABLE'
+      throw new AccessibilityError(code, `tianditu transport answered http ${responseStatus}`)
     }
     const parsed = parseDriveXml(text)
     if (parsed !== undefined) return parsed
@@ -370,7 +398,7 @@ export function createTiandituNetworkProvider(config: TiandituProviderConfig): N
     if (/<result[^>]*>\s*<\/result>/.test(text)) {
       throw new AccessibilityError('ACCESS_NOT_FOUND', 'tianditu returned an empty driving plan (no routable path between the points)')
     }
-    throw vendorFailure(text.replaceAll(config.apiKey, '[redacted]'))
+    throw vendorFailure(redactCredentialText(text, config.apiKey))
   }
 
   /** Refuse barrier segments loudly: the vendor takes no barrier input (declared shrink). */
@@ -415,7 +443,7 @@ export function createTiandituNetworkProvider(config: TiandituProviderConfig): N
         // Vendor pacing: the drive service throttles bursts (a ~290-node
         // sweep at full speed trips TEMPORARILY_UNAVAILABLE mid-area); a
         // fixed inter-call rest keeps the whole sweep inside the quota.
-        await new Promise(resolve => setTimeout(resolve, TIANDITU_SWEEP_PACE_MS))
+        await sleepAbortable(TIANDITU_SWEEP_PACE_MS, options.signal)
         options.signal?.throwIfAborted()
         try {
           const route = await vendorDrive(origin, [node.lon, node.lat], options.mode, options.signal)

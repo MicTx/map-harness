@@ -67,6 +67,11 @@ test('palette indices stay in range and shading darkens deterministically', () =
   assert.equal(dark, '#808080')
   assert.equal(shadeOf('#000000', 0.5), '#000000')
   assert.equal(shadeOf('#4264fb', 0.7), shadeOf('#4264fb', 0.7))
+  assert.equal(shadeOf('#c8c8c8', 2), '#ffffff')
+  assert.equal(shadeOf('#c8c8c8', -1), '#000000')
+  assert.equal(shadeOf('#c8c8c8', 0), '#000000')
+  assert.throws(() => shadeOf('#ffffff', Number.NaN), RangeError)
+  assert.throws(() => shadeOf('#ffffff', Number.POSITIVE_INFINITY), RangeError)
 })
 
 test('auto symbols validate, carry translucent fills, and version-consistently', () => {

@@ -81,7 +81,11 @@ export class ObsFaultMatrix {
    */
   constructor(options: { clock?: () => number; historyCapacity?: number; onInjection?: ObsFaultListener } = {}) {
     this.clock = options.clock ?? (() => Date.now())
-    this.historyCapacity = options.historyCapacity ?? 256
+    const historyCapacity = options.historyCapacity ?? 256
+    if (!Number.isInteger(historyCapacity) || historyCapacity < 1) {
+      throw new Error(`faults historyCapacity must be a positive integer, got ${String(options.historyCapacity)}`)
+    }
+    this.historyCapacity = historyCapacity
     this.onInjection = options.onInjection
   }
 
@@ -105,7 +109,11 @@ export class ObsFaultMatrix {
     })
   }
 
-  /** Whether the point is currently armed (would inject on the next hit). */
+  /**
+   * Whether the point is currently armed (would inject on the next hit).
+   * @param point - the closed fault point to check.
+   * @returns `true` if `point` is armed with remaining injections.
+   */
   isArmed(point: ObsFaultPoint): boolean {
     return this.armed.has(point)
   }
@@ -142,7 +150,10 @@ export class ObsFaultMatrix {
     throw new ObsFaultError(point, armedState.code, message, remaining > 0)
   }
 
-  /** Operator-initiated disarm of one point (recovery without exhausting the count). */
+  /**
+   * Operator-initiated disarm of one point (recovery without exhausting the count).
+   * @param point - the closed fault point to disarm.
+   */
   reset(point: ObsFaultPoint): void {
     this.armed.delete(point)
   }
@@ -152,7 +163,10 @@ export class ObsFaultMatrix {
     this.armed.clear()
   }
 
-  /** The bounded injection record, oldest first (audit evidence). */
+  /**
+   * The bounded injection record, oldest first (audit evidence).
+   * @returns the recorded fault injections.
+   */
   injections(): readonly ObsFaultInjection[] {
     return this.records
   }

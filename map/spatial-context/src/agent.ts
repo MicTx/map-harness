@@ -8,10 +8,12 @@ import z from '@deepseek-ai/schemastery'
 import { resolveBudgetConfig, type BudgetConfig } from './budget.ts'
 import {
   DEFAULT_MAX_RETAINED_OBSERVATIONS,
+  createObservationPruningTracker,
   pruneSupersededObservationImages,
   resolveObservationPruningConfig,
   type ObservationPruningConfig,
   type ObservationPruningSummary,
+  type ObservationPruningTracker,
   type ResolvedObservationPruningConfig,
 } from './observation-pruning.ts'
 import { SPATIAL_CONTEXT_PLUGIN_NAME } from './protocol.ts'
@@ -67,9 +69,16 @@ export const inject: string[] = ['spatialContext']
  * @param ctx - the host fallback or preset scope receiving the listener.
  * @param config - validated plugin config.
  */
-export function apply(ctx: Context, config: SpatialContextAgentConfig): void {
+export function apply(ctx: Context, config: SpatialContextAgentConfig = {}): void {
+  if (typeof config !== 'object' || config === null || Array.isArray(config)) {
+    throw new TypeError('spatial-context/agent config must be a plain object')
+  }
   const budget = resolveBudgetConfig(config.budget)
   const observationPruning = resolveObservationPruningConfig(config.observationPruning)
+  const tracker = createObservationPruningTracker()
+  ctx.effect(() => () => {
+    tracker.clear()
+  }, '@map-harness/spatial-context/agent: pruning-tracker')
   ctx.on('agent/pre-step', async ({ agent, messages, step, signal }, next): Promise<PreStepDecision> => {
     const downstream = await next()
     if (SPATIAL_ADMISSION in downstream) return downstream
@@ -77,8 +86,8 @@ export function apply(ctx: Context, config: SpatialContextAgentConfig): void {
     if (decision.kind === 'reject' || (step === 1 && decision.messages.length === 0)) return decision
     signal.throwIfAborted()
     const frame = ctx.spatialContext.frameOf(agent.session)
-    if (frame === undefined || frame.seenTools.includes('map_observe')) {
-      pruneSupersededObservationImages(agent.session, observationPruning)
+    if (frame === undefined || frame.hasObservedMap) {
+      pruneSupersededObservationImages(agent.session, observationPruning, tracker)
     }
     if (decision.messages.some(message => message.source.kind === 'spatial-context'
       && message.source.plugin === SPATIAL_CONTEXT_PLUGIN_NAME)) return decision
@@ -132,9 +141,11 @@ function resolveMapSession(ctx: Context, agent: { readonly session: Session }): 
 
 export {
   DEFAULT_MAX_RETAINED_OBSERVATIONS,
+  createObservationPruningTracker,
   pruneSupersededObservationImages,
   resolveObservationPruningConfig,
   type ObservationPruningConfig,
   type ObservationPruningSummary,
+  type ObservationPruningTracker,
   type ResolvedObservationPruningConfig,
 }

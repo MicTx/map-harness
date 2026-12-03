@@ -1699,11 +1699,11 @@ test('dense points cluster their unplaced labels; a badge click zooms into its b
   assert.ok(clusters.length > 0, 'unplaced names surface as cluster badges')
   assert.equal(placed + clusters.reduce((total, badge) => total + badge.count, 0), 91,
     'every named point is either placed or counted in a badge')
-  // The overlay lives under the mount holder; the first render binds its click callback.
-  const overlayRoot = domHolder.children?.[0]
+  // Cluster pills live in the accessible sibling container next to the aria-hidden label root.
+  const clusterRoot = domHolder.children?.[1]
   const badgeClick = { target: () => {} }
-  if (overlayRoot !== undefined) {
-    const pill = [...overlayRoot.children].find(child => child.attributes.get('data-map-label-cluster') === '')
+  if (clusterRoot !== undefined) {
+    const pill = [...clusterRoot.children].find(child => child.attributes.get('data-map-label-cluster') === '')
     if (pill !== undefined) badgeClick.target = () => pill.onclick()
   }
   void clicks
@@ -1775,8 +1775,8 @@ test('a badge on a single-row cluster frames a tight box instead of the data bbo
   assert.equal(clusters.length, 1, 'the row collapses into one badge')
   assert.ok(clusters[0].count >= 2, `the row badge covers the dropped labels (${clusters[0].count})`)
   assert.equal(clusters[0].bbox.south, clusters[0].bbox.north, 'the cluster bbox is a zero-height row')
-  const overlayRoot = domHolder.children?.[0]
-  const pill = [...overlayRoot.children].find(child => child.attributes.get('data-map-label-cluster') === '')
+  const clusterRoot = domHolder.children?.[1]
+  const pill = [...clusterRoot.children].find(child => child.attributes.get('data-map-label-cluster') === '')
   const wentTo = recordGoTo(view)
   pill.onclick()
   await wentTo.waitForCalls(1)
@@ -2462,4 +2462,144 @@ test('programmatic camera sync does not create a final user camera write', async
   } finally {
     occurrence.dispose()
   }
+})
+
+test('clearForDestroy removes and destroys all basemap, label, and early source carriers even if map.destroy does not', async t => {
+  resetCaptured()
+  const base = sourceDescriptor('esri-world-imagery', true)
+  const early = waybackDescriptor({
+    releaseId: 12,
+    itemId: '903f0abe9c3b452dafe1ca5b8dd858b9',
+    title: 'World Imagery (Wayback 2014-02-20)',
+    publishedAt: '2014-02-20',
+    layerIdentifier: 'WB_2014_R01',
+    acquiredAt: null,
+  })
+  const descriptor = {
+    ...base,
+    earlyImagery: {
+      source: early,
+      nativeEpoch: '99999999-8888-4777-8666-555555555555',
+      layerKind: 'wmts',
+      transport: 'controlled',
+      resourceHref: '/api/map/sources/resource?role=imagery-overlay&resource=wmts',
+    },
+    display: { labelsVisible: true, recentVisible: true, recentOpacity: 1, earlyVisible: true },
+  }
+  const current = {
+    ...stateOf({
+      imageryDisplay: { labelsVisible: true, recentVisible: true, recentOpacity: 1, earlyVisible: true, earlySource: early },
+      layers: [layer('sites')],
+    }),
+    basemap: sourceCatalog.selection('esri-world-imagery', 'esri-world-boundaries-places').value,
+  }
+  const occurrence = createMapOccurrence(() => current, 'destroy-sources', 'tab', {
+    loadRenderDescriptor: async () => descriptor,
+  })
+  t.after(() => occurrence.dispose())
+  occurrence.mount(holder())
+  await flush()
+  await flush()
+  await flush()
+  const liveMap = captured.maps[0]
+  assert.ok(liveMap.layers.length >= 3, 'basemap, label, and early source carriers are on the map')
+  liveMap.destroy = () => {}
+  captured.destroyedSources.length = 0
+  occurrence.setHighlight('sites', new Set(['f1']))
+  occurrence.setHighlight('sites', new Set(['f1']), 'inspection')
+  occurrence.dispose()
+  assert.equal(captured.destroyedSources.length, 3, 'all 3 source carriers are explicitly destroyed on clearForDestroy')
+})
+
+test('attachGestureView removes previous gesture handles when switching views', async t => {
+  resetCaptured()
+  let current = stateOf({ mode: 'map', revision: 1 })
+  const occurrence = createMapOccurrence(() => current, 'gesture-handles', 'tab')
+  t.after(() => occurrence.dispose())
+  occurrence.mount(holder())
+  await flush()
+  const firstView = captured.mapViews[0]
+  assert.ok(captured.viewEventHandles.some(handle => handle.view === firstView))
+  current = { ...current, mode: 'scene', revision: 2 }
+  occurrence.refresh(current)
+  await flush()
+  assert.equal(captured.viewEventHandles.some(handle => handle.view === firstView), false,
+    'previous view gesture handles are removed before attaching new ones')
+  assert.ok(captured.viewEventHandles.some(handle => handle.view === captured.sceneViews[0]))
+})
+
+test('runMapUse declines without unhandled rejection when aborted while hitFactsAt is pending', async t => {
+  resetCaptured()
+  const savedFetch = globalThis.fetch
+  const rejections = []
+  const onRejection = reason => { rejections.push(reason) }
+  process.on('unhandledRejection', onRejection)
+  t.after(() => {
+    globalThis.fetch = savedFetch
+    process.off('unhandledRejection', onRejection)
+  })
+  let rejectHit
+  let hitStartedResolve
+  const hitStarted = new Promise(resolve => { hitStartedResolve = resolve })
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
+    calls.push({ url: String(url), body })
+    if (body.action === 'claim') {
+      return new Response(JSON.stringify({ status: 'claimed', token: 'tok-1' }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  const current = stateOf({ layers: [layer('sites')] })
+  current.interaction = {
+    ...initialMapInteractionState(),
+    turn: 1,
+    turnStartSeq: 1,
+    open: true,
+    actions: 1,
+    request: {
+      callId: 'call-1',
+      requestSeq: 1,
+      turnStartSeq: 1,
+      observationId: 'obs-1',
+      action: 'click',
+      xPx: 400,
+      yPx: 300,
+      expiresAtMs: Date.now() + 10_000,
+    },
+  }
+  const occurrence = createMapOccurrence(() => current, 'map-use-abort', 'tab')
+  t.after(() => occurrence.dispose())
+  occurrence.mount(holder())
+  await flush()
+  await flush()
+  const receipt = occurrence.getRenderReceipt()
+  assert.equal(receipt.status, 'rendered')
+  const view = captured.mapViews[0]
+  view.hitTest = () => {
+    hitStartedResolve()
+    return new Promise((_resolve, reject) => { rejectHit = reject })
+  }
+  const observation = {
+    observationId: 'obs-1',
+    viewId: receipt.viewId,
+    generation: receipt.generation,
+    mapRevision: 0,
+    cameraEpoch: 0,
+    gestureEpoch: 0,
+    cssViewSize: { width: 800, height: 600 },
+    imageSize: { width: 800, height: 600 },
+    mapContentRect: { x: 0, y: 0, width: 800, height: 600 },
+    camera: null,
+    georeference: { kind: 'affine-2d', coefficients: [0.001, 0, 116.0, 0, -0.001, 40.2] },
+  }
+  const pendingRun = occurrence.runMapUse(current.interaction.request, observation)
+  await Promise.race([hitStarted, pendingRun])
+  assert.ok(rejectHit, 'hitFactsAt must be in flight before aborting')
+  occurrence.stopMapUse(1)
+  await pendingRun
+  rejectHit(new Error('late hit failure'))
+  await flush()
+  assert.equal(rejections.length, 0, 'aborted hitTest never triggers an unhandledRejection')
+  assert.ok(calls.some(call => call.body.action === 'result' && call.body.outcome?.status === 'declined' && call.body.outcome?.code === 'user-interrupted'))
 })

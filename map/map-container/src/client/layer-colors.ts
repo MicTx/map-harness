@@ -25,13 +25,21 @@ const HEATMAP_RAMP_STOPS: Readonly<Record<HeatmapRamp, readonly string[]>> = {
   reds: ['#fff5f0', '#fcbba1', '#fb6a4a', '#cb181d', '#67000d'],
 }
 
-/** Resolve explicit and inferred single-symbol blocks. */
+/**
+ * Resolve explicit and inferred single-symbol blocks.
+ * @param layer - layer identity and optional symbol spec.
+ * @returns resolved single-symbol blocks, or `undefined` for non-single presentations.
+ */
 export function singleSymbolOf(layer: { readonly name: string; readonly id: string; readonly symbol?: SymbolStyle | undefined }): SingleSymbolStyle | undefined {
   if (layer.symbol !== undefined) return layer.symbol.presentation === 'single' ? resolveSingleSymbol(layer.symbol) : undefined
   return inferredSymbolOf(layer.name, layer.id)
 }
 
-/** Index overrides by feature identity; the last entry wins. */
+/**
+ * Index overrides by feature identity; the last entry wins.
+ * @param overrides - feature override table on the layer record.
+ * @returns map from feature id to merged override patch.
+ */
 export function overrideTableOf(overrides: FeatureOverrides | undefined): Map<string, OverridePatch> {
   const table = new Map<string, OverridePatch>()
   for (const entry of overrides?.entries ?? []) {
@@ -40,7 +48,17 @@ export function overrideTableOf(overrides: FeatureOverrides | undefined): Map<st
   return table
 }
 
-/** Resolve the unselected feature color and symbol opacity before layer opacity. */
+/**
+ * Resolve the unselected feature color and symbol opacity before layer opacity.
+ * @param geometry - geometry family being symbolized.
+ * @param style - active classification style, or `null`.
+ * @param classified - classified bucket or category.
+ * @param symbol - single-symbol style overrides, if any.
+ * @param declaredSymbol - whether the layer declared an explicit symbol.
+ * @param override - per-feature override patch, if present.
+ * @param legendColor - fallback legend swatch color, if present.
+ * @returns resolved hex color and opacity.
+ */
 export function featureColorOf(
   geometry: GeometryFamily,
   style: StyleSpec | null,
@@ -59,14 +77,23 @@ export function featureColorOf(
   return { color, opacity }
 }
 
-/** Convert a six-digit color and opacity to the CSS form accepted by ArcGIS and the browser. */
+/**
+ * Convert a six-digit color and opacity to the CSS form accepted by ArcGIS and the browser.
+ * @param color - six-digit hex color string.
+ * @param opacity - opacity in `[0, 1]`.
+ * @returns hex color when `opacity >= 1`, otherwise `rgba(...)`.
+ */
 export function rgbaOf(color: string, opacity: number): string {
   if (opacity >= 1) return color
   const channels = [1, 3, 5].map(at => Number.parseInt(color.slice(at, at + 2), 16))
   return `rgba(${channels[0]}, ${channels[1]}, ${channels[2]}, ${Math.max(0, Math.min(1, opacity))})`
 }
 
-/** Return the stops used by the ArcGIS heatmap renderer. */
+/**
+ * Return the stops used by the ArcGIS heatmap renderer.
+ * @param ramp - named heatmap color ramp.
+ * @returns ordered hex color stops.
+ */
 export function heatmapStopsOf(ramp: HeatmapRamp): readonly string[] {
   return HEATMAP_RAMP_STOPS[ramp]
 }

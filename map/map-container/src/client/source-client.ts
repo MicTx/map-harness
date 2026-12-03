@@ -114,7 +114,11 @@ async function fetchCatalogPage(address: string, signal: AbortSignal): Promise<B
   return page
 }
 
-/** Create the one `map-source` provider owned by the browser plugin. */
+/**
+ * Create the one `map-source` provider owned by the browser plugin.
+ * @param retryDelayMs - backoff delay in milliseconds between catalog read retries.
+ * @returns `map-source` resource provider.
+ */
 export function mapSourceResourceProvider(retryDelayMs = 1_000): ResourceProvider<'map-source'> {
   return {
     protocol: 'map-source',

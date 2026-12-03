@@ -162,3 +162,49 @@ test('a mode the network does not price is method_not_applicable', async () => {
     'a walk target without a priced walk network must fail loud, not fall back to a buffer',
   )
 })
+
+test('non-positive or non-finite speeds/sliceFactors fail loudly and networkRef is key-order invariant', () => {
+  for (const badSpeed of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(
+      () => provider({ speedKmhPerMode: { walk: badSpeed } }),
+      (error) => error instanceof AccessibilityError && error.code === 'ACCESS_INVALID_INPUT',
+    )
+  }
+  for (const badFactor of [0, -1, Number.NaN]) {
+    assert.throws(
+      () => provider({ sliceFactor: { midday: badFactor } }),
+      (error) => error instanceof AccessibilityError && error.code === 'ACCESS_INVALID_INPUT',
+    )
+  }
+  const a = provider({ speedKmhPerMode: { walk: 5, drive: 40 }, sliceFactor: { midday: 1.0, night: 0.8 } })
+  const b = provider({ speedKmhPerMode: { drive: 40, walk: 5 }, sliceFactor: { night: 0.8, midday: 1.0 } })
+  assert.equal(a.networkRef, b.networkRef)
+})
+
+test('controlled-lattice networkRef preserves pre-M5 canonical digests and remains key-order invariant', () => {
+  assert.equal(
+    createControlledNetworkProvider({ bbox: [115.96, 39.46, 116.05, 39.54] }).networkRef,
+    'controlled-lattice-a35666b42e728c0c@1',
+  )
+  assert.equal(provider().networkRef, 'controlled-lattice-b9e3606880e64781@1')
+  assert.equal(
+    provider({ speedKmhPerMode: { walk: undefined } }).networkRef,
+    'controlled-lattice-c49227134a68cb09@1',
+  )
+  assert.equal(
+    provider({ speedKmhPerMode: { walk: undefined, drive: 40 } }).networkRef,
+    provider({ speedKmhPerMode: { drive: 40, walk: undefined } }).networkRef,
+  )
+  /** @type {Record<string, number>} */
+  const extraSpeedsBA = { customB: 2, customA: 1 }
+  /** @type {Record<string, number>} */
+  const extraSpeedsAB = { customA: 1, customB: 2 }
+  /** @type {Record<string, number>} */
+  const extraSlicesBA = { sliceB: 1.1, sliceA: 0.9 }
+  /** @type {Record<string, number>} */
+  const extraSlicesAB = { sliceA: 0.9, sliceB: 1.1 }
+  assert.equal(
+    provider({ speedKmhPerMode: extraSpeedsBA, sliceFactor: extraSlicesBA }).networkRef,
+    provider({ speedKmhPerMode: extraSpeedsAB, sliceFactor: extraSlicesAB }).networkRef,
+  )
+})

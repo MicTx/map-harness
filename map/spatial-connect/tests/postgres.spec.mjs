@@ -404,3 +404,34 @@ test('unsupported authentication families fail loud as auth-rejected', async () 
   assert.equal(report.outcome, 'auth-rejected')
   assert.match(report.detail, /unsupported authentication subcode 7/)
 })
+
+test('stalled startTls honors timeoutMs and caller abort signal', async () => {
+  const stalledTlsFactory = {
+    async connect() {
+      const wire = new ScriptedWire()
+      void answerAfterFirstWrite(wire, [Buffer.from('S', 'latin1')])
+      return { wire, socket: {} }
+    },
+    async startTls() {
+      return await new Promise(() => {})
+    },
+  }
+  const timedOut = await verifyPostgres({ ...SPEC, ssl: 'require', timeoutMs: 60 }, { password: PASSWORD }, { transport: stalledTlsFactory, now: () => 0 })
+  assert.equal(timedOut.outcome, 'timeout')
+
+  const controller = new AbortController()
+  setTimeout(() => controller.abort(), 25)
+  const aborted = await verifyPostgres({ ...SPEC, ssl: 'require', timeoutMs: 5000 }, { password: PASSWORD }, { transport: stalledTlsFactory, signal: controller.signal, now: () => 0 })
+  assert.equal(aborted.outcome, 'aborted')
+})
+
+test('truncated DataRow payload reports protocol-violated instead of unreachable', async () => {
+  const truncatedDataRow = frame('D', Buffer.from([0x00, 0x01]))
+  const factory = scriptedFactory(async wire => {
+    await answerOnce(wire, 'client_encoding', [auth(0), ...readyForQuery()])
+    await answerOnce(wire, 'SELECT version()', [truncatedDataRow])
+  })
+  const report = await verifyPostgres(SPEC, { password: PASSWORD }, { transport: factory, now: () => 0 })
+  assert.equal(report.outcome, 'protocol-violated')
+  assert.match(report.detail, /truncated/)
+})

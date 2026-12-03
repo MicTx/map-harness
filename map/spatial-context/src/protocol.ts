@@ -3,8 +3,7 @@
  * spatial-context projection and the pure fold every accepted session event
  * passes through.
  *
- * Commit discipline (P0a precedent, design §5.3): the state only folds
- * accepted session events. A GoalContract advances on every accepted real
+ * Commit discipline: the state only folds accepted session events. A GoalContract advances on every accepted real
  * `user/message` (`source.kind === 'user'`); a PlanState revision folds only
  * from a successful, paired, first-settled `decision_update` result whose
  * versioned `decision-change` record cites the current goal and plan
@@ -183,7 +182,10 @@ export interface SpatialContextState extends DecisionFrame {
   readonly budget: BudgetLedger
 }
 
-/** The initial plain-JSON state for a fresh session. */
+/**
+ * Build the initial plain-JSON state for a fresh session.
+ * @returns fresh `SpatialContextState` with empty ledgers and zero budget counters.
+ */
 export function initialSpatialContextState(): SpatialContextState {
   return {
     stateVersion: DECISION_FRAME_STATE_VERSION,
@@ -194,6 +196,7 @@ export function initialSpatialContextState(): SpatialContextState {
     injections: [],
     diagnostics: [],
     seenTools: [],
+    hasObservedMap: false,
     pendingCalls: [],
     budget: initialBudgetLedger(),
   }
@@ -276,6 +279,7 @@ export const spatialContextStateSchema: z.ZodType<SpatialContextState> = z.objec
     ]),
   }).strict()),
   seenTools: z.array(z.string().min(1)),
+  hasObservedMap: z.boolean(),
   pendingCalls: z.array(z.object({
     callId: z.string().min(1),
     callSeq: z.number().int().nonnegative(),
@@ -364,6 +368,7 @@ export interface SnapshotHeader {
  * Parse the versioned header line of one injected snapshot text. Returns
  * `undefined` for anything the current writer did not produce.
  * @param text - the full injected snapshot text.
+ * @returns the parsed snapshot header, or `undefined` when invalid.
  */
 export function parseSnapshotHeader(text: string): SnapshotHeader | undefined {
   const firstLine = text.slice(0, text.indexOf('\n') === -1 ? text.length : text.indexOf('\n'))
@@ -404,12 +409,13 @@ function foldToolCall(state: SpatialContextState, event: {
   const seenTools = state.seenTools.includes(event.data.name)
     ? state.seenTools
     : bounded([...state.seenTools, event.data.name], MAX_SEEN_TOOLS)
+  const hasObservedMap = state.hasObservedMap || event.data.name === 'map_observe'
   const entry: PendingFrameCall = {
     callId: event.data.callId,
     callSeq: event.seq,
     name: event.data.name as FrameSpatialToolName,
   }
-  const next: SpatialContextState = { ...state, seenTools }
+  const next: SpatialContextState = { ...state, seenTools, hasObservedMap }
   if (state.pendingCalls.length + 1 > MAX_PENDING_FRAME_CALLS) {
     // Damaged or adversarial logs must not grow pending calls without bound:
     // evict the oldest into a bounded diagnostic; its later result settles
@@ -519,7 +525,7 @@ export function settleFrameResult(state: SpatialContextState, input: SettleFrame
     return { ...state, evidence: admitEvidence(state, entry) }
   }
   if (meta === undefined) return state
-  const metaBytes = JSON.stringify(meta).length
+  const metaBytes = Buffer.byteLength(JSON.stringify(meta) ?? 'null', 'utf8')
   if (pending.name === 'decision_update') {
     return settleDecisionChange(state, resultSeq, pending, meta, citedCallSeq, metaBytes)
   }
@@ -753,7 +759,12 @@ function unwrapSpatialToolName(name: string, rawArguments: unknown): string {
   return typeof target === 'string' && target.length > 0 ? target : name
 }
 
-/** The pure `decisionFrame` fold over one accepted session event. */
+/**
+ * The pure `decisionFrame` fold over one accepted session event.
+ * @param state - the current persisted projection state.
+ * @param event - the accepted session event to fold.
+ * @returns the next projection state.
+ */
 export function foldSpatialContextEvent(state: SpatialContextState, event: {
   readonly type: string
   readonly seq: number
@@ -805,8 +816,8 @@ export function foldSpatialContextEvent(state: SpatialContextState, event: {
  * claimed messages have not entered the log yet — they carry no seq — so the
  * provisional goal cites a pending identity, and the persistent GoalContract
  * still changes only when the loop actually appends the message and the
- * projection folds it (design §5.2: compose from this turn's accepted input
- * without pre-committing the target).
+ * projection folds it (compose from this turn's accepted input without
+ * pre-committing the target).
  * @param state - the authoritative accepted state.
  * @param claimed - the messages the pre-step claimed, in claim order.
  * @param nowMs - wall time for the provisional goal's acceptance stamp.

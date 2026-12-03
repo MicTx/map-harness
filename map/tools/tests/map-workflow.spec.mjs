@@ -198,7 +198,7 @@ test('map_draw refuses empty, malformed, out-of-range, oversized, unpaired, and 
     [{ kind: 'polygon', coordinates: [] }, /non-empty array/],
     [{ kind: 'point', coordinates: [[200, 39.9]] }, /outside WGS84/],
     [{ kind: 'point', coordinates: [[116.4, 91]] }, /outside WGS84/],
-    [{ kind: 'point', coordinates: '116.4,39.9' }, /non-empty array/],
+    [{ kind: 'point', coordinates: '116.4,39.9' }, /valid JSON|non-empty array/],
     [{ kind: 'circle', coordinates: [[116.4, 39.9]] }, /kind must be/],
     [{ kind: 'point', coordinates: Array.from({ length: 1025 }, () => [116.4, 39.9]) }, /at most 1024/],
   ]

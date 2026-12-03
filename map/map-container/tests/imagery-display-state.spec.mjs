@@ -63,7 +63,7 @@ const display = overrides => ({
 
 test('fresh map state defaults to labels and recent imagery with early imagery hidden', () => {
   const state = initialMapProjectionState()
-  assert.equal(MAP_PROJECTION_STATE_VERSION, 22)
+  assert.equal(MAP_PROJECTION_STATE_VERSION, 23)
   assert.equal(MAP_META_SCHEMA_VERSION, 9)
   assert.deepEqual(state.imageryDisplay, display())
   assert.equal(mapProjectionStateSchema.safeParse(state).success, true)

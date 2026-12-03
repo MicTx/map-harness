@@ -334,3 +334,50 @@ test('stitchPagedSpatial pure engine works independently of any vendor adapter',
   assert.equal(result.stats.coverage, 'complete')
   assert.equal(result.stats.pagesFetched, 2)
 })
+
+test('close waits for pending resolveSpec() to settle and rejects with SEARCH_DISPOSED without HTTP requests', async t => {
+  let httpHits = 0
+  const server = createServer((_request, response) => {
+    httpHits += 1
+    json(response, { status: { infocode: 1000 }, count: '0', pois: [] })
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const baseUrl = `http://127.0.0.1:${server.address().port}`
+  t.after(async () => {
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+  })
+
+  let releaseSpec
+  let specStarted
+  const specStartedPromise = new Promise(resolve => { specStarted = resolve })
+  const service = createSpatialSearch(async () => {
+    specStarted()
+    await new Promise(resolve => { releaseSpec = resolve })
+    return resolveSearchConfig({ apiKeyEnv: 'K', baseUrl, timeoutMs: 2000, retryDelayMs: 0 }, { K: 'secret-k' })
+  })
+
+  const searchPromise = service.search({ kind: 'geocode', query: '天安门' })
+  await specStartedPromise
+
+  let closeResolved = false
+  const closePromise = service.close().then(() => { closeResolved = true })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(closeResolved, false, 'close() must wait while resolveSpec() is pending')
+
+  releaseSpec()
+  await assert.rejects(searchPromise, /SEARCH_DISPOSED/)
+  await closePromise
+  assert.equal(closeResolved, true)
+  assert.equal(httpHits, 0, 'zero HTTP requests sent after close()')
+})
+
+test('non-primitive vendor status.infocode rejects cleanly as SEARCH_UNAVAILABLE', async t => {
+  const { service } = await fixture(t, (_request, response) => {
+    json(response, { status: { infocode: { unexpected: true } }, count: '0', pois: [] })
+  })
+  await assert.rejects(
+    service.search({ kind: 'search', query: '广场', bbox: [87.5, 43.7, 87.7, 43.9], limit: 1, stitch: false }),
+    /SEARCH_UNAVAILABLE/,
+  )
+})

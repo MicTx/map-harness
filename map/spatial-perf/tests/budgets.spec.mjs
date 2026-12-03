@@ -116,3 +116,31 @@ test('estimated costs stay outside every admission path', () => {
   const after = ledger.admissionFor({ sessionBytes: 10 })
   assert.deepEqual(before, after, 'estimates never influence admission')
 })
+
+test('NaN, Infinity, and negative spends are rejected without poisoning the ledger', () => {
+  const ledger = new PerfBudgetLedger(tinyBudgets({ maxMetaBytes: 500 }))
+  ledger.admitOrThrow({ metaBytes: 100 })
+
+  for (const badSpend of [
+    { metaBytes: Number.NaN },
+    { sessionBytes: Number.POSITIVE_INFINITY },
+    { metaBytes: -50 },
+    { steps: -1 },
+    { timeMs: Number.NaN },
+  ]) {
+    assert.throws(() => ledger.admissionFor(badSpend), /non-negative finite number/)
+    assert.throws(() => ledger.apply(badSpend), /non-negative finite number/)
+  }
+
+  assert.equal(ledger.accumulated.metaBytes, 100)
+  assert.equal(ledger.admissionFor({ metaBytes: 401 }).status, 'refused')
+
+  const refusal = new PerfBudgetRefusal({
+    status: 'refused',
+    code: 'meta-bytes',
+    field: 'maxMetaBytes',
+    limit: 500,
+    projected: 501,
+  })
+  assert.equal(refusal.name, 'PerfBudgetRefusal')
+})

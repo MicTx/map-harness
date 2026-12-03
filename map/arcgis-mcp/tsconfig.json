@@ -2,15 +2,16 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": "src",
-    "outDir": "lib/types",
-    "incremental": false,
-    "composite": false
+    "outDir": "lib/types"
   },
   "include": [
     "src"
   ],
   "references": [
     { "path": "../../vendor/cordis" },
-    { "path": "../../packages/core/tools" }
+    { "path": "../../packages/core/tools" },
+    { "path": "../../packages/util/values" },
+    { "path": "../map-container" },
+    { "path": "../tools" }
   ]
 }

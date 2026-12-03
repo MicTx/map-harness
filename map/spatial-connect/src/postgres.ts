@@ -281,6 +281,9 @@ class PayloadReader {
 
   /** Read one big-endian Int32 at the cursor and advance. */
   int32(): number {
+    if (this.offset + 4 > this.bytes.length) {
+      throw new ProtocolDesync('server message payload truncated reading Int32')
+    }
     const value = new DataView(this.bytes.buffer, this.bytes.byteOffset, this.bytes.byteLength).getInt32(this.offset)
     this.offset += 4
     return value
@@ -288,6 +291,9 @@ class PayloadReader {
 
   /** Read one big-endian Int16 at the cursor and advance. */
   int16(): number {
+    if (this.offset + 2 > this.bytes.length) {
+      throw new ProtocolDesync('server message payload truncated reading Int16')
+    }
     const value = new DataView(this.bytes.buffer, this.bytes.byteOffset, this.bytes.byteLength).getInt16(this.offset)
     this.offset += 2
     return value
@@ -404,7 +410,7 @@ export async function verifyPostgres(spec: PostgresConnectionSpec, credentials: 
         return finish('protocol-violated', `server answered the SSLRequest with byte 0x${(answer[0] ?? 0).toString(16)}, expected S or N`)
       }
       if (answer[0] === 0x53) {
-        const tlsTransport = await factory.startTls(transport, spec.host)
+        const tlsTransport = await withDeadline(factory.startTls(transport, spec.host), deadline, 'tls')
         reader = attachReader(tlsTransport.wire)
         writer.bind(tlsTransport.wire)
         transport = tlsTransport
@@ -464,6 +470,9 @@ export async function verifyPostgres(spec: PostgresConnectionSpec, credentials: 
         if (columnCount >= 1 && serverVersion === undefined) {
           const fieldLength = payload.int32()
           if (fieldLength > 0) {
+            if (payload.cursor() + fieldLength > message.payload.length) {
+              throw new ProtocolDesync('DataRow field length exceeds payload bounds')
+            }
             serverVersion = bounded(new TextDecoder().decode(message.payload.subarray(payload.cursor(), payload.cursor() + fieldLength)))
           }
         }
@@ -627,7 +636,10 @@ function withDeadline<T>(pending: Promise<T>, signal: AbortSignal, stage: string
   })
 }
 
-/** The real TCP/TLS transport over Node sockets. */
+/**
+ * The real TCP/TLS transport over Node sockets.
+ * @returns transport factory implementing TCP connect and TLS upgrade.
+ */
 export function createNodeTransport(): PostgresTransportFactory {
   return {
     async connect(host, port, timeoutMs, signal) {
@@ -636,21 +648,31 @@ export function createNodeTransport(): PostgresTransportFactory {
         let settled = false
         const socket = connect({ host, port })
         socket.setTimeout(timeoutMs)
+        const onAbort = (): void => fail(signal?.reason instanceof Error ? signal.reason : new Error('connect aborted'))
+        const cleanup = (): void => {
+          signal?.removeEventListener('abort', onAbort)
+        }
         const fail = (error: Error): void => {
           if (settled) return
           settled = true
+          cleanup()
           socket.destroy()
           reject(error)
         }
         socket.once('connect', () => {
           if (settled) return
           settled = true
+          cleanup()
           socket.setTimeout(0)
           resolve({ wire: adaptSocket(socket), socket })
         })
         socket.once('timeout', () => fail(new ConnectTimeoutError()))
         socket.once('error', fail)
-        signal?.addEventListener('abort', () => fail(signal.reason instanceof Error ? signal.reason : new Error('connect aborted')), { once: true })
+        if (signal?.aborted === true) {
+          onAbort()
+          return
+        }
+        signal?.addEventListener('abort', onAbort, { once: true })
       })
     },
     async startTls(transport, servername) {

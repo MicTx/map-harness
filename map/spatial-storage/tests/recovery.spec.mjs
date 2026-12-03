@@ -175,3 +175,23 @@ test('fork-protected references survive as store rows independent of session log
     dir.dispose()
   }
 })
+
+test('a dangling symlink at a recorded path reports not-regular-file instead of missing-file', () => {
+  const dir = trackedTmpDir('recovery-dangling-symlink')
+  try {
+    const db = freshStore(dir.path)
+    let seeded
+    try {
+      seeded = seedPublishedResource(dir.path, db, 'res-dangling', 'dangling-bytes')
+    } finally {
+      db.close()
+    }
+    const absolute = join(dir.path, seeded.relativePath)
+    rmSync(absolute)
+    symlinkSync(join(dir.path, 'never-created-target.bin'), absolute)
+    const report = verifyStore(dir.path)
+    assert.equal(report.entries[0].status, 'not-regular-file')
+  } finally {
+    dir.dispose()
+  }
+})

@@ -32,7 +32,11 @@ export interface SymbolLegendSpec {
   readonly rows: readonly SymbolLegendRow[]
 }
 
-/** Narrow one symbol style to its single-presentation face. */
+/**
+ * Narrow one symbol style to its single-presentation face.
+ * @param symbol - validated symbol style.
+ * @returns the single-presentation style, or undefined for heatmap styles.
+ */
 export function asSingleSymbol(symbol: SymbolStyle): SingleSymbolStyle | undefined {
   return symbol.presentation === 'single' ? symbol : undefined
 }

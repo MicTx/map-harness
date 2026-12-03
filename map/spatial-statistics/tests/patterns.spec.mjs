@@ -9,7 +9,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { STATS_METHOD_VERSION } from '../src/contract.ts'
-import { computeChange, computeCluster, computeFlow, expectedBinsOf } from '../src/patterns.ts'
+import { computeChange, computeCluster, computeFlow, dbscan, expectedBinsOf } from '../src/patterns.ts'
 
 /** A ten-day observation window June 1–10 2026 (UTC). */
 const WINDOW = { from: '2026-06-01T00:00:00Z', to: '2026-06-11T00:00:00Z' }
@@ -243,4 +243,32 @@ test('a sparse flow window refuses and an entity-less observation set refuses', 
   const sparse = await computeFlow([obs('a', 116, 39, 1, 0, 'e1')], flowSpec())
   assert.equal(sparse.status, 'not_applicable')
   assert.equal(sparse.notApplicableReason, 'time-coverage-insufficient')
+})
+
+test('cluster holdout uses bin indexes (epsBins), dbscan absorbs noise border points, and non-finite coordinates are excluded', async () => {
+  const evidence = await computeCluster([
+    obs('p0', 116, 39, 9, 1),
+    obs('p1', 116.0001, 39, 9, 1),
+    obs('p2', 116.0002, 39, 9, 1),
+    obs('p3', 116.0003, 39, 9, 1),
+    obs('h0', 116.0001, 39.0001, 10, 1), // day 10 is 1 bin away from day 9
+    obs('bad-coord', Number.NaN, 39, 9, 1),
+  ], clusterSpec({ minCoverage: 0.1, epsBins: 1 }))
+  assert.equal(evidence.status, 'partial')
+  assert.equal(evidence.stability.holdoutCount, 1)
+  assert.equal(evidence.stability.holdoutAssigned, 1)
+  assert.equal(evidence.stability.holdoutNoise, 0)
+  assert.ok(evidence.diagnostics.some(d => d.code === 'observation-invalid' && d.observationId === 'bad-coord'))
+
+  // Seed order where border point 'b0' has no other neighbors except 'c0' (which hasn't been reached yet when 'b0' is visited?
+  // Actually 'b0' has 1 neighbor ('c0'), so with minPts=3, 'b0' is marked -1 first, then 'c0' is core with 'c1','c2','b0' and absorbs 'b0'!)
+  const borderObservations = [
+    obs('b0', 116, 39, 1, 1),
+    obs('c0', 116.0001, 39, 1, 1),
+    obs('c1', 116.0002, 39, 1, 1),
+    obs('c2', 116.0003, 39, 1, 1),
+  ]
+  const { labels, clusterCount } = dbscan(borderObservations, [0, 0, 0, 0], 15, 0, 3)
+  assert.equal(clusterCount, 1)
+  assert.equal(labels[0], 0, 'border point b0 previously labeled -1 must be absorbed into cluster 0')
 })

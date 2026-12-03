@@ -94,9 +94,12 @@ test('the lattice is deterministic: identical inputs produce identical targets i
   assert.equal(second.status, 'computed')
   assert.deepEqual(first.status === 'computed' && first.result.targets, second.status === 'computed' && second.result.targets)
   assert.deepEqual(first.status === 'computed' && first.result.tallies, second.status === 'computed' && second.result.tallies)
-  // Row-major order: distance is not monotonic across rows, but equal rows repeat.
+  // Nearest-first order: target distances are monotonically non-decreasing.
   const distances = (first.status === 'computed' ? first.result.targets : []).map(target => target.distanceM)
   assert.ok(distances.length >= 1)
+  for (let i = 1; i < distances.length; i += 1) {
+    assert.ok(distances[i] >= distances[i - 1], 'viewshed targets are ordered nearest-first')
+  }
 })
 
 test('radius and target-count bounds refuse with named codes', () => {
@@ -116,4 +119,23 @@ test('an observer off the registered surface refuses instead of answering empty'
   const run = computeViewshed(spec(), surface, obstacles, { lon: -5000 * M, lat: 0, heightM: 2 }, 800, 128)
   assert.equal(run.status, 'refused')
   assert.equal(run.status === 'refused' ? run.code : '', 'observer-outside-surface')
+})
+
+test('viewshed propagates control-point-mismatch and beyond-sample-bound refusal codes', () => {
+  const surface = walledSurface()
+  const obstacles = buildTerrainObstacles(undefined, undefined, undefined, undefined, surface).obstacles
+  const observer = { lon: 0, lat: 0, heightM: 2 }
+
+  const ctrlFail = computeViewshed(spec({
+    controlPoints: [{ id: 'cp-bad', lon: 100 * M, lat: 0, elevationM: 99 }],
+    controlToleranceM: 1,
+  }), surface, obstacles, observer, 500, 64)
+  assert.equal(ctrlFail.status, 'refused')
+  assert.equal(ctrlFail.status === 'refused' ? ctrlFail.code : '', 'control-point-mismatch')
+
+  const sampleFail = computeViewshed(spec({
+    sampling: { intervalMeters: 1, maxSamples: 2 },
+  }), surface, obstacles, observer, 500, 64)
+  assert.equal(sampleFail.status, 'refused')
+  assert.equal(sampleFail.status === 'refused' ? sampleFail.code : '', 'beyond-sample-bound')
 })

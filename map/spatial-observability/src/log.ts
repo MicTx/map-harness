@@ -57,7 +57,11 @@ export class ObsLog {
    *   all); `sink` receives every stored record; `clock` overrides `Date.now`.
    */
   constructor(options: { capacity?: number; sampleEvery?: number; sink?: ObsLogSink; clock?: () => number } = {}) {
-    this.capacity = options.capacity ?? DEFAULT_OBS_CAPACITY
+    const capacity = options.capacity ?? DEFAULT_OBS_CAPACITY
+    if (!Number.isInteger(capacity) || capacity < 1) {
+      throw new Error(`log capacity must be a positive integer, got ${String(options.capacity)}`)
+    }
+    this.capacity = capacity
     if (!Number.isInteger(options.sampleEvery ?? 1) || (options.sampleEvery ?? 1) < 1) {
       throw new Error(`sampleEvery must be a positive integer, got ${String(options.sampleEvery)}`)
     }
@@ -96,7 +100,10 @@ export class ObsLog {
     return this.droppedSamples + this.droppedAuditRecords
   }
 
-  /** The drop counts keyed by the closed `obs_telemetry_dropped_total{kind}` vocabulary. */
+  /**
+   * The drop counts keyed by the closed `obs_telemetry_dropped_total{kind}` vocabulary.
+   * @returns per-kind drop counts for log sample and audit records.
+   */
   dropCounts(): Record<ObsDropKind, number> {
     const counts = Object.fromEntries(OBS_DROP_KINDS.map(kind => [kind, 0])) as Record<ObsDropKind, number>
     counts.log_sample = this.droppedBySampling + this.droppedByCapacity + this.sampleSinkFailures
@@ -136,12 +143,18 @@ export class ObsLog {
       return undefined
     }
     const sanitized = options.fields === undefined ? { fields: undefined, redactions: [] as readonly string[] } : sanitizeRecord(options.fields)
+    const suffix = sanitized.redactions.length === 0 ? '' : ` [sanitized: ${sanitized.redactions.length} field edit(s)]`
+    const boundedMessage = suffix === ''
+      ? message
+      : message.length + suffix.length <= MAX_LOG_MESSAGE_CHARS
+        ? `${message}${suffix}`
+        : `${message.slice(0, Math.max(0, MAX_LOG_MESSAGE_CHARS - suffix.length - 1))}…${suffix}`
     const record: ObsLogRecord = {
       seq,
       atMs: this.clock(),
       level,
       ...(options.code === undefined ? {} : { code: options.code }),
-      message: sanitized.redactions.length === 0 ? message : `${message} [sanitized: ${sanitized.redactions.length} field edit(s)]`,
+      message: boundedMessage,
       ...(options.correlation === undefined ? {} : { correlation: options.correlation }),
       ...(sanitized.fields === undefined ? {} : { fields: sanitized.fields }),
     }
@@ -159,7 +172,7 @@ export class ObsLog {
     if (this.sink === undefined) return
     try {
       this.sink(record)
-    } catch {
+    } catch (_sinkError) {
       // Telemetry failure, not a caller failure: counted by class, never propagated.
       this.sinkFailureCount += 1
       if (record.level === 'debug' || record.level === 'info') this.sampleSinkFailures += 1

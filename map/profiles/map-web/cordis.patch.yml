@@ -3,7 +3,7 @@
 # web-app rows by id. This patch carries the map capability surface: the
 # brand row takeover, map container, and internal ArcGIS MCP provider.
 #
-# The decisionFrame projection (P0c spatial context) joins the same
+# The decisionFrame projection (spatial context) joins the same
 # host-plane registry; its pre-step listener mounts through the preset plane.
 #
 # The model-facing map tools are registered by the host `map-tools` row below;
@@ -63,13 +63,12 @@
     maxTasks: 256
     defaultEnabled: true
 
-# ── brand (from the brand-fork task package) ────────────────────────────────
+# ── brand ───────────────────────────────────────────────────────────────────
 
 - id: ui-brand-official
   disabled: true
 
-# ── right Sidebar focus (from the rightbar-map-only and preview-restore
-# task packages) ─────────────────────────────────────────────────────────────
+# ── right Sidebar focus ─────────────────────────────────────────────────────
 #
 # The map profile keeps the right Sidebar focused on the map tab (default
 # open) while retaining workspace file and document preview: only terminal
@@ -148,7 +147,7 @@
         # key the plugin still mounts and run submissions report a
         # credential-not-configured failure instead of staying off.
         provider: tianditu-road-network
-        # 0.02 lattice (~2 km): a city-scale support extent stays inside the vendor burst quota.
+        # 0.03 lattice (~3 km): a city-scale support extent stays inside the vendor burst quota.
         spacingDeg: 0.03
     - id: spatial-collab
       name: '@map-harness/spatial-collab'

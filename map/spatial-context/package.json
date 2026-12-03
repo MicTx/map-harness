@@ -41,7 +41,7 @@
     "@deepseek-ai/dsh-tool-executor-native": "workspace:*",
     "@deepseek-ai/dsh-tool-testkit": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
-    "@map-harness/map-container": "workspace:^",
+    "@map-harness/map-container": "workspace:*",
     "zod": "^4.4.3"
   }
 }

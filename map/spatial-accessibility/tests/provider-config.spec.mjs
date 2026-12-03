@@ -9,7 +9,14 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
+import * as accessibilityPlugin from '../src/plugin.ts'
 import {
+  ACCESSIBILITY_METHOD_VERSION,
   AccessibilityError,
   AMAP_NETWORK_ID,
   Config,
@@ -362,5 +369,136 @@ test('an empty key value refuses construction even if selection was bypassed', (
   assert.throws(
     () => createAmapNetworkProvider({ apiKey: '', apiKeyEnv: DEFAULT_AMAP_API_KEY_ENV, bbox: [116.3, 39.9, 116.36, 39.94] }),
     (error) => error instanceof AccessibilityError && error.code === 'ACCESS_INVALID_INPUT' && error.message.includes(DEFAULT_AMAP_API_KEY_ENV),
+  )
+})
+
+test('plugin submit validates spec before credentials/networkRef, dedupes retry without credentials, and awaits worker quiescence on dispose', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'map-accessibility-plugin-order-'))
+  const stored = new Map([['TIANDITU_API_KEY', 'rest-key']])
+  const ctx = new Context()
+  await ctx.plugin(SessionProjectionRegistry)
+  const disposeCreds = ctx.reflect.provide('credentials', {
+    resolve: async (ref) => stored.has(ref) ? { value: stored.get(ref) } : undefined,
+  })
+  t.after(async () => {
+    disposeCreds()
+    await ctx.fiber.dispose()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  let releaseWorker
+  const workerGate = new Promise(resolve => { releaseWorker = resolve })
+  let workerFinished = false
+  await ctx.plugin(accessibilityPlugin, {
+    root: join(dir, 'runs'),
+    provider: TIANDITU_NETWORK_ID,
+    tianditu: { spacingDeg: 0.02 },
+    fetchImpl: async () => {
+      await workerGate
+      workerFinished = true
+      return {
+        ok: true,
+        status: 200,
+        text: async () => '<result><distance>1</distance><duration>60</duration><routelatlon>116.3,39.9;116.31,39.91</routelatlon></result>',
+      }
+    },
+  })
+  const service = ctx.get('spatialAccessibility')
+
+  // Missing analysisSupportExtent must fail with ACCESS_INVALID_INPUT (not raw TypeError) before credential lookup.
+  stored.delete('TIANDITU_API_KEY')
+  await assert.rejects(
+    () => service.submit({
+      operationRef: 'op-invalid-spec',
+      spec: {
+        goalRevision: 1,
+        studyArea: { bbox: [116.3, 39.9, 116.31, 39.91] },
+        retrievalExtent: { bbox: [116.3, 39.9, 116.31, 39.91] },
+        observationWindow: { from: '2026-06-01T00:00:00Z', to: '2026-06-30T00:00:00Z' },
+        impedance: { travelMode: 'drive', maxMinutes: 10 },
+        timeSlices: ['midday'],
+        populationRef: 'res-pop@v1',
+        populationField: 'population',
+        facilityRefs: ['res-fac@v1'],
+      },
+      data: { population: [], facilities: [] },
+    }),
+    (error) => error instanceof AccessibilityError && error.code === 'ACCESS_INVALID_INPUT',
+  )
+
+  // Submit with credential present, then delete credential and verify retry dedupe still succeeds.
+  stored.set('TIANDITU_API_KEY', 'rest-key')
+  const validSpec = {
+    goalRevision: 1,
+    studyArea: { bbox: [116.3, 39.9, 116.31, 39.91] },
+    retrievalExtent: { bbox: [116.3, 39.9, 116.31, 39.91] },
+    analysisSupportExtent: { bbox: [116.3, 39.9, 116.31, 39.91] },
+    observationWindow: { from: '2026-06-01T00:00:00Z', to: '2026-06-30T00:00:00Z' },
+    impedance: { travelMode: 'drive', maxMinutes: 10 },
+    timeSlices: ['midday'],
+    populationRef: 'res-pop@v1',
+    populationField: 'population',
+    facilityRefs: ['res-fac@v1'],
+    methodVersion: ACCESSIBILITY_METHOD_VERSION,
+  }
+  const first = await service.submit({
+    operationRef: 'op-dedupe-1',
+    spec: validSpec,
+    data: {
+      population: [{ id: 'u1', coordinates: [116.305, 39.905], population: 10 }],
+      facilities: [{ id: 'f1', coordinates: [116.305, 39.905], entrance: [116.305, 39.905] }],
+    },
+  })
+  stored.delete('TIANDITU_API_KEY')
+  const retry = await service.submit({
+    operationRef: 'op-dedupe-1',
+    spec: validSpec,
+    data: {
+      population: [{ id: 'u1', coordinates: [116.305, 39.905], population: 10 }],
+      facilities: [{ id: 'f1', coordinates: [116.305, 39.905], entrance: [116.305, 39.905] }],
+    },
+  })
+  assert.equal(retry.deduplicated, true)
+  assert.equal(retry.runId, first.runId)
+
+  // Disposal must await worker quiescence before closing SQLite and reject new submissions.
+  stored.set('TIANDITU_API_KEY', 'rest-key')
+  let disposed = false
+  const disposing = ctx.fiber.dispose().then(() => { disposed = true })
+  try {
+    await new Promise(resolve => setTimeout(resolve, 15))
+    assert.equal(disposed, false, 'dispose must wait for in-flight worker quiescence')
+    await assert.rejects(
+      () => service.submit({ operationRef: 'op-after-dispose', spec: validSpec, data: { population: [], facilities: [] } }),
+      (error) => error instanceof AccessibilityError && error.code === 'ACCESS_STATE',
+    )
+  } finally {
+    releaseWorker()
+  }
+  await disposing
+  assert.equal(workerFinished, true)
+
+  // Post-disposal (after store.close()): submit (new or existing operationRef) and store queries must reject with ACCESS_STATE, never raw SQLite errors.
+  for (const operationRef of ['op-post-dispose', 'op-dedupe-1']) {
+    await assert.rejects(
+      () => service.submit({ operationRef, spec: validSpec, data: { population: [], facilities: [] } }),
+      (error) => error instanceof AccessibilityError && error.code === 'ACCESS_STATE',
+    )
+  }
+  await assert.rejects(
+    () => service.submit({ operationRef: 'op-post-dispose-invalid', spec: {}, data: { population: [], facilities: [] } }),
+    (error) => error instanceof AccessibilityError && error.code === 'ACCESS_INVALID_INPUT',
+  )
+  assert.throws(
+    () => service.get(first.runId),
+    (error) => error instanceof AccessibilityError && error.code === 'ACCESS_STATE',
+  )
+  assert.throws(
+    () => service.cancel(first.runId),
+    (error) => error instanceof AccessibilityError && error.code === 'ACCESS_STATE',
+  )
+  assert.throws(
+    () => service.lookupByOperationRef('op-dedupe-1'),
+    (error) => error instanceof AccessibilityError && error.code === 'ACCESS_STATE',
   )
 })

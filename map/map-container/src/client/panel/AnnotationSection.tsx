@@ -16,6 +16,7 @@ import type { PanelSubmit } from '../gesture-submit.ts'
 import { PANEL_TEXT_VERSION, serializePanelRequestText } from '../panel-request.ts'
 import { panelAnnotationsOf, type PanelAnnotationFace } from '../panel-view.ts'
 import type { MapContainerWire } from '../state.ts'
+import { PanelTableHeader } from './PanelTableHeader.tsx'
 
 const ANNOTATION_TOOLS: readonly AnnotationDrawKind[] = ['point', 'line', 'polygon', 'rectangle']
 
@@ -139,7 +140,6 @@ export interface AnnotationSectionProps {
   readonly activeTab: string
   readonly panelSubmit: PanelSubmit | undefined
   readonly changeSubmit: PanelChangeSubmit | undefined
-  readonly tableHeader: ReactNode
   readonly write: (change: PanelChange, summary: string, onApplied?: () => void) => void
   readonly flash: (ok: boolean, text: string) => void
   readonly setBusy: (busy: boolean) => void
@@ -152,7 +152,7 @@ export interface AnnotationSectionProps {
  */
 export function AnnotationSection({
   wire, sessionId, occurrenceKey, occurrence, t, canWrite, busy, busyRef,
-  unifiedSurface, open, activeTab, panelSubmit, changeSubmit, tableHeader, write, flash, setBusy,
+  unifiedSurface, open, activeTab, panelSubmit, changeSubmit, write, flash, setBusy,
 }: AnnotationSectionProps): ReactNode {
   const [annotationDialogFor, setAnnotationDialogFor] = useState<string | null>(null)
   const [annotationNameDraft, setAnnotationNameDraft] = useState('')
@@ -203,25 +203,26 @@ export function AnnotationSection({
     setAnnotationDescriptionDraft(selectedAnnotation.description ?? '')
   }, [selectedAnnotation?.id, selectedAnnotation?.updatedAt])
 
+  const activeOccurrence = occurrence()
+
   useEffect(() => {
-    const live = occurrence()?.annotationDrawingState()
-    if (live === undefined) return
+    if (activeOccurrence === null) return
+    const sync = (live: ReturnType<MapOccurrence['annotationDrawingState']>): void => {
+      setDrawingStatus(live.status)
+      setDrawingKind(live.kind)
+      setDrawingError(live.lastError)
+    }
+    sync(activeOccurrence.annotationDrawingState())
+    return activeOccurrence.subscribeDrawingState?.(sync)
+  }, [activeOccurrence])
+
+  useEffect(() => {
+    if (activeOccurrence === null || activeOccurrence.subscribeDrawingState !== undefined) return
+    const live = activeOccurrence.annotationDrawingState()
     if (live.status !== drawingStatus) setDrawingStatus(live.status)
     if (live.kind !== drawingKind) setDrawingKind(live.kind)
     if (live.lastError !== drawingError) setDrawingError(live.lastError)
-  }, [drawingError, drawingKind, drawingStatus, occurrence, wire])
-
-  useEffect(() => {
-    if (drawingStatus === 'idle') return
-    const timer = setInterval(() => {
-      const live = occurrence()?.annotationDrawingState()
-      if (live === undefined) return
-      if (live.status !== drawingStatus) setDrawingStatus(live.status)
-      if (live.kind !== drawingKind) setDrawingKind(live.kind)
-      if (live.lastError !== drawingError) setDrawingError(live.lastError)
-    }, 100)
-    return () => clearInterval(timer)
-  }, [drawingError, drawingKind, drawingStatus, occurrence])
+  }, [activeOccurrence, drawingError, drawingKind, drawingStatus, wire])
 
   const startAnnotation = (kind: AnnotationDrawKind): void => {
     const active = occurrence()
@@ -251,7 +252,10 @@ export function AnnotationSection({
     setDrawingError(null)
     void occurrence()?.startAnnotationEditing(annotation.id, feature.geometry as AnnotationGeometry, annotation.updatedAt)
       .then(result => {
-        if (result !== 'started') {
+        if (result === 'started') {
+          setAnnotationDialogFor(null)
+          setConfirmAnnotationDelete(false)
+        } else {
           setDrawingStatus('idle')
           flash(false, t(result === 'busy' ? 'panel.annotation.busy' : result === 'scene-mode' ? 'panel.annotation.sceneOnly' : 'panel.annotation.noView'))
         }
@@ -374,7 +378,7 @@ export function AnnotationSection({
         {annotations.length === 0 && <p data-map-panel-empty="">{t('panel.annotation.empty')}</p>}
         {annotations.length > 0 && searchedAnnotations.length === 0 && <p data-map-panel-empty="">{t('panel.annotation.noMatches')}</p>}
         <div role="table" aria-label={t('panel.tab.annotation')} data-map-panel-table-list="">
-          {tableHeader}
+          <PanelTableHeader t={t} />
           <div role="rowgroup">
             {searchedAnnotations.map(annotation => (
               <AnnotationRow

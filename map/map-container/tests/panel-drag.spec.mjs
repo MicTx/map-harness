@@ -275,6 +275,127 @@ test('pointer cancellation and unmount release active gesture listeners', async 
   assert.equal(card.style.left, '')
 })
 
+test('wide-to-narrow resize clears non-user-positioned rect while keeping user-dragged rect clamped', async tContext => {
+  const dom = installDom(tContext)
+  const observers = []
+  const savedResizeObserver = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback }
+    observe(target) { this.target = target; observers.push(this) }
+    disconnect() {}
+  }
+  tContext.after(() => {
+    if (savedResizeObserver === undefined) delete globalThis.ResizeObserver
+    else globalThis.ResizeObserver = savedResizeObserver
+  })
+  const savedGetRect = dom.window.HTMLElement.prototype.getBoundingClientRect
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
+    if (this === dom.mapContainer) return rectOf(0, 0, 1000, 800)
+    if (this.hasAttribute?.('data-map-panel')) {
+      return rectOf(
+        Number.parseFloat(this.style.left) || 10,
+        Number.parseFloat(this.style.top) || 10,
+        Number.parseFloat(this.style.width) || 280,
+        Number.parseFloat(this.style.height) || 300,
+      )
+    }
+    return savedGetRect.call(this)
+  }
+  const { card } = mount(dom)
+  assert.equal(card.style.left, '10px', 'wide initial mount measures panelRect')
+  dom.mapContainer.getBoundingClientRect = () => rectOf(0, 0, 390, 700)
+  await act(async () => { for (const observer of observers.filter(item => item.target === dom.mapContainer)) observer.callback([], observer) })
+  assert.equal(card.style.left, '', 'wide-to-narrow transition clears non-user-positioned rect so responsive sheet rules apply')
+  assert.equal(card.style.width, '')
+})
+
+test('wide-to-narrow resize keeps user-dragged and user-resized rects clamped', async tContext => {
+  for (const mode of ['drag', 'resize']) {
+    await tContext.test(mode, async child => {
+      const dom = installDom(child)
+      const observers = []
+      const savedResizeObserver = globalThis.ResizeObserver
+      globalThis.ResizeObserver = class {
+        constructor(callback) { this.callback = callback }
+        observe(target) { this.target = target; observers.push(this) }
+        disconnect() {}
+      }
+      child.after(() => {
+        if (savedResizeObserver === undefined) delete globalThis.ResizeObserver
+        else globalThis.ResizeObserver = savedResizeObserver
+      })
+      const { card } = mount(dom)
+      if (mode === 'drag') {
+        await down(dom, card.querySelector('[data-map-panel-header]'), 100, 20)
+        await move(dom, 700, 70)
+        await up(dom, 700, 70)
+        assert.equal(card.style.left, '610px')
+      } else {
+        await down(dom, card.querySelector('[data-map-panel-resize="se"]'), 100, 100)
+        await move(dom, 140, 140)
+        await up(dom, 140, 140)
+        await down(dom, card.querySelector('[data-map-panel-header]'), 100, 20)
+        await move(dom, 650, 70)
+        await up(dom, 650, 70)
+        assert.equal(card.style.width, '320px')
+        assert.equal(card.style.left, '560px')
+      }
+      dom.mapContainer.getBoundingClientRect = () => rectOf(0, 0, 390, 700)
+      await act(async () => { for (const observer of observers.filter(item => item.target === dom.mapContainer)) observer.callback([], observer) })
+      assert.notEqual(card.style.left, '', 'user-positioned panelRect is retained on narrow resize')
+      const left = Number.parseFloat(card.style.left)
+      const width = Number.parseFloat(card.style.width)
+      assert.equal(width, mode === 'drag' ? 280 : 320)
+      assert.equal(left, 390 - width, 'left is clamped inside the 390px container')
+      assert.ok(left + width <= 390)
+    })
+  }
+})
+
+test('negative-delta edge and corner resizes clamp to origin/minimums and pointercancel reverts resize', async tContext => {
+  const cases = [
+    { direction: 'n', dx: 0, dy: -500, expected: [10, 0, 280, 310] },
+    { direction: 'w', dx: -500, dy: 0, expected: [0, 10, 290, 300] },
+    { direction: 'ne', dx: -200, dy: -500, expected: [10, 0, 240, 310] },
+    { direction: 'sw', dx: -500, dy: -300, expected: [0, 10, 290, 180] },
+  ]
+  for (const { direction, dx, dy, expected } of cases) {
+    await tContext.test(direction, async child => {
+      const dom = installDom(child)
+      const { card } = mount(dom)
+      await down(dom, card.querySelector(`[data-map-panel-resize="${direction}"]`), 100, 100)
+      await move(dom, 100 + dx, 100 + dy)
+      await up(dom, 100 + dx, 100 + dy)
+      assert.deepEqual(['left', 'top', 'width', 'height'].map(key => Number.parseFloat(card.style[key])), expected)
+    })
+  }
+
+  await tContext.test('pointercancel reverts resize and restores non-user-positioned state', async child => {
+    const dom = installDom(child)
+    const observers = []
+    const savedResizeObserver = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      constructor(callback) { this.callback = callback }
+      observe(target) { this.target = target; observers.push(this) }
+      disconnect() {}
+    }
+    child.after(() => {
+      if (savedResizeObserver === undefined) delete globalThis.ResizeObserver
+      else globalThis.ResizeObserver = savedResizeObserver
+    })
+    const { card } = mount(dom)
+    await down(dom, card.querySelector('[data-map-panel-resize="se"]'), 100, 100)
+    await move(dom, 200, 200)
+    assert.equal(card.style.width, '380px')
+    await pointer(dom, dom.window, 'pointercancel', {})
+    await move(dom, 300, 300)
+    assert.equal(card.style.width, '')
+    dom.mapContainer.getBoundingClientRect = () => rectOf(0, 0, 390, 700)
+    await act(async () => { for (const observer of observers.filter(item => item.target === dom.mapContainer)) observer.callback([], observer) })
+    assert.equal(card.style.left, '', 'cancelled resize did not mark panel as user-positioned')
+  })
+})
+
 test('closing the map discards its panel geometry', async tContext => {
   const dom = installDom(tContext)
   const first = mount(dom)

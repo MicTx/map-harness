@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer as createHttpServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { mkdir, mkdtemp } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from '../../../apps/web/node_modules/playwright/index.mjs'
@@ -435,6 +435,7 @@ async function assertMobileStack(page) {
 
 test('map card audit captures every card across themes and widths', { timeout: 180_000 }, async t => {
   const out = process.env.MAP_CARD_EVIDENCE_DIR ?? await mkdtemp(join(tmpdir(), 'map-card-audit-'))
+  if (process.env.MAP_CARD_EVIDENCE_DIR === undefined) t.after(() => rm(out, { recursive: true, force: true }))
   await mkdir(out, { recursive: true })
   console.log(`map card audit screenshots: ${out}`)
   const port = await serve(t)

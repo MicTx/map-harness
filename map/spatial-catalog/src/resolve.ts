@@ -61,7 +61,8 @@ export function resolveResource(db: DatabaseSync, input: ResolveInput): Resolved
   if (resource.lifecycleState === 'revoked') {
     throw new CatalogError('CATALOG_REVOKED', `resource version ${input.ref} is revoked and unavailable`)
   }
-  assertGranted(db, 'resource', input.ref, input.authorization, input.tenant ?? TENANT_DEFAULT)
+  const tenant = input.tenant ?? TENANT_DEFAULT
+  assertGranted(db, 'resource', input.ref, input.authorization, tenant)
   const allRefs = featureRefsOf(db, resource.resourceId, resource.version)
   const cap = input.maxFeatureRefs ?? MAX_RESOLVE_FEATURE_REFS
   const bundle: RetrievalBundle = {
@@ -74,9 +75,11 @@ export function resolveResource(db: DatabaseSync, input: ResolveInput): Resolved
     catalogReadPoint: { readId: randomUUID(), readAt: new Date().toISOString() },
     authorizationVersion: input.authorization,
   }
-  const boundBundle = attachBinding(db, resource, bundle, input.tenant ?? TENANT_DEFAULT)
+  const boundBundle = attachBinding(db, resource, bundle, tenant)
   return {
-    semanticDefinitions: boundBundle.semanticDefinition === null ? [] : [readSemanticDefinition(db, boundBundle.semanticDefinition.definitionId, boundBundle.semanticDefinition.version, input.authorization)],
+    semanticDefinitions: boundBundle.semanticDefinition === null
+      ? []
+      : [readSemanticDefinition(db, boundBundle.semanticDefinition.definitionId, boundBundle.semanticDefinition.version, input.authorization, tenant)],
     resource,
     schema: {
       fields: resource.schemaFields,
@@ -109,7 +112,7 @@ function attachBinding(db: DatabaseSync, resource: ResourceVersion, bundle: Retr
       ? new GovernanceError('GOVERNANCE_REVOKED', revokedDetail(`semantic definition ${ref}`))
       : new GovernanceError('GOVERNANCE_TOMBSTONED', tombstonedDetail(`semantic definition ${ref}`))
   }
-  readSemanticDefinition(db, row.definitionId, row.definitionVersion, resource.authorization)
+  readSemanticDefinition(db, row.definitionId, row.definitionVersion, resource.authorization, tenant)
   return {
     ...bundle,
     semanticDefinition: { definitionId: row.definitionId, version: row.definitionVersion },
@@ -118,7 +121,11 @@ function attachBinding(db: DatabaseSync, resource: ResourceVersion, bundle: Retr
   }
 }
 
-/** The `catalog_resources` row id one version record corresponds to. */
+/**
+ * The `catalog_resources` row id one version record corresponds to.
+ * @param resource - the resource version record.
+ * @returns the storage row id (`<resourceId>-v<version>`).
+ */
 export function versionRowId(resource: ResourceVersion): string {
   return `${resource.resourceId}-v${resource.version}`
 }

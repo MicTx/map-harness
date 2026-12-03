@@ -122,3 +122,77 @@ test('serveTileRequest serves MVT v2.1 bytes, caches hits, honors If-None-Match 
   )
   assert.equal(cross.status, 404)
 })
+
+test('tile route admits Unicode/spaced layer IDs, refuses malformed GeoJSON with 400, and memoizes inline digests', async t => {
+  const { x, y } = tileForLonLat(116.4, 39.9, 9)
+  const validCollection = {
+    type: 'FeatureCollection',
+    features: [
+      { id: 1, type: 'Feature', geometry: { type: 'Point', coordinates: [116.4, 39.9] }, properties: { title: 'Road' } },
+    ],
+  }
+  const malformedCollection = {
+    type: 'FeatureCollection',
+    features: [null],
+  }
+  for (const id of ['道路', 'layer 1', 'hospitals (imported)']) {
+    const parsedQuery = parseTileRequestUrl(new URL(`https://map.local/api/map/tiles?session=s1&layer=${encodeURIComponent(id)}&z=9&x=${x}&y=${y}`))
+    assert.equal(parsedQuery.ok, true)
+    const parsedPath = parseTileRequestUrl(new URL(`https://map.local/api/map/tiles/s1/${encodeURIComponent(id)}/9/${x}/${y}.mvt`))
+    assert.equal(parsedPath.ok, true)
+    if (parsedPath.ok) assert.equal(parsedPath.value.layerId, id)
+  }
+  for (const badId of ['bad/id', '..', 'bad\nid', '   ']) {
+    assert.deepEqual(
+      parseTileRequestUrl(new URL(`https://map.local/api/map/tiles?session=s1&layer=${encodeURIComponent(badId)}&z=1&x=0&y=0`)),
+      { ok: false, code: 'unknown-layer' },
+    )
+  }
+
+  const layers = {
+    '道路': { id: '道路', data: validCollection },
+    'layer 1': { id: 'layer 1', data: validCollection },
+    'hospitals (imported)': { id: 'hospitals (imported)', data: validCollection },
+    'broken-layer': { id: 'broken-layer', data: malformedCollection },
+  }
+  const host = {
+    async readLayer(sessionId, layerId) {
+      if (sessionId !== 's1') return null
+      return layers[layerId] ?? null
+    },
+  }
+  const cache = createTileRouteCache(16, 1024 * 1024)
+
+  const unicodeRes = await serveTileRequest(
+    new Request(`https://map.local/api/map/tiles/s1/${encodeURIComponent('道路')}/9/${x}/${y}.mvt`),
+    host,
+    cache,
+  )
+  assert.equal(unicodeRes.status, 200)
+
+  const spacedRes = await serveTileRequest(
+    new Request(`https://map.local/api/map/tiles?session=s1&layer=${encodeURIComponent('hospitals (imported)')}&z=9&x=${x}&y=${y}`),
+    host,
+    cache,
+  )
+  assert.equal(spacedRes.status, 200)
+
+  const badGeoJson = await serveTileRequest(
+    new Request(`https://map.local/api/map/tiles/s1/broken-layer/9/${x}/${y}.mvt`),
+    host,
+    cache,
+  )
+  assert.equal(badGeoJson.status, 400)
+  assert.deepEqual(await badGeoJson.json(), { ok: false, code: 'invalid-tile' })
+
+  const memoLayer = { id: 'memo-layer', data: { type: 'FeatureCollection', features: [{ id: 1, type: 'Feature', geometry: { type: 'Point', coordinates: [116.4, 39.9] }, properties: {} }] } }
+  const memoHost = {
+    async readLayer() { return memoLayer },
+  }
+  const stringifyMock = t.mock.method(JSON, 'stringify')
+  const memoCache = createTileRouteCache(16, 1024 * 1024)
+  await serveTileRequest(new Request(`https://map.local/api/map/tiles/s1/memo-layer/9/${x}/${y}.mvt`), memoHost, memoCache)
+  await serveTileRequest(new Request(`https://map.local/api/map/tiles/s1/memo-layer/9/${x}/${y}.mvt`), memoHost, memoCache)
+  await serveTileRequest(new Request(`https://map.local/api/map/tiles/s1/memo-layer/9/${x + 1}/${y}.mvt`), memoHost, memoCache)
+  assert.equal(stringifyMock.mock.callCount(), 1, 'repeated tile fetches on same inline layer.data must hit WeakMap digest cache')
+})

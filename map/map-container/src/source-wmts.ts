@@ -97,7 +97,7 @@ function chosenStyle(layer: SourceXmlElement, requested: string | undefined): st
   if (requested !== undefined) return text(named(styles, requested), 'Identifier')
   const defaults = styles.filter(style => {
     const flag = style['@_isDefault']
-    if (flag !== undefined && !['true', 'false', '1', '0'].includes(String(flag))) unavailable()
+    if (flag !== undefined && (typeof flag !== 'string' || !['true', 'false', '1', '0'].includes(flag))) unavailable()
     return flag === 'true' || flag === '1'
   })
   if (defaults.length === 1) return text(defaults[0]!, 'Identifier')

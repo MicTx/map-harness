@@ -45,45 +45,74 @@ export async function apply(ctx: Context, config: ArcgisMcpPluginConfig = {}): P
   const runtime = await createArcgisMcpRuntime({
     mcpAppsEnabled,
     onCallTelemetry(event) {
+      const target = obs()
       try {
-        obs()?.recordOperation?.({
+        target?.recordOperation?.({
           plane: 'provider',
           outcome: event.outcome,
           segment: 'mcp',
           latencyMs: event.latencyMs,
         })
-      } catch {
+      } catch (_telemetryError: unknown) {
         // Telemetry never blocks MCP provider calls.
       }
     },
   })
-  try {
-    const reportReady = (): void => {
-      try {
-        obs()?.reportPlane?.('provider', 'ready', { detail: 'arcgis-mcp ready' })
-      } catch {
-        // Telemetry failures never fail plugin mount.
-      }
+  const reportReady = (): void => {
+    const target = obs()
+    try {
+      target?.reportPlane?.('provider', 'ready', { detail: 'arcgis-mcp ready' })
+    } catch (_reportError: unknown) {
+      // Telemetry failures never fail plugin mount.
     }
+  }
+  let disposed = false
+  let unregisterMcpAppsRoute: () => Promise<void> | void = () => {}
+  let routeTransition: Promise<void> = Promise.resolve()
+  const swapMcpAppsRoute = (host: McpAppsRouteHost | undefined): Promise<void> => {
+    routeTransition = routeTransition
+      .catch((_previousRouteError: unknown) => {
+        // Keep the route-swap queue alive after a prior cleanup failure.
+      })
+      .then(async () => {
+        const previousUnregister = unregisterMcpAppsRoute
+        unregisterMcpAppsRoute = () => {}
+        await previousUnregister()
+        if (disposed) return
+        unregisterMcpAppsRoute = registerMcpAppsRoute(host, { enabled: mcpAppsEnabled })
+      })
+    return routeTransition
+  }
+  let offServices: (() => void) | undefined
+  try {
     reportReady()
-    let unregisterMcpAppsRoute = registerMcpAppsRoute(ctx.get('connection', false) as McpAppsRouteHost | undefined, { enabled: mcpAppsEnabled })
-    const offServices = ctx.on('internal/service', (serviceName: string, value: unknown) => {
+    unregisterMcpAppsRoute = registerMcpAppsRoute(ctx.get('connection', false) as McpAppsRouteHost | undefined, { enabled: mcpAppsEnabled })
+    offServices = ctx.on('internal/service', (serviceName: string, value: unknown) => {
       if (serviceName === 'spatialObservability' && value !== undefined) reportReady()
       if (serviceName === 'connection') {
-        void unregisterMcpAppsRoute()
-        unregisterMcpAppsRoute = registerMcpAppsRoute(value as McpAppsRouteHost | undefined, { enabled: mcpAppsEnabled })
+        void swapMcpAppsRoute(value as McpAppsRouteHost | undefined)
       }
     })
     ctx.effect(() => {
       const unprovide = ctx.reflect.provide(ARCGIS_MCP_SERVICE, runtime.service)
       return async () => {
-        offServices()
-        await unregisterMcpAppsRoute()
-        void unprovide()
+        disposed = true
+        offServices?.()
+        await routeTransition
+        const currentUnregister = unregisterMcpAppsRoute
+        unregisterMcpAppsRoute = () => {}
+        await currentUnregister()
         await runtime.dispose()
+        void unprovide()
       }
     }, '@map-harness/arcgis-mcp: provider')
   } catch (error: unknown) {
+    disposed = true
+    offServices?.()
+    await routeTransition
+    const currentUnregister = unregisterMcpAppsRoute
+    unregisterMcpAppsRoute = () => {}
+    await currentUnregister()
     await runtime.dispose()
     throw error
   }

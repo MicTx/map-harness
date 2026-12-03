@@ -919,3 +919,49 @@ test('semantic metadata byte bounds reject oversized attributed records before b
   await assert.rejects(owner.prepare(source), sourceError('SOURCE_LIMIT_EXCEEDED'))
   assert.equal(metadataCalls, 2)
 })
+
+test('dispose() awaits active running tasks to quiescence and concurrent dispose() calls share completion', { timeout: 10_000 }, async t => {
+  const tile = await png()
+  const target = await fixture(t, (req, res) => {
+    if (req.url?.includes('f=json')) {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(mapServerDocument()))
+      return
+    }
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=60' }).end(tile)
+  })
+  const sourceCatalog = catalog({ custom: [imageSource('quiesce-dispose', `http://127.0.0.1:${target.port}/MapServer`)] })
+  const owner = service(t, sourceCatalog)
+  const source = sourceFrom(sourceCatalog, 'quiesce-dispose')
+  const binding = await owner.prepare(source)
+  const originalMetadata = sharp.prototype.metadata
+  const headerStarted = deferred()
+  const releaseHeader = deferred()
+  t.after(() => releaseHeader.resolve())
+  sharp.prototype.metadata = function (...args) {
+    return originalMetadata.apply(this, args).then(async value => {
+      headerStarted.resolve()
+      await releaseHeader.promise
+      return value
+    })
+  }
+  const operation = owner.resource(source, binding.nativeEpoch, { wkid: 4547 },
+    new URLSearchParams({ resource: 'arcgis-tile', level: '10', row: '0', col: '0' }))
+  try {
+    await headerStarted.promise
+    let settledFirst = false
+    let settledSecond = false
+    const firstDispose = owner.dispose().then(() => { settledFirst = true })
+    const secondDispose = owner.dispose().then(() => { settledSecond = true })
+    await assert.rejects(operation, sourceError('SOURCE_CANCELLED'))
+    for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    assert.equal(settledFirst, false, 'dispose() must not resolve while active task is still running')
+    assert.equal(settledSecond, false, 'concurrent dispose() must await the same quiescence barrier')
+    releaseHeader.resolve()
+    await Promise.all([firstDispose, secondDispose])
+    assert.equal(settledFirst, true)
+    assert.equal(settledSecond, true)
+  } finally {
+    releaseHeader.resolve()
+    sharp.prototype.metadata = originalMetadata
+  }
+})

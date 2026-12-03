@@ -259,6 +259,7 @@ function assertValidSymbol(symbol: SymbolStyle, layerId: string): void {
  * The heatmap exclusivity checks (tool side of the double rejection).
  * @param symbol - the resolved symbol.
  * @param layer - the layer it would style.
+ * @param resolvedData - resolved WGS84 feature collection for externalized or inline layers.
  */
 export function assertHeatmapAdmissible(
   symbol: SymbolStyle,

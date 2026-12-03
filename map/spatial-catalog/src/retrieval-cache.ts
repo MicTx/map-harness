@@ -43,6 +43,8 @@ export class RetrievalCache {
    * @param domain - the reader's authorization domain.
    * @param ref - the exact resource ref.
    * @param grantVersion - the grant version the authorization check admitted.
+   * @param semanticRef - bound semantic definition ref when the resource is bound.
+   * @param maxFeatureRefs - feature-ref listing cap used for the resolution.
    * @returns the cached resolution, or `undefined`.
    */
   get(
@@ -51,29 +53,19 @@ export class RetrievalCache {
     ref: string,
     grantVersion: number,
     semanticRef?: string,
+    maxFeatureRefs?: number,
   ): ResolvedResource | undefined {
     const effectiveTenant = tenant ?? TENANT_DEFAULT
-    const key = semanticRef === undefined ? undefined : cacheKey(effectiveTenant, domain, ref, semanticRef)
-    const entryRecord = key === undefined
-      // A bound resolution must supply its semantic identity; the legacy
-      // un-keyed call is safe only for resources without a binding.
-      ? [...this.entries.entries()].find(([candidate, value]) => candidate === `${effectiveTenant}\u0000${domain}\u0000${ref}\u0000` && value.grantVersion === grantVersion)
-      : (() => {
-          const value = this.entries.get(key)
-          return value === undefined ? undefined : [key, value] as const
-        })()
-    const entry = entryRecord?.[1]
+    const key = cacheKey(effectiveTenant, domain, ref, semanticRef, maxFeatureRefs)
+    const entry = this.entries.get(key)
     if (entry === undefined || entry.grantVersion !== grantVersion) {
       this.misses += 1
       return undefined
     }
     this.hits += 1
     // Refresh insertion order so a hot entry is not evicted while cold ones age.
-    const actualKey = entryRecord?.[0]
-    if (actualKey !== undefined) {
-      this.entries.delete(actualKey)
-      this.entries.set(actualKey, entry)
-    }
+    this.entries.delete(key)
+    this.entries.set(key, entry)
     return entry.resolved
   }
 
@@ -86,6 +78,8 @@ export class RetrievalCache {
    * @param ref - the exact resource ref.
    * @param grantVersion - the grant version the resolution was admitted under.
    * @param resolved - the frozen resolution.
+   * @param identity - bound semantic definition ref when the resource is bound.
+   * @param maxFeatureRefs - feature-ref listing cap used for the resolution.
    */
   put(
     tenant: string,
@@ -94,12 +88,13 @@ export class RetrievalCache {
     grantVersion: number,
     resolved: ResolvedResource,
     identity?: string,
+    maxFeatureRefs?: number,
   ): void {
     const effectiveTenant = tenant ?? TENANT_DEFAULT
     const semanticRef = identity ?? (resolved.bundle.semanticDefinition === null
       ? undefined
       : `def-${resolved.bundle.semanticDefinition.definitionId}@v${resolved.bundle.semanticDefinition.version}`)
-    const key = cacheKey(effectiveTenant, domain, ref, semanticRef)
+    const key = cacheKey(effectiveTenant, domain, ref, semanticRef, maxFeatureRefs)
     this.entries.delete(key)
     while (this.entries.size >= RETRIEVAL_CACHE_CAPACITY) {
       const oldest = this.entries.keys().next().value
@@ -135,13 +130,22 @@ export class RetrievalCache {
     }
   }
 
-  /** Hit/miss counters and the live entry count. */
+  /**
+   * Hit/miss counters and the live entry count.
+   * @returns cache entry count, hit count, and miss count.
+   */
   stats(): RetrievalCacheStats {
     return { entries: this.entries.size, hits: this.hits, misses: this.misses }
   }
 }
 
 /** The cache key pairs the tenant, domain, and the ref — never the ref alone. */
-function cacheKey(tenant: string, domain: string, ref: string, semanticRef?: string): string {
-  return `${tenant}\u0000${domain}\u0000${ref}\u0000${semanticRef ?? ''}`
+function cacheKey(
+  tenant: string,
+  domain: string,
+  ref: string,
+  semanticRef?: string,
+  maxFeatureRefs?: number,
+): string {
+  return `${tenant}\u0000${domain}\u0000${ref}\u0000${semanticRef ?? ''}\u0000${maxFeatureRefs === undefined ? '' : String(maxFeatureRefs)}`
 }

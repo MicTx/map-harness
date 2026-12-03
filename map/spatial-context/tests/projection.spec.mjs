@@ -488,10 +488,10 @@ test('evidence keeps the reported values, the claim level, and the goal it settl
 })
 
 test('a projection cache row from the previous state generation is never reused', () => {
-  assert.equal(DECISION_FRAME_STATE_VERSION, 2)
+  assert.equal(DECISION_FRAME_STATE_VERSION, 3)
   assert.equal(spatialContextProjectionDefinition.stateVersion, DECISION_FRAME_STATE_VERSION, 'the registered unit cites the single version source')
-  const previous = { ...initialSpatialContextState(), stateVersion: 1 }
-  assert.equal(spatialContextStateSchema.safeParse(previous).success, false, 'a version-1 row does not validate as current state')
+  const previous = { ...initialSpatialContextState(), stateVersion: 2 }
+  assert.equal(spatialContextStateSchema.safeParse(previous).success, false, 'a version-2 row does not validate as current state')
 })
 
 test('recommendations settle for budgeting without claiming an analysis evidence entry', async () => {
@@ -514,4 +514,28 @@ test('the frame tool-name list stays pinned to the unified spatial catalog', asy
   assert.deepEqual([...FRAME_SPATIAL_TOOL_NAMES].sort(), [...SPATIAL_MCP_TOOL_NAMES].sort(), 'every unified spatial tool folds; no strays')
   assert.ok(FRAME_SPATIAL_TOOL_NAMES.includes('map_compare_views'), 'two-image comparison folds into the frame tool list')
   assert.ok(FRAME_SPATIAL_TOOL_NAMES.includes('map_mark_changes'), 'two-image candidates fold into the frame tool list')
+})
+
+test('hasObservedMap remains true after >16 distinct spatial tools evict map_observe from seenTools', async () => {
+  const ctx = await contextWithProjection()
+  const session = ctx.sessions.create(SessionId('has-observed-map-retention'))
+  try {
+    settleToolResult(session, { callId: 'obs-0', name: 'map_observe' })
+    assert.equal(stateOf(ctx, session).hasObservedMap, true)
+    const otherTools = [
+      'map_add_layer', 'map_draw', 'map_remove_layer', 'map_set_view',
+      'map_fit_view', 'map_set_mode', 'map_set_basemap', 'map_set_imagery',
+      'map_list_basemaps', 'map_get_state', 'map_locate', 'map_use',
+      'map_markup', 'map_edit_annotation', 'map_refine_aoi', 'map_apply_patch',
+      'map_undo',
+    ]
+    for (const [index, tool] of otherTools.entries()) {
+      settleToolResult(session, { callId: `other-${index}`, name: tool })
+    }
+    const state = stateOf(ctx, session)
+    assert.equal(state.seenTools.includes('map_observe'), false, 'map_observe was evicted from the 16-entry seenTools window')
+    assert.equal(state.hasObservedMap, true, 'hasObservedMap stays true after seenTools eviction')
+  } finally {
+    await ctx.fiber.dispose()
+  }
 })

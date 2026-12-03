@@ -38,7 +38,7 @@
  *
  * @module @map-harness/spatial-accessibility/amap
  */
-import { AccessibilityError, type AccessibilityErrorCode } from './errors.ts'
+import { AccessibilityError, redactCredentialText, rethrowSanitizedTransportError, type AccessibilityErrorCode } from './errors.ts'
 import { sha256Hex, type ExtentBox, type LonLat, type TravelMode } from './contract.ts'
 import type { NetworkProvider, NetworkNode, PoiPage } from './network.ts'
 import { gcj02ToWgs84, wgs84ToGcj02 } from './gcj02.ts'
@@ -195,10 +195,11 @@ export function classifyAmapInfocode(infocode: string): AccessibilityErrorCode {
 }
 
 /** Build the accessibility failure for one vendor error body (no key material ever enters the text). */
-function vendorFailure(infocode: unknown, info: unknown): AccessibilityError {
-  const codeText = typeof infocode === 'string' ? infocode : String(infocode ?? 'unknown')
-  const code = classifyAmapInfocode(codeText)
-  const infoText = typeof info === 'string' && info.length > 0 ? info.slice(0, 120) : 'vendor request failed'
+function vendorFailure(infocode: unknown, info: unknown, apiKey: string): AccessibilityError {
+  const rawCode = typeof infocode === 'string' ? infocode : String(infocode ?? 'unknown')
+  const code = classifyAmapInfocode(rawCode)
+  const codeText = redactCredentialText(rawCode, apiKey)
+  const infoText = typeof info === 'string' && info.length > 0 ? redactCredentialText(info, apiKey).slice(0, 120) : 'vendor request failed'
   // infocode/info are vendor diagnostics; the API key travels in the URL only
   // and must never reach message text.
   return new AccessibilityError(code, `amap refused the request (infocode ${codeText}: ${infoText})`)
@@ -289,10 +290,19 @@ export function createAmapNetworkProvider(config: AmapProviderConfig): NetworkPr
     const requestSignal = signal === undefined
       ? AbortSignal.timeout(timeoutMs)
       : AbortSignal.any([AbortSignal.timeout(timeoutMs), signal])
-    const response = await doFetch(`${baseUrl}${path}?${params.toString()}`, { signal: requestSignal })
-    const text = await response.text()
-    if (!response.ok) {
-      throw new AccessibilityError('TEMPORARILY_UNAVAILABLE', `amap transport answered http ${response.status} without a vendor body`)
+    let responseOk: boolean
+    let responseStatus: number
+    let text: string
+    try {
+      const response = await doFetch(`${baseUrl}${path}?${params.toString()}`, { signal: requestSignal })
+      responseOk = response.ok
+      responseStatus = response.status
+      text = await response.text()
+    } catch (error: unknown) {
+      rethrowSanitizedTransportError('amap', error, config.apiKey, signal)
+    }
+    if (!responseOk) {
+      throw new AccessibilityError('TEMPORARILY_UNAVAILABLE', `amap transport answered http ${responseStatus} without a vendor body`)
     }
     let body: unknown
     try {
@@ -302,7 +312,7 @@ export function createAmapNetworkProvider(config: AmapProviderConfig): NetworkPr
     }
     const record = body as AmapBody
     if (record.status !== '1') {
-      throw vendorFailure(record.infocode, record.info)
+      throw vendorFailure(record.infocode, record.info, config.apiKey)
     }
     return record
   }
@@ -419,6 +429,9 @@ export function createAmapNetworkProvider(config: AmapProviderConfig): NetworkPr
       return { minutes: route.minutes, distanceKm: route.distanceKm, nodes: route.nodes }
     },
     async readPois(bbox, options): Promise<PoiPage> {
+      if (!Number.isInteger(options.page) || options.page < 0 || !Number.isInteger(options.pageSize) || options.pageSize < 1 || options.pageSize > AMAP_MAX_PAGE_SIZE) {
+        throw new AccessibilityError('ACCESS_INVALID_INPUT', `amap place page must be >= 0 and pageSize must be between 1 and ${AMAP_MAX_PAGE_SIZE}`)
+      }
       const start = options.page * options.pageSize
       const [w, s, e, n] = bbox
       const northWest = wgs84ToGcj02([w, n])

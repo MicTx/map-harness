@@ -296,3 +296,71 @@ test('caller abort reports aborted', async () => {
   const report = await verifyCog({ ...SPEC, timeoutMs: 5000 }, {}, { fetchImpl, signal: controller.signal, now: () => 0 })
   assert.equal(report.outcome, 'aborted')
 })
+
+test('200 response never reads arrayBuffer, cancels stream, and sets redirect=error', async () => {
+  let arrayBufferCalled = false
+  let bodyCancelled = false
+  let seenRedirect
+  const fetchImpl = async (_url, init) => {
+    seenRedirect = init.redirect
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      body: {
+        cancel: async () => { bodyCancelled = true },
+      },
+      arrayBuffer: async () => {
+        arrayBufferCalled = true
+        return new ArrayBuffer(1024)
+      },
+    }
+  }
+  const report = await verifyCog(SPEC, {}, { fetchImpl, now: () => 0 })
+  assert.equal(report.outcome, 'unsupported-channel')
+  assert.equal(seenRedirect, 'error')
+  assert.equal(arrayBufferCalled, false, '200 body must not be buffered via arrayBuffer()')
+  assert.equal(bodyCancelled, true, '200 response body must be cancelled')
+})
+
+test('oversized 206, truncated 206, and invalid ifdOffset report protocol-violated', async () => {
+  // Oversized 206 via content-length header.
+  const oversizeHeaderFetch = async () => ({
+    ok: true,
+    status: 206,
+    headers: { get: name => (name === 'content-length' ? '999999' : null) },
+    body: { cancel: async () => {} },
+    arrayBuffer: async () => { throw new Error('must not buffer oversized content-length') },
+  })
+  const oversizeReport = await verifyCog(SPEC, {}, { fetchImpl: oversizeHeaderFetch, now: () => 0 })
+  assert.equal(oversizeReport.outcome, 'protocol-violated')
+
+  // Truncated 206 body (4 bytes instead of 16).
+  const truncatedFetch = async () => ({
+    ok: true,
+    status: 206,
+    headers: { get: () => null },
+    arrayBuffer: async () => Uint8Array.from([0x49, 0x49, 42, 0]).buffer,
+  })
+  const truncatedReport = await verifyCog(SPEC, {}, { fetchImpl: truncatedFetch, now: () => 0 })
+  assert.equal(truncatedReport.outcome, 'protocol-violated')
+
+  // Invalid ifdOffset (< 8 for classic TIFF).
+  const badOffsetHeader = Buffer.alloc(16)
+  badOffsetHeader.write('II', 0, 'latin1')
+  badOffsetHeader.writeUInt16LE(42, 2)
+  badOffsetHeader.writeUInt32LE(4, 4)
+  const badOffsetReport = await verifyCog(SPEC, {}, { fetchImpl: rangeFetch(badOffsetHeader).fetchImpl, now: () => 0 })
+  assert.equal(badOffsetReport.outcome, 'protocol-violated')
+  assert.match(badOffsetReport.detail, /IFD offset/)
+
+  // BigTIFF ifdOffset > Number.MAX_SAFE_INTEGER.
+  const hugeOffsetHeader = Buffer.alloc(16)
+  hugeOffsetHeader.write('II', 0, 'latin1')
+  hugeOffsetHeader.writeUInt16LE(43, 2)
+  hugeOffsetHeader.writeUInt16LE(8, 4)
+  hugeOffsetHeader.writeUInt16LE(0, 6)
+  hugeOffsetHeader.writeBigUInt64LE(BigInt(Number.MAX_SAFE_INTEGER) + 100n, 8)
+  const hugeOffsetReport = await verifyCog(SPEC, {}, { fetchImpl: rangeFetch(hugeOffsetHeader).fetchImpl, now: () => 0 })
+  assert.equal(hugeOffsetReport.outcome, 'protocol-violated')
+})

@@ -2,6 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
@@ -18,7 +19,7 @@ function run(args) {
 }
 
 test('the diagnostic command writes a v2 report and compares it to a baseline', () => {
-  const dir = mkdtempSync(join('/tmp', 'spatial-perf-diagnostic-test-'))
+  const dir = mkdtempSync(join(tmpdir(), 'spatial-perf-diagnostic-test-'))
   try {
     const firstPath = join(dir, 'first.json')
     const secondPath = join(dir, 'second.json')
@@ -43,7 +44,7 @@ test('the diagnostic command writes a v2 report and compares it to a baseline', 
 })
 
 test('baseline failures are named and never emit a false trend', () => {
-  const dir = mkdtempSync(join('/tmp', 'spatial-perf-baseline-test-'))
+  const dir = mkdtempSync(join(tmpdir(), 'spatial-perf-baseline-test-'))
   try {
     const missing = run(['--baseline', join(dir, 'missing.json')])
     assert.notEqual(missing.status, 0)

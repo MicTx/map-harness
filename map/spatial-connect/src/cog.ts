@@ -39,10 +39,11 @@ import { COG_MAX_DIRECTORY_BYTES, COG_MAX_RANGE_REQUESTS, DEFAULT_TIMEOUT_MS, TI
 /** Structural subset of `fetch` the connector needs; injectable for fixtures. */
 export interface CogFetch {
   /** One request against the raster URL. */
-  (url: string, init: { readonly method: string; readonly headers: Record<string, string>; readonly signal?: AbortSignal }): Promise<{
+  (url: string, init: { readonly method: string; readonly headers: Record<string, string>; readonly signal?: AbortSignal; readonly redirect?: 'error' }): Promise<{
     readonly ok: boolean
     readonly status: number
     readonly headers: { get(name: string): string | null }
+    readonly body?: { cancel?: () => Promise<void>; getReader?: () => ReadableStreamDefaultReader<Uint8Array> } | null
     arrayBuffer(): Promise<ArrayBuffer>
   }>
 }
@@ -102,7 +103,7 @@ function readUint(bytes: Uint8Array, offset: number, width: number, littleEndian
   let value = 0
   for (let i = 0; i < width; i++) {
     const byte = bytes[offset + i]
-    if (byte === undefined) throw new Error(`read past the fetched window at ${String(offset)}`)
+    if (byte === undefined) throw new FramingError(`read past the fetched window at ${String(offset)}`)
     if (littleEndian) value += byte * 256 ** i
     else value = value * 256 + byte
   }
@@ -179,7 +180,7 @@ export async function verifyCog(spec: CogConnectionSpec, credentials: CogCredent
     ...(facts === undefined ? {} : { facts }),
   })
 
-  /** One bounded ranged GET; returns null when the server answers without 206. */
+  /** One bounded ranged GET; returns empty bytes when the server answers without 206. */
   async function rangedGet(start: number, endInclusive: number): Promise<{ status: number; bytes: Uint8Array; ok: boolean; headers: { get(name: string): string | null } }> {
     if (rangeRequests >= COG_MAX_RANGE_REQUESTS) {
       throw new FramingError(`the read budget of ${String(COG_MAX_RANGE_REQUESTS)} range requests is exhausted`)
@@ -187,12 +188,46 @@ export async function verifyCog(spec: CogConnectionSpec, credentials: CogCredent
     rangeRequests++
     const headers: Record<string, string> = { range: `bytes=${String(start)}-${String(endInclusive)}` }
     if (credentials.token !== undefined) headers.authorization = `Bearer ${credentials.token}`
-    const response = await doFetch(spec.url, { method: 'GET', headers, signal: deadline })
-    const bytes = new Uint8Array(await response.arrayBuffer())
-    // A 206 must carry exactly the asked window; a full-body answer is the
-    // caller's unsupported-channel verdict, not a framing error.
-    if (response.status === 206 && (bytes.length > endInclusive - start + 1 || bytes.length > COG_MAX_DIRECTORY_BYTES + 64)) {
-      throw new FramingError(`a ranged request for ${String(endInclusive - start + 1)} bytes returned ${String(bytes.length)}; the server violates Range`)
+    const response = await doFetch(spec.url, { method: 'GET', headers, signal: deadline, redirect: 'error' })
+    if (response.status !== 206) {
+      await response.body?.cancel?.()
+      return { status: response.status, bytes: new Uint8Array(0), ok: response.ok, headers: response.headers }
+    }
+    const expected = endInclusive - start + 1
+    const maxAllowed = Math.min(expected, COG_MAX_DIRECTORY_BYTES + 64)
+    const contentLengthHeader = response.headers.get('content-length')
+    if (contentLengthHeader !== null) {
+      const declared = Number(contentLengthHeader)
+      if (Number.isFinite(declared) && declared > maxAllowed) {
+        await response.body?.cancel?.()
+        throw new FramingError(`a ranged request for ${String(expected)} bytes returned ${String(declared)}; the server violates Range`)
+      }
+    }
+    let bytes: Uint8Array
+    if (typeof response.body?.getReader === 'function') {
+      const reader = response.body.getReader()
+      const chunks: Uint8Array[] = []
+      let total = 0
+      try {
+        for (;;) {
+          const { value, done } = await reader.read()
+          if (done) break
+          total += value.byteLength
+          if (total > maxAllowed) {
+            await reader.cancel()
+            throw new FramingError(`a ranged request for ${String(expected)} bytes returned more than ${String(maxAllowed)}; the server violates Range`)
+          }
+          chunks.push(value)
+        }
+      } finally {
+        reader.releaseLock()
+      }
+      bytes = new Uint8Array(Buffer.concat(chunks))
+    } else {
+      bytes = new Uint8Array(await response.arrayBuffer())
+    }
+    if (bytes.length > maxAllowed) {
+      throw new FramingError(`a ranged request for ${String(expected)} bytes returned ${String(bytes.length)}; the server violates Range`)
     }
     return { status: response.status, bytes, ok: response.ok, headers: response.headers }
   }
@@ -230,6 +265,10 @@ export async function verifyCog(spec: CogConnectionSpec, credentials: CogCredent
       }
     }
     const ifdOffset = bigTiff ? readUint(header.bytes, 8, 8, littleEndian) : readUint(header.bytes, 4, 4, littleEndian)
+    const minIfdOffset = bigTiff ? 16 : 8
+    if (!Number.isSafeInteger(ifdOffset) || ifdOffset < minIfdOffset || ifdOffset > Number.MAX_SAFE_INTEGER - COG_MAX_DIRECTORY_BYTES - 64) {
+      throw new FramingError(`invalid first IFD offset ${String(ifdOffset)}`)
+    }
 
     // --- Directory: count, then entries, inside the read budget --------------
     const countWidth = bigTiff ? 8 : 2

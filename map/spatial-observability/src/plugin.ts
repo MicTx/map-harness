@@ -9,9 +9,11 @@
 import {
   DEFAULT_OBS_CAPACITY,
   OBSERVABILITY_METHOD_VERSION,
+  OBS_ERROR_CODE_LIST,
   OBS_HEALTH_PLANES,
   OBS_HEALTH_STATUSES,
   OBS_OUTCOMES,
+  OBS_SEGMENTS,
   type ObsErrorCode,
   type ObsHealthPlane,
   type ObsHealthStatus,
@@ -19,7 +21,7 @@ import {
   type ObsSegment,
 } from './contract.ts'
 import type { ObsHealthTransition, ObsPlaneHealth, ObsReadiness } from './health.ts'
-import { PATH_PLACEHOLDER, sanitizeValue } from './sanitize.ts'
+import { sanitizeValue } from './sanitize.ts'
 import { ObservabilityRuntime, type ObservabilityRuntimeOptions } from './runtime.ts'
 
 /** Cordis service identifier for the map observability plane. */
@@ -48,7 +50,10 @@ export interface ObservabilityHostContext {
   readonly reflect: {
     provide(name: string, value: unknown): (() => void) | (() => Promise<void>)
   }
-  effect(callback: () => (() => void) | void, label?: string): void
+  effect(
+    callback: () => (() => void) | (() => Promise<void>) | Generator<unknown, void, unknown> | void,
+    label?: string,
+  ): void
 }
 
 /** One bounded telemetry record submitted by an optional runtime consumer. */
@@ -142,12 +147,7 @@ function validateConfig(config: SpatialObservabilityPluginConfig = {}): Observab
 function scrubInlineDetail(detail: string): string {
   const valueChecked = sanitizeValue(detail).value
   const base = typeof valueChecked === 'string' ? valueChecked : String(valueChecked)
-  return base
-    .replace(/\b(?:token|secret|password|apikey|api_key|authorization|bearer)[=:\s]+\S+/gi, '[redacted:credential]')
-    .replace(/\bsk-[A-Za-z0-9_-]{6,}/g, '[redacted:credential]')
-    .replace(/[A-Za-z]:[\\/][^\s,;]+/g, PATH_PLACEHOLDER)
-    .replace(/\/[^\s/,;]+(?:\/[^\s/,;]+)+/g, PATH_PLACEHOLDER)
-    .slice(0, 180)
+  return base.slice(0, 180)
 }
 
 function defaultCodeForPlane(plane: ObsHealthPlane): ObsErrorCode {
@@ -188,6 +188,8 @@ export function createSpatialObservabilityService(
   const planeSet = new Set<string>(OBS_HEALTH_PLANES)
   const statusSet = new Set<string>(OBS_HEALTH_STATUSES)
   const outcomeSet = new Set<string>(OBS_OUTCOMES)
+  const errorCodeSet = new Set<string>(OBS_ERROR_CODE_LIST)
+  const segmentSet = new Set<string>(OBS_SEGMENTS)
 
   return {
     runtime,
@@ -197,12 +199,17 @@ export function createSpatialObservabilityService(
           runtime.metrics.countTelemetryDrop('log_sample', 1)
           return
         }
+        let code: ObsErrorCode | undefined = reportOptions.code
+        if (code !== undefined && !errorCodeSet.has(code)) {
+          runtime.metrics.countTelemetryDrop('log_sample', 1)
+          code = status === 'ready' ? undefined : defaultCodeForPlane(plane)
+        }
         runtime.health.report(plane, status, {
           ...(reportOptions.detail === undefined ? {} : { detail: scrubInlineDetail(reportOptions.detail) }),
-          ...(reportOptions.code === undefined ? {} : { code: reportOptions.code }),
+          ...(code === undefined ? {} : { code }),
         })
-      } catch {
-        // Telemetry reporting never propagates errors to spatial execution.
+      } catch (_reportError) {
+        runtime.metrics.countTelemetryDrop('log_sample', 1)
       }
     },
     recordOperation(input) {
@@ -212,11 +219,23 @@ export function createSpatialObservabilityService(
           return
         }
         if (input.segment !== undefined && typeof input.latencyMs === 'number' && Number.isFinite(input.latencyMs) && input.latencyMs >= 0) {
-          runtime.metrics.observe('obs_segment_latency_ms', input.latencyMs, { segment: input.segment })
+          if (segmentSet.has(input.segment)) {
+            runtime.metrics.observe('obs_segment_latency_ms', input.latencyMs, { segment: input.segment })
+          } else {
+            runtime.metrics.countTelemetryDrop('metric', 1)
+          }
         }
-        const safeCode: ObsErrorCode | undefined = input.outcome === 'failed' || input.outcome === 'degraded'
-          ? input.code ?? defaultCodeForPlane(input.plane)
-          : undefined
+        let safeCode: ObsErrorCode | undefined
+        if (input.code !== undefined && !errorCodeSet.has(input.code)) {
+          runtime.metrics.countTelemetryDrop('log_sample', 1)
+          safeCode = input.outcome === 'failed' || input.outcome === 'degraded'
+            ? defaultCodeForPlane(input.plane)
+            : undefined
+        } else {
+          safeCode = input.outcome === 'failed' || input.outcome === 'degraded'
+            ? input.code ?? defaultCodeForPlane(input.plane)
+            : undefined
+        }
         const run = (): void => {
           runtime.reportOutcome(input.plane, input.outcome, safeCode === undefined ? {} : { code: safeCode })
           if (input.detail !== undefined && input.detail.length > 0) {
@@ -232,8 +251,8 @@ export function createSpatialObservabilityService(
         } else {
           run()
         }
-      } catch {
-        // Never allow telemetry drops or invalid caller instrumentation to block results.
+      } catch (_recordError) {
+        runtime.metrics.countTelemetryDrop('log_sample', 1)
       }
     },
     healthReport() {
@@ -280,11 +299,8 @@ export function apply(
 ): SpatialObservabilityService {
   const service = createSpatialObservabilityService(config)
   service.reportPlane('process', 'ready', { detail: 'observability initialized' })
-  ctx.effect(() => {
-    const unprovide = ctx.reflect.provide(SPATIAL_OBSERVABILITY_SERVICE, service)
-    return () => {
-      void unprovide()
-    }
+  ctx.effect(function* () {
+    yield ctx.reflect.provide(SPATIAL_OBSERVABILITY_SERVICE, service)
   }, '@map-harness/spatial-observability: service')
   return service
 }

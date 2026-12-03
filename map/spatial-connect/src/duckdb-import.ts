@@ -144,7 +144,11 @@ export interface ImportConnectionSpecView {
   readonly port?: number | undefined
   readonly database?: string | undefined
   readonly user?: string | undefined
+  readonly ssl?: 'disable' | 'prefer' | 'require' | undefined
   readonly bucket?: string | undefined
+  readonly endpoint?: string | undefined
+  readonly region?: string | undefined
+  readonly addressing?: 'path' | 'virtual-hosted' | undefined
 }
 
 /** In-memory connection secret provider supplied by the connect plugin or tests. */
@@ -170,6 +174,124 @@ const WRITE_OR_DDL_PATTERN = /\b(?:insert|update|delete|drop|alter|create|replac
 const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/
 const SAFE_COLUMN_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 const SAFE_OBJECT_KEY_PATTERN = /^[A-Za-z0-9._/-]+$/
+const WHERE_KEYWORDS = new Set(['AND', 'OR', 'NOT', 'IS', 'NULL', 'IN', 'LIKE', 'ILIKE', 'BETWEEN', 'TRUE', 'FALSE'])
+const WHERE_FORBIDDEN_WORDS = new Set([
+  'SELECT', 'UNION', 'INTERSECT', 'EXCEPT', 'FROM', 'WHERE', 'JOIN', 'HAVING', 'GROUP', 'ORDER', 'LIMIT', 'OFFSET',
+  'INTO', 'VALUES', 'SET', 'EXISTS', 'CASE', 'WHEN', 'THEN', 'ELSE', 'END', 'CAST', 'AS', 'ALL', 'ANY', 'SOME',
+  'INSERT', 'UPDATE', 'DELETE', 'DROP', 'ALTER', 'CREATE', 'REPLACE', 'TRUNCATE', 'COPY', 'ATTACH', 'DETACH',
+  'PRAGMA', 'CALL', 'GRANT', 'REVOKE', 'VACUUM',
+])
+
+type WhereToken =
+  | { readonly kind: 'lparen' }
+  | { readonly kind: 'rparen' }
+  | { readonly kind: 'comma' }
+  | { readonly kind: 'op'; readonly value: '=' | '!=' | '<>' | '<' | '<=' | '>' | '>=' }
+  | { readonly kind: 'number'; readonly value: string }
+  | { readonly kind: 'string'; readonly value: string }
+  | { readonly kind: 'word'; readonly value: string; readonly upper: string }
+
+function tokenizeWhere(input: string): WhereToken[] {
+  const tokens: WhereToken[] = []
+  let i = 0
+  while (i < input.length) {
+    const ch = input[i]!
+    if (/\s/.test(ch)) {
+      i += 1
+      continue
+    }
+    if (ch === '-' && input[i + 1] === '-') {
+      throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause must not contain SQL comments')
+    }
+    if (ch === '/' && input[i + 1] === '*') {
+      throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause must not contain SQL comments')
+    }
+    if (ch === '(') {
+      tokens.push({ kind: 'lparen' })
+      i += 1
+      continue
+    }
+    if (ch === ')') {
+      tokens.push({ kind: 'rparen' })
+      i += 1
+      continue
+    }
+    if (ch === ',') {
+      tokens.push({ kind: 'comma' })
+      i += 1
+      continue
+    }
+    const two = input.slice(i, i + 2)
+    if (two === '!=' || two === '<>' || two === '<=' || two === '>=') {
+      tokens.push({ kind: 'op', value: two })
+      i += 2
+      continue
+    }
+    if (ch === '=' || ch === '<' || ch === '>') {
+      tokens.push({ kind: 'op', value: ch })
+      i += 1
+      continue
+    }
+    if (ch === "'") {
+      let j = i + 1
+      let decoded = ''
+      let closed = false
+      while (j < input.length) {
+        const c = input[j]!
+        if (c === "'") {
+          if (input[j + 1] === "'") {
+            decoded += "'"
+            j += 2
+            continue
+          }
+          closed = true
+          j += 1
+          break
+        }
+        decoded += c
+        j += 1
+      }
+      if (!closed) {
+        throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause contains an unterminated string literal')
+      }
+      tokens.push({ kind: 'string', value: `'${decoded.replaceAll("'", "''")}'` })
+      i = j
+      continue
+    }
+    if (/^-?\d/.test(input.slice(i))) {
+      const numMatch = /^-?\d+(?:\.\d+)?/.exec(input.slice(i))
+      if (numMatch === null) {
+        throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause contains an invalid numeric literal')
+      }
+      const nextChar = input[i + numMatch[0].length]
+      if (nextChar !== undefined && /[A-Za-z_.]/.test(nextChar)) {
+        throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause contains a malformed numeric literal')
+      }
+      tokens.push({ kind: 'number', value: numMatch[0] })
+      i += numMatch[0].length
+      continue
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      const wordMatch = /^[A-Za-z_][A-Za-z0-9_]*/.exec(input.slice(i))
+      if (wordMatch === null) {
+        throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause contains an invalid identifier')
+      }
+      const word = wordMatch[0]
+      const upper = word.toUpperCase()
+      if (WHERE_FORBIDDEN_WORDS.has(upper)) {
+        throw new ConnectError('CONNECT_IMPORT_REFUSED', `whereClause contains forbidden SQL keyword "${word}"`)
+      }
+      tokens.push({ kind: 'word', value: word, upper })
+      i += word.length
+      continue
+    }
+    throw new ConnectError('CONNECT_IMPORT_REFUSED', `whereClause contains unsupported character "${ch}"`)
+  }
+  if (tokens.length > 256) {
+    throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause exceeds maximum predicate complexity')
+  }
+  return tokens
+}
 
 function assertReadOnlyIdentifier(value: string, label: string): string {
   if (!SAFE_IDENTIFIER_PATTERN.test(value) || WRITE_OR_DDL_PATTERN.test(value)) {
@@ -188,16 +310,152 @@ function assertReadOnlyColumn(value: string | undefined, fallback: string, label
 
 function assertReadOnlyWhere(whereClause: string | undefined): string | undefined {
   if (whereClause === undefined || whereClause.trim().length === 0) return undefined
-  const trimmed = whereClause.trim()
-  if (WRITE_OR_DDL_PATTERN.test(trimmed) || trimmed.includes('--') || trimmed.includes('/*')) {
-    throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause contains forbidden SQL keywords or comment tokens')
+  const tokens = tokenizeWhere(whereClause)
+  if (tokens.length === 0) return undefined
+  let cursor = 0
+  const peek = (): WhereToken | undefined => tokens[cursor]
+  const consume = (): WhereToken => {
+    const token = tokens[cursor]
+    if (token === undefined) {
+      throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause ended unexpectedly')
+    }
+    cursor += 1
+    return token
   }
-  return trimmed
+  const parseLiteral = (): string => {
+    const token = consume()
+    if (token.kind === 'number' || token.kind === 'string') return token.value
+    if (token.kind === 'word' && (token.upper === 'TRUE' || token.upper === 'FALSE')) return token.upper
+    throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause expected a literal value')
+  }
+  const parseStringLiteral = (): string => {
+    const token = consume()
+    if (token.kind === 'string') return token.value
+    throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause expected a string literal')
+  }
+  const parsePredicate = (): string => {
+    const ident = consume()
+    if (ident.kind !== 'word' || WHERE_KEYWORDS.has(ident.upper) || !SAFE_COLUMN_PATTERN.test(ident.value)) {
+      throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause predicates must start with a column identifier')
+    }
+    if (peek()?.kind === 'lparen') {
+      throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause must not invoke functions')
+    }
+    const quotedCol = `"${ident.value}"`
+    const next = peek()
+    if (next === undefined) {
+      throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause predicate is incomplete')
+    }
+    if (next.kind === 'op') {
+      consume()
+      return `${quotedCol} ${next.value} ${parseLiteral()}`
+    }
+    if (next.kind === 'word' && next.upper === 'IS') {
+      consume()
+      let negated = false
+      const maybeNot = peek()
+      if (maybeNot?.kind === 'word' && maybeNot.upper === 'NOT') {
+        consume()
+        negated = true
+      }
+      const nullTok = consume()
+      if (nullTok.kind !== 'word' || nullTok.upper !== 'NULL') {
+        throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause IS predicate must end with NULL')
+      }
+      return negated ? `${quotedCol} IS NOT NULL` : `${quotedCol} IS NULL`
+    }
+    let negated = false
+    if (next.kind === 'word' && next.upper === 'NOT') {
+      consume()
+      negated = true
+    }
+    const kw = consume()
+    if (kw.kind !== 'word') {
+      throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause expected a comparison operator')
+    }
+    if (kw.upper === 'IN') {
+      if (consume().kind !== 'lparen') {
+        throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause IN requires a parenthesized literal list')
+      }
+      const values: string[] = [parseLiteral()]
+      while (peek()?.kind === 'comma') {
+        consume()
+        values.push(parseLiteral())
+        if (values.length > 64) {
+          throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause IN list exceeds 64 literals')
+        }
+      }
+      if (consume().kind !== 'rparen') {
+        throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause IN list must close with ")"')
+      }
+      return `${quotedCol}${negated ? ' NOT' : ''} IN (${values.join(', ')})`
+    }
+    if (kw.upper === 'LIKE' || kw.upper === 'ILIKE') {
+      return `${quotedCol}${negated ? ' NOT' : ''} ${kw.upper} ${parseStringLiteral()}`
+    }
+    if (kw.upper === 'BETWEEN') {
+      const low = parseLiteral()
+      const andTok = consume()
+      if (andTok.kind !== 'word' || andTok.upper !== 'AND') {
+        throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause BETWEEN requires AND')
+      }
+      const high = parseLiteral()
+      return `${quotedCol}${negated ? ' NOT' : ''} BETWEEN ${low} AND ${high}`
+    }
+    throw new ConnectError('CONNECT_IMPORT_REFUSED', `whereClause contains unsupported operator "${kw.value}"`)
+  }
+  const parsePrimary = (depth: number): string => {
+    if (depth > 16) {
+      throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause nesting exceeds maximum depth')
+    }
+    const next = peek()
+    if (next?.kind === 'lparen') {
+      consume()
+      const inner = parseOr(depth + 1)
+      if (consume().kind !== 'rparen') {
+        throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause has an unmatched "("')
+      }
+      return `(${inner})`
+    }
+    return parsePredicate()
+  }
+  const parseNot = (depth: number): string => {
+    const next = peek()
+    if (next?.kind === 'word' && next.upper === 'NOT') {
+      consume()
+      return `(NOT ${parseNot(depth + 1)})`
+    }
+    return parsePrimary(depth)
+  }
+  const parseAnd = (depth: number): string => {
+    const parts = [parseNot(depth)]
+    while (peek()?.kind === 'word' && (peek() as { upper: string }).upper === 'AND') {
+      consume()
+      parts.push(parseNot(depth))
+    }
+    return parts.length === 1 ? parts[0]! : `(${parts.join(' AND ')})`
+  }
+  const parseOr = (depth: number): string => {
+    const parts = [parseAnd(depth)]
+    while (peek()?.kind === 'word' && (peek() as { upper: string }).upper === 'OR') {
+      consume()
+      parts.push(parseAnd(depth))
+    }
+    return parts.length === 1 ? parts[0]! : `(${parts.join(' OR ')})`
+  }
+  const rendered = parseOr(0)
+  if (cursor < tokens.length) {
+    throw new ConnectError('CONNECT_IMPORT_REFUSED', 'whereClause contains trailing unexpected tokens')
+  }
+  return rendered
 }
 
 function assertSafeLocalFile(rawPath: string): string {
   if (typeof rawPath !== 'string' || rawPath.length === 0) {
     throw new ConnectError('CONNECT_IMPORT_REFUSED', 'local import path must be a non-empty file path')
+  }
+  if (rawPath.includes('\0') || rawPath.split(/[\\/]+/).includes('..')) {
+    throw new ConnectError('CONNECT_IMPORT_REFUSED', 'local import path must not traverse parent directories')
   }
   const normalized = normalize(rawPath)
   if (normalized.split(/[\\/]+/).includes('..')) {
@@ -236,6 +494,38 @@ function isAborted(signal?: AbortSignal): boolean {
   return signal?.aborted === true
 }
 
+function parseOptionalJsonGeometry(rawGeo: string): Record<string, unknown> | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawGeo)
+  } catch (_nonJsonGeometry) {
+    return null
+  }
+  if (typeof parsed === 'object' && parsed !== null && 'type' in parsed && 'coordinates' in parsed) {
+    return parsed as Record<string, unknown>
+  }
+  return null
+}
+
+function parseFiniteCoordinate(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (trimmed.length === 0) return null
+    const parsed = Number(trimmed)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  return null
+}
+
+function sqlStringLiteral(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`
+}
+
+function libpqValue(value: string): string {
+  return `'${value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`
+}
+
 function rowToFeature(
   row: Record<string, unknown>,
   lonField: string,
@@ -245,22 +535,15 @@ function rowToFeature(
   let geometry: Record<string, unknown> | null = null
   const rawGeo = row['geojson'] ?? row['geometry']
   if (typeof rawGeo === 'string') {
-    try {
-      const parsed = JSON.parse(rawGeo) as unknown
-      if (typeof parsed === 'object' && parsed !== null && 'type' in parsed && 'coordinates' in parsed) {
-        geometry = parsed as Record<string, unknown>
-      }
-    } catch {
-      // Fall back to numeric coordinate columns when string column is non-JSON.
-    }
+    geometry = parseOptionalJsonGeometry(rawGeo)
   } else if (typeof rawGeo === 'object' && rawGeo !== null && 'type' in rawGeo && 'coordinates' in rawGeo) {
     geometry = rawGeo as Record<string, unknown>
   }
 
   if (geometry === null) {
-    const lon = Number(row[lonField])
-    const lat = Number(row[latField])
-    if (Number.isFinite(lon) && Number.isFinite(lat)) {
+    const lon = parseFiniteCoordinate(row[lonField])
+    const lat = parseFiniteCoordinate(row[latField])
+    if (lon !== null && lat !== null) {
       geometry = { type: 'Point', coordinates: [lon, lat] }
     }
   }
@@ -282,7 +565,7 @@ function rowToFeature(
 function normalizeGeoJsonFeatures(
   parsed: unknown,
   maxRows: number,
-): readonly { readonly type: 'Feature'; readonly geometry: unknown; readonly properties: Record<string, unknown> }[] {
+): readonly { readonly type: 'Feature'; readonly id?: string | number; readonly geometry: unknown; readonly properties: Record<string, unknown> }[] {
   if (typeof parsed !== 'object' || parsed === null) {
     throw new ConnectError('CONNECT_IMPORT_REFUSED', 'local GeoJSON payload must be a JSON object')
   }
@@ -300,11 +583,16 @@ function normalizeGeoJsonFeatures(
     if (typeof feature !== 'object' || feature === null) {
       throw new ConnectError('CONNECT_IMPORT_REFUSED', `GeoJSON feature ${index} is not an object`)
     }
-    const item = feature as { readonly geometry?: unknown; readonly properties?: unknown }
+    const item = feature as { readonly id?: unknown; readonly geometry?: unknown; readonly properties?: unknown }
     const properties = typeof item.properties === 'object' && item.properties !== null && !Array.isArray(item.properties)
       ? (item.properties as Record<string, unknown>)
       : {}
-    return { type: 'Feature', geometry: item.geometry ?? null, properties }
+    const id = typeof item.id === 'string' || (typeof item.id === 'number' && Number.isFinite(item.id))
+      ? item.id
+      : undefined
+    return id === undefined
+      ? { type: 'Feature', geometry: item.geometry ?? null, properties }
+      : { type: 'Feature', id, geometry: item.geometry ?? null, properties }
   })
 }
 
@@ -342,7 +630,7 @@ export async function importReadOnlyWithDuckDb(
   }
 
   const source = request.source
-  let features: readonly { readonly type: 'Feature'; readonly geometry: unknown; readonly properties: Record<string, unknown> }[]
+  let features: readonly { readonly type: 'Feature'; readonly id?: string | number; readonly geometry: unknown; readonly properties: Record<string, unknown> }[]
   let sourceLabel: string
 
   if (source.kind === 'local-geojson') {
@@ -351,7 +639,13 @@ export async function importReadOnlyWithDuckDb(
     if (rawStat.size > maxBytes) {
       throw new ConnectError('CONNECT_IMPORT_TOO_LARGE', `local GeoJSON file (${rawStat.size} bytes) exceeds limit ${maxBytes}`)
     }
-    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as unknown
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(readFileSync(filePath, 'utf8'))
+    } catch (error: unknown) {
+      const detail = error instanceof Error ? error.message : String(error)
+      throw new ConnectError('CONNECT_IMPORT_REFUSED', `local GeoJSON file is not valid JSON: ${sanitizeDetail(detail, []).slice(0, 120)}`)
+    }
     features = normalizeGeoJsonFeatures(parsed, maxRows)
     sourceLabel = `connect:local-geojson:${request.resourceName}`
   } else {
@@ -377,17 +671,21 @@ export async function importReadOnlyWithDuckDb(
         }
         secretsToRedact.push(...resolved.secrets)
         const table = assertReadOnlyIdentifier(source.table, 'postgres table')
+        const dotAt = table.indexOf('.')
+        const pgSchema = dotAt === -1 ? 'public' : table.slice(0, dotAt)
+        const pgTable = dotAt === -1 ? table : table.slice(dotAt + 1)
         const host = String(resolved.spec.host ?? '')
         const port = Number(resolved.spec.port ?? 5432)
         const database = String(resolved.spec.database ?? '')
         const user = String(resolved.spec.user ?? '')
         const password = resolved.envValues['password'] ?? ''
-        const dsn = `dbname=${database} user=${user} password=${password} host=${host} port=${port}`
+        const sslMode = resolved.spec.ssl ?? 'prefer'
+        const dsn = `dbname=${libpqValue(database)} user=${libpqValue(user)} password=${libpqValue(password)} host=${libpqValue(host)} port=${String(port)} sslmode=${libpqValue(sslMode)}`
         secretsToRedact.push(dsn, password)
         const sql = safeWhere === undefined
-          ? `SELECT * FROM postgres_scan(?, '', ?) LIMIT ?`
-          : `SELECT * FROM postgres_scan(?, '', ?) WHERE (${safeWhere}) LIMIT ?`
-        rows = await db.all(sql, [dsn, table, maxRows + 1])
+          ? 'SELECT * FROM postgres_scan(?, ?, ?) LIMIT ?'
+          : `SELECT * FROM postgres_scan(?, ?, ?) WHERE (${safeWhere}) LIMIT ?`
+        rows = await db.all(sql, [dsn, pgSchema, pgTable, maxRows + 1])
         sourceLabel = `connect:postgres:${source.connectionId}:${table}`
       } else {
         const resolved = secretsProvider.resolve(source.connectionId)
@@ -397,6 +695,35 @@ export async function importReadOnlyWithDuckDb(
         secretsToRedact.push(...resolved.secrets)
         if (!SAFE_OBJECT_KEY_PATTERN.test(source.objectKey) || source.objectKey.includes('..')) {
           throw new ConnectError('CONNECT_IMPORT_REFUSED', 'objectKey contains unsafe path segments')
+        }
+        const accessKeyId = resolved.envValues['accessKeyId']
+        const secretAccessKey = resolved.envValues['secretAccessKey']
+        const sessionToken = resolved.envValues['sessionToken']
+        if (typeof accessKeyId !== 'string' || accessKeyId.length === 0 || typeof secretAccessKey !== 'string' || secretAccessKey.length === 0) {
+          throw new ConnectError('CONNECT_CREDENTIAL_MISSING', `object-storage connection "${source.connectionId}" lacks resolved credentials`)
+        }
+        secretsToRedact.push(accessKeyId, secretAccessKey)
+        if (typeof sessionToken === 'string' && sessionToken.length > 0) secretsToRedact.push(sessionToken)
+        const settings: string[] = [
+          `SET s3_access_key_id = ${sqlStringLiteral(accessKeyId)};`,
+          `SET s3_secret_access_key = ${sqlStringLiteral(secretAccessKey)};`,
+        ]
+        if (typeof sessionToken === 'string' && sessionToken.length > 0) {
+          settings.push(`SET s3_session_token = ${sqlStringLiteral(sessionToken)};`)
+        }
+        if (typeof resolved.spec.region === 'string' && resolved.spec.region.length > 0) {
+          settings.push(`SET s3_region = ${sqlStringLiteral(resolved.spec.region)};`)
+        }
+        if (typeof resolved.spec.endpoint === 'string' && resolved.spec.endpoint.length > 0) {
+          const endpointUrl = new URL(resolved.spec.endpoint)
+          settings.push(`SET s3_endpoint = ${sqlStringLiteral(endpointUrl.host)};`)
+          settings.push(`SET s3_use_ssl = ${endpointUrl.protocol === 'https:' ? 'true' : 'false'};`)
+        }
+        if (resolved.spec.addressing === 'path' || resolved.spec.addressing === 'virtual-hosted') {
+          settings.push(`SET s3_url_style = ${sqlStringLiteral(resolved.spec.addressing === 'virtual-hosted' ? 'vhost' : 'path')};`)
+        }
+        for (const stmt of settings) {
+          await db.run(stmt)
         }
         const bucket = String(resolved.spec.bucket ?? '')
         const s3Uri = `s3://${bucket}/${source.objectKey}`
@@ -423,7 +750,11 @@ export async function importReadOnlyWithDuckDb(
       throw new ConnectError('CONNECT_IMPORT_REFUSED', `DuckDB read-only import failed: ${redactSecrets(rawMessage, secretsToRedact)}`)
     } finally {
       if (db !== undefined) {
-        await db.close().catch(() => {})
+        try {
+          await db.close()
+        } catch (_closeError) {
+          // Best-effort DuckDB handle close during import teardown.
+        }
       }
     }
   }

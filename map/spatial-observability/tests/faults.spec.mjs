@@ -182,3 +182,18 @@ test('resetAll disarms everything; reset names one point', () => {
   runtime.faults.resetAll()
   assert.equal(runtime.faults.isArmed('render'), false)
 })
+
+test('reportFault accepts and validates custom error codes and onTransition correlates within scope', () => {
+  const runtime = new ObservabilityRuntime({ clock: tickClock() })
+  runtime.scope({ domain: 'local', sessionId: 'sess-fault-custom', sourceCallSeq: 4 }, () => {
+    runtime.reportFault('provider', { code: 'PROVIDER_UNAVAILABLE' })
+    runtime.health.report('provider', 'degraded', { code: 'PROVIDER_UNAVAILABLE', detail: 'upstream down' })
+  })
+  assert.equal(runtime.metrics.counterValue('obs_fault_injections_total', { code: 'PROVIDER_UNAVAILABLE' }), 1)
+  const doc = runtime.exportDiagnostic().document
+  const op = doc.operations.find(entry => entry.correlation.operationRef === 'op:local:sess-fault-custom#4')
+  assert.ok(op !== undefined)
+  assert.equal(op.logCounts.error, 1)
+  assert.equal(op.logCounts.warn, 1)
+  assert.throws(() => runtime.reportFault('provider', { code: 'NOT_A_CODE' }), /closed vocabulary/)
+})

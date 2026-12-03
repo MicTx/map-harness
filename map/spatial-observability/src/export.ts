@@ -89,6 +89,9 @@ export function buildDiagnosticExport(
   options: { maxBytes?: number } = {},
 ): { document: ObsDiagnosticExport; json: string; bytes: number } {
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_EXPORT_BYTES
+  if (!Number.isInteger(maxBytes) || maxBytes < 1) {
+    throw new Error(`export maxBytes must be a positive integer, got ${String(maxBytes)}`)
+  }
   const nowMs = sources.nowMs ?? (() => Date.now())
   const records = sources.log.records
   const auditTail = records.filter(isAuditClass)
@@ -111,15 +114,22 @@ export function buildDiagnosticExport(
     truncatedRecords: 0,
   }
 
-  // Fill the log tail within the byte budget: audit first, then samples.
-  const measure = (logs: readonly ObsLogRecord[]): number =>
-    Buffer.byteLength(JSON.stringify({ ...base, logs }), 'utf8')
+  // Fill the log tail within the byte budget: measure post-sanitization pretty-printed UTF-8 bytes.
+  const measure = (logs: readonly ObsLogRecord[], isTruncated: boolean, droppedCount: number): number => {
+    const candidate = sanitizeValue({
+      ...base,
+      logs,
+      truncated: isTruncated,
+      truncatedRecords: droppedCount,
+    }, { maxItems: Number.MAX_SAFE_INTEGER })
+    return Buffer.byteLength(JSON.stringify(candidate.value, null, 2), 'utf8')
+  }
   const everything = [...auditTail, ...sampleTail]
   let kept: ObsLogRecord[] = everything
   let truncated = false
   let truncatedRecords = 0
-  if (measure(everything) > maxBytes) {
-    const fit = largestPrefixWithinBudget(auditTail, sampleTail, measure, maxBytes)
+  if (measure(everything, false, 0) > maxBytes) {
+    const fit = largestPrefixWithinBudget(everything, measure, maxBytes)
     kept = fit.kept
     truncated = fit.truncated
     truncatedRecords = fit.dropped
@@ -137,25 +147,26 @@ export function buildDiagnosticExport(
 }
 
 function largestPrefixWithinBudget(
-  auditTail: readonly ObsLogRecord[],
-  sampleTail: readonly ObsLogRecord[],
-  measure: (logs: readonly ObsLogRecord[]) => number,
+  orderedLogs: readonly ObsLogRecord[],
+  measure: (logs: readonly ObsLogRecord[], isTruncated: boolean, droppedCount: number) => number,
   maxBytes: number,
 ): { kept: ObsLogRecord[]; truncated: boolean; dropped: number } {
-  // Greedy: keep audit records until the budget blocks, then samples; every
-  // exclusion counts.
-  const kept: ObsLogRecord[] = []
-  let dropped = 0
-  let blocked = false
-  for (const record of [...auditTail, ...sampleTail]) {
-    if (!blocked && measure([...kept, record]) <= maxBytes) {
-      kept.push(record)
+  const total = orderedLogs.length
+  let lo = 0
+  let hi = total - 1
+  let best = 0
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    const bytes = measure(orderedLogs.slice(0, mid), true, total - mid)
+    if (bytes <= maxBytes) {
+      best = mid
+      lo = mid + 1
     } else {
-      blocked = true
-      dropped += 1
+      hi = mid - 1
     }
   }
-  return { kept, truncated: dropped > 0, dropped }
+  const dropped = total - best
+  return { kept: orderedLogs.slice(0, best), truncated: dropped > 0, dropped }
 }
 
 /** The fault points currently armed (the export records names, not internals). */

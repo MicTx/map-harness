@@ -309,3 +309,96 @@ test('the preset guard denies Lead-only map tools for subagent teammates while a
     await rig.dispose()
   }
 })
+
+test('plugin serializes connection route swaps and cleans up listeners/routes on mount failure', async () => {
+  const ctx = await toolRuntimeContext()
+  try {
+    const events = []
+    let activeRoutes = 0
+    let releaseFirstUnregister
+    const firstUnregisterGate = new Promise(resolve => { releaseFirstUnregister = resolve })
+
+    const makeHost = (label, asyncUnregister = false) => ({
+      fetch: {
+        register(route) {
+          activeRoutes += 1
+          events.push(`register:${label}:${route.methods.join(',')}`)
+          return async () => {
+            if (asyncUnregister) await firstUnregisterGate
+            activeRoutes -= 1
+            events.push(`unregister:${label}`)
+          }
+        },
+      },
+    })
+
+    let unprovideConn1 = ctx.reflect.provide('connection', makeHost('first', true))
+    let unprovideConn2
+    const fiber = await ctx.plugin(arcgisMcpPlugin)
+    try {
+      assert.equal(activeRoutes, 1)
+
+      // Hot-swap connection: second registration must wait until first unregister settles.
+      unprovideConn1()
+      unprovideConn1 = undefined
+      unprovideConn2 = ctx.reflect.provide('connection', makeHost('second', false))
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(events.includes('register:second:GET,HEAD'), false, 'replacement route must wait for prior unregister')
+      releaseFirstUnregister()
+      await fiber.dispose()
+      assert.equal(activeRoutes, 0, 'all routes must unregister on plugin disposal')
+      const unregisterIdx = events.indexOf('unregister:first')
+      const secondRegisterIdx = events.indexOf('register:second:GET,HEAD')
+      assert.ok(unregisterIdx !== -1 && (secondRegisterIdx === -1 || unregisterIdx < secondRegisterIdx))
+    } finally {
+      releaseFirstUnregister()
+      unprovideConn1?.()
+      unprovideConn2?.()
+      await fiber.dispose()
+    }
+
+    // Mount failure when ctx.reflect.provide throws must clean up listeners and MCP Apps routes.
+    const failCtx = await toolRuntimeContext()
+    try {
+      let failActiveRoutes = 0
+      const unprovideFailConn = failCtx.reflect.provide('connection', {
+        fetch: {
+          register() {
+            failActiveRoutes += 1
+            return () => { failActiveRoutes -= 1 }
+          },
+        },
+      })
+      const originalProvide = failCtx.reflect.provide.bind(failCtx.reflect)
+      failCtx.reflect.provide = (name, value) => {
+        if (name === 'arcgisMcp') throw new Error('simulated provide failure')
+        return originalProvide(name, value)
+      }
+      await assert.rejects(async () => { await failCtx.plugin(arcgisMcpPlugin) }, /simulated provide failure/)
+      assert.equal(failActiveRoutes, 0, 'failed plugin mount must roll back registered MCP Apps route')
+      unprovideFailConn()
+    } finally {
+      await failCtx.fiber.dispose()
+    }
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+test('runtime listResources/readResource guard disposal and drain in-flight resource calls on dispose', async () => {
+  const runtime = await createArcgisMcpRuntime()
+  const listed = await runtime.listResources()
+  assert.ok(listed.resources.length > 0)
+  const uri = listed.resources[0].uri
+
+  // Start an in-flight readResource alongside dispose().
+  const [readOutcome, disposeOutcome] = await Promise.allSettled([
+    runtime.readResource(uri),
+    runtime.dispose(),
+  ])
+  assert.equal(disposeOutcome.status, 'fulfilled')
+  assert.ok(readOutcome.status === 'fulfilled' || /abort|disposed|closed/i.test(String(readOutcome.reason)))
+
+  await assert.rejects(() => runtime.listResources(), /disposed/i)
+  await assert.rejects(() => runtime.readResource(uri), /disposed/i)
+})

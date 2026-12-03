@@ -27,7 +27,7 @@ import {
   type WindowStatus,
 } from './contract.ts'
 import { validateStreamScenario, validateStreamSpec } from './contract.ts'
-import { MAX_MATERIALIZED_ENTRIES, StreamRuntime, type MaterializationRecord } from './runtime.ts'
+import { MAX_MATERIALIZED_ENTRIES, StreamRuntime, StreamRuntimeError, type MaterializationRecord } from './runtime.ts'
 
 /** Wire identity of one checkpoint record. */
 export const STREAM_CHECKPOINT_KIND = 'spatial-realtime-checkpoint'
@@ -95,7 +95,7 @@ export type DecodedStreamCheckpoint =
  * Encode one runtime's full state into a bounded checkpoint.
  * @param runtime - the workbench to freeze.
  * @returns the plain-JSON checkpoint.
- * @throws {Error} with an `oversized-checkpoint` message when serialization exceeds the bound.
+ * @throws {StreamRuntimeError} with `oversized-checkpoint` when serialization exceeds the bound.
  */
 export function encodeCheckpoint(runtime: StreamRuntime): StreamCheckpoint {
   const internals = runtimeInternals(runtime)
@@ -119,8 +119,8 @@ export function encodeCheckpoint(runtime: StreamRuntime): StreamCheckpoint {
     materialized: [...internals.materialized],
   }
   const serialized = JSON.stringify(checkpoint)
-  if (serialized.length > MAX_CHECKPOINT_BYTES) {
-    throw new Error(`oversized-checkpoint: the serialized workbench state exceeds the ${MAX_CHECKPOINT_BYTES} byte bound`)
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_CHECKPOINT_BYTES) {
+    throw new StreamRuntimeError('oversized-checkpoint', `the serialized workbench state exceeds the ${MAX_CHECKPOINT_BYTES} byte bound`)
   }
   return checkpoint
 }
@@ -146,26 +146,38 @@ export function decodeCheckpoint(value: unknown): DecodedStreamCheckpoint {
   if (record.methodVersion !== REALTIME_METHOD_VERSION) {
     return { status: 'refused', code: 'method-version' }
   }
-  if (typeof JSON.stringify(record) !== 'string' || JSON.stringify(record).length > MAX_CHECKPOINT_BYTES) {
+  const serialized = JSON.stringify(record)
+  if (typeof serialized !== 'string' || Buffer.byteLength(serialized, 'utf8') > MAX_CHECKPOINT_BYTES) {
     return { status: 'refused', code: 'oversized-checkpoint' }
   }
   const spec = record.spec
   if (validateStreamSpec(spec).length > 0) return { status: 'refused', code: 'invalid-checkpoint' }
   const scenario = record.scenario
   if (validateStreamScenario(scenario).length > 0) return { status: 'refused', code: 'invalid-checkpoint' }
+  const typedSpec = spec as StreamSpec
+  const typedScenario = scenario as StreamScenario
   const cursor = record.cursor as { batchIndex?: unknown; admittedInBatch?: unknown } | undefined
   if (typeof cursor !== 'object' || cursor === null
     || !Number.isInteger(cursor.batchIndex) || (cursor.batchIndex as number) < 0
-    || (cursor.batchIndex as number) > (scenario as StreamScenario).batches.length
+    || (cursor.batchIndex as number) > typedScenario.batches.length
     || !Number.isInteger(cursor.admittedInBatch) || (cursor.admittedInBatch as number) < 0) {
+    return { status: 'refused', code: 'invalid-checkpoint' }
+  }
+  const batchIndex = cursor.batchIndex as number
+  const admittedInBatch = cursor.admittedInBatch as number
+  const batchLen = typedScenario.batches[batchIndex]?.events.length ?? 0
+  if (batchIndex === typedScenario.batches.length ? admittedInBatch !== 0 : admittedInBatch > batchLen) {
     return { status: 'refused', code: 'invalid-checkpoint' }
   }
   if (typeof record.paused !== 'boolean') return { status: 'refused', code: 'invalid-checkpoint' }
   if (!Array.isArray(record.buffer) || !Array.isArray(record.dedupIds)) {
     return { status: 'refused', code: 'invalid-checkpoint' }
   }
-  for (const entry of record.buffer as unknown[]) {
-    if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[1] !== 'number'
+  if (record.buffer.length > typedSpec.bufferCapacity) {
+    return { status: 'refused', code: 'invalid-checkpoint' }
+  }
+  for (const entry of record.buffer) {
+    if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[1] !== 'number' || !Number.isFinite(entry[1])
       || typeof entry[0] !== 'object' || entry[0] === null) {
       return { status: 'refused', code: 'invalid-checkpoint' }
     }
@@ -173,12 +185,33 @@ export function decodeCheckpoint(value: unknown): DecodedStreamCheckpoint {
       return { status: 'refused', code: 'invalid-checkpoint' }
     }
   }
+  if (record.dedupIds.length > typedSpec.dedupCapacity
+    || record.dedupIds.some(id => typeof id !== 'string' || id.length === 0 || id.length > 128)) {
+    return { status: 'refused', code: 'invalid-checkpoint' }
+  }
+  for (const timeField of [record.gapFrontierMs, record.maxEventTimeMs, record.lastIngestTimeMs, record.lastProcessTimeMs]) {
+    if (timeField !== null && (typeof timeField !== 'number' || !Number.isFinite(timeField))) {
+      return { status: 'refused', code: 'invalid-checkpoint' }
+    }
+  }
+  if (typeof record.evictedClosedWindows !== 'number' || !Number.isInteger(record.evictedClosedWindows) || record.evictedClosedWindows < 0) {
+    return { status: 'refused', code: 'invalid-checkpoint' }
+  }
   if (!Array.isArray(record.windows)) return { status: 'refused', code: 'invalid-checkpoint' }
-  for (const window of record.windows as unknown[]) {
+  for (const window of record.windows) {
     if (!isEncodedWindow(window)) return { status: 'refused', code: 'invalid-checkpoint' }
   }
-  if (!isCounters(record.counters) || !Array.isArray(record.materialized)) {
+  if (!isCounters(record.counters) || !Array.isArray(record.materialized) || record.materialized.length > MAX_MATERIALIZED_ENTRIES) {
     return { status: 'refused', code: 'invalid-checkpoint' }
+  }
+  for (const entry of record.materialized) {
+    if (typeof entry !== 'object' || entry === null) return { status: 'refused', code: 'invalid-checkpoint' }
+    const mat = entry as { exportDigest?: unknown; artifactRef?: unknown; processMs?: unknown }
+    if (typeof mat.exportDigest !== 'string' || !/^[0-9a-f]{64}$/.test(mat.exportDigest)
+      || typeof mat.artifactRef !== 'string' || mat.artifactRef.trim().length === 0
+      || typeof mat.processMs !== 'number' || !Number.isFinite(mat.processMs)) {
+      return { status: 'refused', code: 'invalid-checkpoint' }
+    }
   }
   return { status: 'ok', checkpoint: record as unknown as StreamCheckpoint }
 }
@@ -189,11 +222,13 @@ function isEncodedWindow(window: unknown): boolean {
   const record = window as {
     startMs?: unknown; endMs?: unknown; status?: unknown; revisions?: unknown
   }
-  if (!Number.isFinite(record.startMs) || !Number.isFinite(record.endMs)) return false
+  if (typeof record.startMs !== 'number' || typeof record.endMs !== 'number'
+    || !Number.isFinite(record.startMs) || !Number.isFinite(record.endMs)
+    || record.startMs >= record.endMs) return false
   if (record.status !== 'open' && record.status !== 'closed' && record.status !== 'revised' && record.status !== 'empty') return false
   if (!Array.isArray(record.revisions) || record.revisions.length === 0) return false
   let previous = 0
-  for (const revision of record.revisions as unknown[]) {
+  for (const revision of record.revisions) {
     if (typeof revision !== 'object' || revision === null) return false
     const entry = revision as { revision?: unknown; digest?: unknown; aggregate?: unknown }
     if (entry.revision !== previous + 1 || typeof entry.digest !== 'string' || entry.digest.length !== 64) return false
@@ -355,7 +390,11 @@ export interface RuntimeInternals {
   readonly materialized: readonly MaterializationRecord[]
 }
 
-/** Read the narrow internal face of one runtime (checkpoint-plane use only). */
+/**
+ * Read the narrow internal face of one runtime (checkpoint-plane use only).
+ * @param runtime - workbench instance to inspect.
+ * @returns internal state view for checkpoint serialization.
+ */
 export function runtimeInternals(runtime: StreamRuntime): RuntimeInternals {
   return runtime.expose()
 }

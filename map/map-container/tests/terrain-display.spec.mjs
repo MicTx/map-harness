@@ -178,7 +178,7 @@ test('the persisted state generation carries terrain layers', () => {
   // identity block; 9 adds the layer presentation fields (symbol,
   // overrides, group) and the imagery identity — each bump discards cache
   // rows that cannot fold the new serialized layer fields.
-  assert.equal(MAP_PROJECTION_STATE_VERSION, 22, 'serialized layer identity fields keep the cache generation current')
+  assert.equal(MAP_PROJECTION_STATE_VERSION, 23, 'serialized layer identity fields keep the cache generation current')
   const settled = settleAdd(terrainLayer())
   assert.equal(settled.stateVersion, MAP_PROJECTION_STATE_VERSION)
 })

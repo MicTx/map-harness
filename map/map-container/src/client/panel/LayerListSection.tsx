@@ -4,7 +4,8 @@
  *
  * @module @map-harness/map-container/client/panel/LayerListSection
  */
-import { useMemo, useState, type DragEvent, type MutableRefObject, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type DragEvent, type MutableRefObject, type ReactNode } from 'react'
+import { PanelTableHeader } from './PanelTableHeader.tsx'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import { SYMBOL_PRESETS } from '@map-harness/map-layers'
 import { MAX_ATTRIBUTE_ROWS } from '@map-harness/spatial-viz/browser'
@@ -89,7 +90,10 @@ export function LayerLegend({ rows, t }: { readonly rows: readonly PanelLegendRo
   }
   return <section data-map-panel-legend="" aria-label={t('panel.legend')}>
     <span>{t('panel.legend')}</span>
-    <ul>{rows.map((row, index) => <li key={index}><span data-map-panel-legend-color="" style={{ background: row.color }} aria-hidden="true" /><span>{labelOf(row)}: {row.color}</span></li>)}</ul>
+    <ul>{rows.map(row => {
+      const rowKey = `${row.kind}-${row.color}-${'index' in row ? String(row.index) : 'id' in row ? row.id : row.geometry}`
+      return <li key={rowKey}><span data-map-panel-legend-color="" style={{ background: row.color }} aria-hidden="true" /><span>{labelOf(row)}: {row.color}</span></li>
+    })}</ul>
   </section>
 }
 
@@ -128,7 +132,7 @@ export function AttributeTable({ layer, wire, t, page, onPage, onFeature }: {
                 <td>
                   <Button variant="outline" size="sm" type="button" aria-label={t('panel.attributeLocate', { id: row.id })} onClick={event => { event.stopPropagation(); onFeature(row.id) }}>{row.id}</Button>
                 </td>
-                {row.cells.map((cell, at) => <td key={at}>{cell}</td>)}
+                {row.cells.map((cell, at) => <td key={attributes.columns[at] ?? String(at)}>{cell}</td>)}
               </tr>
             ))}
           </tbody>
@@ -175,6 +179,10 @@ export function LayerDialog({ layer, t, canWrite, canExport, operationPending, o
   const initial = resolvedSymbol === undefined ? '#4264fb' : panelSymbolColorOf(layer, resolvedSymbol) ?? '#4264fb'
   const [draft, setDraft] = useState(initial)
   const [colorError, setColorError] = useState<string | null>(null)
+  useEffect(() => {
+    setDraft(initial)
+    setColorError(null)
+  }, [initial])
   const applyColor = (): void => {
     const color = draft.trim().toLowerCase()
     if (!/^#[0-9a-f]{6}$/u.test(color)) {
@@ -335,7 +343,7 @@ export function LayerRow({ layer, wire, t, canWrite, canExport, operationPending
           {layer.chip === null ? <span data-map-panel-type="" role="img" aria-label={t('panel.badge.imagery')}>{t('panel.badge.imagery')}</span>
             : layer.chip.colors.length === 0
               ? <span data-map-panel-type="" role="img" aria-label={t(`panel.badge.${layer.badge}` as const)}>{t(`panel.badge.${layer.badge}` as const)}</span>
-              : <span data-map-panel-badge="" aria-hidden="true">{layer.chip.colors.map((color, index) => <span key={index} style={{ background: color }} />)}</span>}
+              : <span data-map-panel-badge="" aria-hidden="true">{layer.chip.colors.map((color, index) => <span key={`${color}:${String(index)}`} style={{ background: color }} />)}</span>}
         </Button>
         <span data-map-panel-identity="">
           <span data-map-panel-name-row="">
@@ -347,8 +355,8 @@ export function LayerRow({ layer, wire, t, canWrite, canExport, operationPending
           {layer.chip !== null && (layer.style !== undefined || layer.symbol?.presentation === 'heatmap') && (
             <span data-map-panel-chip="" aria-label={t('panel.legend')}>
               {layer.symbol?.presentation === 'heatmap'
-                ? <span data-map-panel-ramp="" aria-hidden="true">{layer.chip.colors.map((color, index) => <span key={index} style={{ background: color }} />)}</span>
-                : layer.chip.rows.filter(row => row.kind === 'class').map((row, index) => <span key={index} role="img" aria-label={t('workbench.legend.class', { n: String(row.index + 1) })} style={{ background: row.color }} />)}
+                ? <span data-map-panel-ramp="" aria-hidden="true">{layer.chip.colors.map((color, index) => <span key={`${color}:${String(index)}`} style={{ background: color }} />)}</span>
+                : layer.chip.rows.filter(row => row.kind === 'class').map(row => <span key={`${String(row.index)}:${row.color}`} role="img" aria-label={t('workbench.legend.class', { n: String(row.index + 1) })} style={{ background: row.color }} />)}
             </span>
           )}
         </span>
@@ -387,7 +395,6 @@ export interface LayerListSectionProps {
   readonly unifiedSurface: boolean
   readonly listRef: MutableRefObject<HTMLDivElement | null>
   readonly listOverflows: boolean
-  readonly tableHeader: ReactNode
   readonly dialogFor: string | null
   readonly setDialogFor: (id: string | null) => void
   readonly tableFor: string | null
@@ -414,7 +421,7 @@ export interface LayerListSectionProps {
  */
 export function LayerListSection({
   wire, t, faces, allRows, pendingRows, rows, search, onSearch, canWrite, canExport, busy,
-  unifiedSurface, listRef, listOverflows, tableHeader, dialogFor, setDialogFor, tableFor,
+  unifiedSurface, listRef, listOverflows, dialogFor, setDialogFor, tableFor,
   setTableFor, attributePage, setAttributePage, occurrence, write, setVisible, setVisibleAll,
   clearAll, moveLayer, requestExport, download, previewCandidate, acceptCandidate, rejectCandidate,
 }: LayerListSectionProps): ReactNode {
@@ -487,7 +494,7 @@ export function LayerListSection({
               <small>{t('panel.pending.hint')}</small>
             </header>
             <div role="table" aria-label={t('panel.pending.title', { count: String(pendingRows.length) })} data-map-panel-table-list="">
-              {tableHeader}
+              <PanelTableHeader t={t} />
               <div role="rowgroup">
                 {pendingRows.map(row => (
                   <PendingRow
@@ -507,7 +514,7 @@ export function LayerListSection({
         )}
         {rows.length === 0 && pendingRows.length === 0 && <p data-map-panel-empty="">{t(allRows.length === 0 ? 'panel.noLayers' : 'panel.noMatches')}</p>}
         <div role="table" aria-label={t('panel.tab.layers')} data-map-panel-table-list="">
-          {tableHeader}
+          <PanelTableHeader t={t} />
           <div role="rowgroup">
             {rows.map(row => {
               if (row.kind !== 'layer') return <CandidateRow key={rowId(row)} row={row} t={t} onOpen={() => setDialogFor(rowId(row))} />

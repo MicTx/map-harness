@@ -86,9 +86,32 @@ export function createInteractionBridge(deps: {
   readonly setLabelOverlaySuspended: (suspended: boolean) => void
   readonly invalidateObservationAttempt: () => void
   readonly publishHandle: (state: MapContainerState) => void
-}) {
+  readonly onControlStateChange?: () => void
+}): {
+  readonly attachGestureView: (
+    view: MapView | SceneView,
+    mode: 'map' | 'scene',
+    readCamera: () => MapView['viewpoint'] | SceneView['camera'],
+  ) => void
+  readonly muteGestureAttribution: () => void
+  readonly reportHover: (target: HoveredTarget | null, view?: MapView | SceneView) => void
+  readonly clearHoverForLayer: (layerId: string) => void
+  readonly dismissInspection: () => void
+  readonly invalidateMapUseAttempt: (code: MapInteractionDeclineCode) => void
+  readonly runMapUse: (request: MapUseClientRequest, observation: MapObservationRecord | null) => Promise<void>
+  readonly takeMapControl: () => void
+  readonly startAnnotationDrawing: (kind: AnnotationDrawKind) => Promise<'started' | 'busy' | 'no-view' | 'scene-mode'>
+  readonly startAnnotationEditing: (featureId: string, geometry: AnnotationGeometry, expectedUpdatedAt: string) => Promise<'started' | 'busy' | 'no-view' | 'scene-mode'>
+  readonly cancelAnnotationDrawing: () => boolean
+  readonly getDrawingState: () => AnnotationDrawingState
+  readonly subscribeDrawingState: (listener: (state: AnnotationDrawingState) => void) => () => void
+  readonly getGestureMetrics: () => GestureMetrics
+  readonly submitGestureObservation: () => 'emitted' | 'no-view'
+  readonly clearForDestroy: () => void
+} {
   const { shared } = deps
   const gestureHandles: { remove(): void }[] = []
+  const drawingListeners = new Set<(state: AnnotationDrawingState) => void>()
   let gestureObserver: GestureObserver | undefined
   let userCameraReportToken = 0
   let hoverBusy = false
@@ -158,6 +181,7 @@ export function createInteractionBridge(deps: {
       submitUpdate: (featureId, geometry, expectedUpdatedAt) => shared.hooks.onAnnotationUpdate?.(featureId, geometry, expectedUpdatedAt) ?? Promise.resolve(),
       onState: next => {
         drawingState = next
+        for (const listener of [...drawingListeners]) listener(next)
       },
     })
     return drawingHost
@@ -316,7 +340,7 @@ export function createInteractionBridge(deps: {
     readCamera: () => MapView['viewpoint'] | SceneView['camera'],
   ): void {
     gestureObserver?.dispose()
-    gestureHandles.length = 0
+    for (const handle of gestureHandles.splice(0)) handle.remove()
     const observer = createGestureObserver({
       sessionId: shared.sessionId,
       occurrenceKey: shared.occurrenceKey,
@@ -376,6 +400,7 @@ export function createInteractionBridge(deps: {
       shared.cameraEpoch += 1
       if (shared.observationAttempt?.frozen !== undefined) deps.invalidateObservationAttempt()
       invalidateMapUseAttempt('stale')
+      deps.onControlStateChange?.()
       const snapshot = gestureSnapshotOf(view, mode)
       if (snapshot !== undefined) observer.cameraChanged(snapshot)
     }))
@@ -499,10 +524,26 @@ export function createInteractionBridge(deps: {
           await decline(css === 'outside-map' ? 'outside-map' : 'stale')
           return
         }
+        if (controller.signal.aborted) {
+          await decline(attemptState.abortCode ?? 'stale')
+          return
+        }
+        const pendingHits = hitFactsAt(view, css[0], css[1])
+        void pendingHits.catch(() => {})
+        let onAbort: (() => void) | undefined
         const hits = await Promise.race([
-          hitFactsAt(view, css[0], css[1]),
-          new Promise<never>((_resolve, reject) => controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true })),
-        ])
+          pendingHits,
+          new Promise<never>((_resolve, reject) => {
+            onAbort = () => reject(controller.signal.reason)
+            if (controller.signal.aborted) {
+              reject(controller.signal.reason)
+              return
+            }
+            controller.signal.addEventListener('abort', onAbort, { once: true })
+          }),
+        ]).finally(() => {
+          if (onAbort !== undefined) controller.signal.removeEventListener('abort', onAbort)
+        })
         if (attemptState.abortCode !== undefined) {
           await decline(attemptState.abortCode)
           return
@@ -575,6 +616,10 @@ export function createInteractionBridge(deps: {
     },
     cancelAnnotationDrawing: () => drawingHost?.cancel() ?? false,
     getDrawingState: (): AnnotationDrawingState => drawingState,
+    subscribeDrawingState: (listener: (state: AnnotationDrawingState) => void): (() => void) => {
+      drawingListeners.add(listener)
+      return () => { drawingListeners.delete(listener) }
+    },
     getGestureMetrics: (): GestureMetrics => ({ ...gestureObserver?.metrics ?? emptyGestureMetrics() }),
     submitGestureObservation: (): 'emitted' | 'no-view' => {
       const view = shared.mapView ?? shared.sceneView
@@ -589,6 +634,7 @@ export function createInteractionBridge(deps: {
       hoverSequence += 1
       hoverNext = undefined
       drawingHost?.dispose()
+      drawingListeners.clear()
       gestureObserver?.dispose()
       gestureObserver = undefined
       for (const handle of gestureHandles.splice(0)) handle.remove()

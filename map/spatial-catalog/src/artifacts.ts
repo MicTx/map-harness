@@ -9,7 +9,7 @@
  *
  * @module @map-harness/spatial-catalog/artifacts
  */
-import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, writeSync } from 'node:fs'
+import { closeSync, lstatSync, mkdirSync, openSync, readSync, renameSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { releaseStaging, registerStaging, sha256File } from '@map-harness/spatial-storage'
@@ -188,6 +188,7 @@ function publishWithinTransaction(
  * @param root - the store root directory.
  * @param ref - exact artifact ref, `art-…@vN`.
  * @param authorization - the caller's authorization domain.
+ * @param tenant - the reader's tenant; defaults to the single-tenant default.
  * @returns the artifact record and its immutable bytes.
  * @throws {CatalogError} `CATALOG_NOT_FOUND`/`CATALOG_REVOKED` per lifecycle,
  *   `CATALOG_DIGEST_MISMATCH` when bytes stop matching the record.
@@ -214,7 +215,12 @@ export function readArtifactBytes(
   return { artifact, bytes }
 }
 
-/** Read one artifact record without its bytes. */
+/**
+ * Read one artifact record without its bytes.
+ * @param db - the open catalog store.
+ * @param ref - exact artifact ref, `art-…@vN`.
+ * @returns the artifact version record.
+ */
 export function readArtifactRow(db: DatabaseSync, ref: ArtifactRef): ArtifactVersion {
   const row = db.prepare(
     'SELECT logical_id AS logicalId, version, state, relative_path AS relativePath, sha256, bytes, '
@@ -232,6 +238,11 @@ export function readArtifactRow(db: DatabaseSync, ref: ArtifactRef): ArtifactVer
  * whose ACL grant is revoked or tombstoned reports that governance state
  * instead of `ok` — a save never confirms durability for content the
  * reader may no longer access, and the receipt names the state per ref.
+ * @param db - the open catalog store.
+ * @param root - the store root directory.
+ * @param refs - exact catalog refs to inspect.
+ * @param tenant - the tenant scope for recall and ACL checks.
+ * @returns per-ref durability statuses in the input order.
  */
 export function confirmDurability(
   db: DatabaseSync,
@@ -241,6 +252,9 @@ export function confirmDurability(
 ): readonly ObjectDurability[] {
   return refs.map((ref) => {
     const kind = ref.startsWith('art-') ? 'artifact' as const : 'resource' as const
+    if (!/^(res|art)-[A-Za-z0-9-]+@v[1-9][0-9]*$/.test(ref)) {
+      return { ref, kind, status: 'unpublished' as const satisfies ObjectDurabilityStatus }
+    }
     const table = kind === 'artifact' ? 'artifacts' : 'catalog_resources'
     const row = db.prepare(
       `SELECT relative_path AS relativePath, sha256, state, authorization FROM ${table} WHERE ${kind === 'artifact' ? 'artifact_id' : 'resource_id'} = ?`,
@@ -258,14 +272,17 @@ export function confirmDurability(
       return { ref, kind, status: 'unpublished' as const satisfies ObjectDurabilityStatus }
     }
     const absolute = join(root, row.relativePath)
-    if (!existsSync(absolute)) return { ref, kind, status: 'missing-file' as const satisfies ObjectDurabilityStatus }
     try {
+      const info = lstatSync(absolute)
+      if (info.isSymbolicLink() || !info.isFile()) {
+        return { ref, kind, status: 'missing-file' as const satisfies ObjectDurabilityStatus }
+      }
       return {
         ref,
         kind,
         status: (sha256File(absolute) === row.sha256 ? 'ok' : 'digest-mismatch') as ObjectDurabilityStatus,
       }
-    } catch {
+    } catch (_statOrReadError) {
       return { ref, kind, status: 'missing-file' as const satisfies ObjectDurabilityStatus }
     }
   })
@@ -277,6 +294,10 @@ export function confirmDurability(
  * binding publishes an explicit `granted` semantic ACL row under the
  * resource's own domain, so a semantic definition is itself a governed
  * object — revoking it refuses further resolutions that would need it.
+ * @param db - the open catalog store.
+ * @param ref - exact resource version ref (`res-…@vN`).
+ * @param binding - semantic definition version, mapping version, and transform identity.
+ * @param tenant - the tenant scope for resource and semantic ACL checks.
  */
 export function bindResource(
   db: DatabaseSync,
@@ -306,7 +327,12 @@ export function bindResource(
   })
 }
 
-/** The public ref of one semantic definition version. */
+/**
+ * The public ref of one semantic definition version.
+ * @param definitionId - semantic definition identifier.
+ * @param definitionVersion - semantic definition version number.
+ * @returns formatted semantic definition ref (`def-<id>@v<version>`).
+ */
 export function semanticRefOf(definitionId: string, definitionVersion: number): string {
   return `def-${definitionId}@v${definitionVersion}`
 }
@@ -396,6 +422,10 @@ function readControlledBytes(root: string, storageRef: string): Uint8Array {
   const absolute = join(root, storageRef)
   const chunks: Buffer[] = []
   try {
+    const info = lstatSync(absolute)
+    if (info.isSymbolicLink() || !info.isFile()) {
+      throw new CatalogError('CATALOG_IO', `stored object at "${storageRef}" is not a regular file`)
+    }
     const descriptor = openSync(absolute, 'r')
     try {
       const buffer = Buffer.allocUnsafe(64 * 1024)

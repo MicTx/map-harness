@@ -16,6 +16,7 @@ import {
   REALTIME_METHOD_VERSION,
   WINDOW_EVENT_FIXTURES,
   windowRevisionDigestOf,
+  parseScenarioCollection,
   validateStreamScenario,
   validateStreamSpec,
 } from '../src/contract.ts'
@@ -94,4 +95,37 @@ test('the window revision digest pins exactly one window revision', () => {
   assert.notEqual(first, windowRevisionDigestOf(1_000, 11_000, 2, aggregate), 'a new revision number is a new digest')
   assert.notEqual(first, windowRevisionDigestOf(11_000, 21_000, 1, aggregate), 'another window key is another digest')
   assert.notEqual(first, windowRevisionDigestOf(1_000, 11_000, 1, { ...aggregate, count: 3 }), 'a changed aggregate is another digest')
+})
+
+test('spec validation refuses fractional integer bounds and scenario validation collects all issues', () => {
+  const fractional = validateStreamSpec(validSpec({
+    windowSizeMs: 10.5,
+    allowedLatenessMs: 1.5,
+    dedupCapacity: 1.5,
+    bufferCapacity: 2.5,
+    maxEventsPerAdvance: 3.5,
+    maxOpenWindows: 4.5,
+    maxRevisionsPerWindow: 2.5,
+  }))
+  assert.equal(fractional.length, 7)
+
+  const multiBatch = validateStreamScenario({
+    batches: [
+      { events: [{ eventId: '', eventTimeMs: 1, lon: 0, lat: 0, value: 1 }, { eventId: 'ok', eventTimeMs: 1, lon: 200, lat: 0, value: 1 }] },
+      { events: [{ eventId: 'b2', eventTimeMs: 1, lon: 0, lat: 95, value: 1 }] },
+    ],
+  })
+  assert.equal(multiBatch.length, 3)
+
+  const parsed = parseScenarioCollection({
+    type: 'FeatureCollection',
+    features: [
+      { type: 'Feature', geometry: { type: 'Polygon', coordinates: [] }, properties: { batch: 0 } },
+      { type: 'Feature', geometry: { type: 'Point', coordinates: [200, 0] }, properties: { batch: 0, event_id: 'e1', event_time_ms: 1, value: 1 } },
+    ],
+  })
+  assert.equal(parsed.status, 'refused')
+  if (parsed.status === 'refused') {
+    assert.equal(parsed.issues.length, 2)
+  }
 })

@@ -33,7 +33,7 @@ export type VizMeasure = 'total' | 'rate' | 'density'
 
 /**
  * The series identity one style declares: observed data, a forecast, or a
- * scenario — the 显著身份区分 the legend must carry so a forecast layer is
+ * scenario — the distinct series identity the legend must carry so a forecast layer is
  * never mistaken for an observed one.
  */
 export type VizSeriesIdentity = 'observed' | 'forecast' | 'scenario'
@@ -53,15 +53,19 @@ export type VizGranularity = 'hour' | 'day' | 'week' | 'month'
 /** The granularities in their fixed order (errors and diagnostics name them). */
 export const VIZ_GRANULARITIES: readonly VizGranularity[] = ['hour', 'day', 'week', 'month']
 
-/** Minimum and maximum class count one style accepts (breaks length = classes − 1). */
+/** Minimum class count one style accepts (breaks length = classes − 1). */
 export const MIN_VIZ_CLASSES = 2
+
+/** Maximum class count one style accepts (breaks length = classes − 1). */
 export const MAX_VIZ_CLASSES = 12
 
 /** The hex-color shape every palette and special color entry must have. */
 const HEX_COLOR = /^#[0-9a-f]{6}$/u
 
-/** Default presentation for features whose classified value is missing. */
+/** Default color for features whose classified value is missing. */
 export const DEFAULT_MISSING_COLOR = '#bdbdbd'
+
+/** Default label for features whose classified value is missing. */
 export const DEFAULT_MISSING_LABEL = 'no data'
 
 /** Default presentation for values outside the styled domain (underflow and overflow). */
@@ -290,12 +294,22 @@ export function styleVersionOf(style: Omit<StyleSpec, 'styleVersion'>): string {
   return `sty-${vizDigestOf(versionInputOf(style))}@v1`
 }
 
-/** Whether one string is a 6-digit hex color. */
+const ISO_DATE_PREFIX = /^(\d{4})-(\d{2})-(\d{2})(?:$|[Tt ])/u
+
+/**
+ * Whether one value is a 6-digit `#rrggbb` hex color string.
+ * @param value - candidate value to check.
+ * @returns true when `value` is a lowercase 6-digit hex color string.
+ */
 export function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && HEX_COLOR.test(value)
 }
 
-/** Whether one string names a timezone `Intl` can format. */
+/**
+ * Whether one string names an IANA timezone `Intl` can format.
+ * @param value - candidate timezone identifier.
+ * @returns true when `Intl.DateTimeFormat` accepts the timezone.
+ */
 export function isTimezone(value: string): boolean {
   try {
     new Intl.DateTimeFormat('en', { timeZone: value })
@@ -305,9 +319,28 @@ export function isTimezone(value: string): boolean {
   }
 }
 
-/** Whether one string parses as an epoch timestamp. */
+/**
+ * Whether one string parses as a valid calendar timestamp.
+ * @param value - candidate ISO timestamp or date string.
+ * @returns true when `value` parses to a finite timestamp with valid calendar day fields.
+ */
 export function isTimestamp(value: string): boolean {
-  return Number.isFinite(Date.parse(value))
+  if (!Number.isFinite(Date.parse(value))) return false
+  const match = ISO_DATE_PREFIX.exec(value)
+  if (match !== null) {
+    const year = Number(match[1])
+    const month = Number(match[2])
+    const day = Number(match[3])
+    const check = new Date(Date.UTC(year, month - 1, day))
+    if (
+      check.getUTCFullYear() !== year
+      || check.getUTCMonth() + 1 !== month
+      || check.getUTCDate() !== day
+    ) {
+      return false
+    }
+  }
+  return true
 }
 
 /**

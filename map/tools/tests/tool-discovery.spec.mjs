@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -263,4 +263,22 @@ test('all four spatial projections and interaction accounting fold proxied calls
   assert.equal(foldInteraction(proxiedEvents).observations, 1)
   assert.equal(foldInteraction(proxiedEvents).actions, 1)
   assert.equal(foldInteraction(proxiedEvents).request?.action, 'pan')
+})
+
+test('map-analyst preset and map-web patches align with the 21-tool compact surface and omit internal task slugs', () => {
+  const presetYml = readFileSync(new URL('../../presets/map-analyst/agent.cordis.yml', import.meta.url), 'utf8')
+  const patchPresetYml = readFileSync(new URL('../../profiles/map-web/presets/map-analyst.patch.yml', import.meta.url), 'utf8')
+  const cordisPatchYml = readFileSync(new URL('../../profiles/map-web/cordis.patch.yml', import.meta.url), 'utf8')
+
+  assert.equal(CORE_SPATIAL_TOOL_NAMES.includes('map_list_basemaps'), false)
+  for (const [label, text] of [['agent.cordis.yml', presetYml], ['map-analyst.patch.yml', patchPresetYml]]) {
+    assert.match(text, /spatial_tool_search/, `${label} must mention spatial_tool_search`)
+    assert.match(text, /spatial_tool_call/, `${label} must mention spatial_tool_call`)
+    assert.match(text, /discover basemap options via spatial_tool_search[\s\S]*map_list_basemaps/, `${label} must route map_list_basemaps through discovery`)
+    assert.doesNotMatch(text, /\bP0c\b/, `${label} must not leak internal phase slug P0c`)
+  }
+  assert.match(cordisPatchYml, /# 0\.03 lattice \(~3 km\):/, 'cordis.patch.yml spacing comment must match spacingDeg: 0.03')
+  for (const slug of ['P0c', 'brand-fork', 'rightbar-map-only', 'preview-restore']) {
+    assert.equal(cordisPatchYml.includes(slug), false, `cordis.patch.yml must not leak task slug "${slug}"`)
+  }
 })

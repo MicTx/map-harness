@@ -30,7 +30,7 @@ import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { resolveMapInstance } from './instance-home.mjs'
+import { MapHomeError, resolveMapInstance } from './instance-home.mjs'
 
 const require = createRequire(import.meta.url)
 const DEFAULT_PROFILE = 'map-web'
@@ -78,6 +78,9 @@ const MAP_BUILD_ARTIFACTS = [
   'tools/lib/index.js',
   'tools/lib/mcp.js',
   'arcgis-mcp/lib/index.js',
+  'spatial-storage/lib/types/index.js',
+  'spatial-realtime/lib/index.js',
+  'spatial-scale/lib/index.js',
   'spatial-catalog/lib/index.js',
   'spatial-context/lib/index.js',
   'spatial-context/lib/agent.js',
@@ -87,6 +90,8 @@ const MAP_BUILD_ARTIFACTS = [
   'spatial-viz/lib/index.js',
   'spatial-collab/lib/index.js',
   'spatial-terrain/lib/index.js',
+  'spatial-perf/lib/index.js',
+  'spatial-observability/lib/index.js',
   'spatial-connect/lib/index.js',
   'spatial-python/lib/index.js',
 ]
@@ -247,12 +252,21 @@ export function buildArgs(argv) {
   const rest = []
   for (let i = 0; i < args.length; i++) {
     if (['--patch', '--profile', '-p', '--from-default-profile'].includes(args[i])) {
-      launcherFlags.push(args[i] === '-p' ? '--profile' : args[i], args[i + 1] ?? '')
+      const value = args[i + 1]
+      if (value === undefined || value === '' || value.startsWith('--')) {
+        throw new MapHomeError('MAP_ENTRY_ARGUMENT', `${args[i]} requires a value.`)
+      }
+      launcherFlags.push(args[i] === '-p' ? '--profile' : args[i], value)
       i++
       continue
     }
-    if (args[i].startsWith('--patch=') || args[i].startsWith('--profile=')) launcherFlags.push(args[i])
-    else rest.push(args[i])
+    if (args[i].startsWith('--patch=') || args[i].startsWith('--profile=') || args[i].startsWith('--from-default-profile=')) {
+      const eq = args[i].indexOf('=')
+      if (args[i].slice(eq + 1) === '') {
+        throw new MapHomeError('MAP_ENTRY_ARGUMENT', `${args[i].slice(0, eq)} requires a value.`)
+      }
+      launcherFlags.push(args[i])
+    } else rest.push(args[i])
   }
   if (!hasProfile) launcherFlags.unshift('--profile', DEFAULT_PROFILE)
   return [...launcherFlags, ...rest]

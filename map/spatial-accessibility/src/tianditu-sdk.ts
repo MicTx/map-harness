@@ -144,9 +144,11 @@ export const TIANDITU_SDK_PAGE_HTML = `<!DOCTYPE html>
                 var pairs = []
                 for (var index = 0; index < polyline.length; index++) {
                   var point = polyline[index]
-                  var lon = point && typeof point.getLng === 'function' ? point.getLng() : (point && point.lng !== undefined ? point.lng : (point && point.lon !== undefined ? point.lon : null))
-                  var lat = point && typeof point.getLat === 'function' ? point.getLat() : (point && point.lat !== undefined ? point.lat : null)
-                  if (Number.isFinite(lon) && Number.isFinite(lat)) pairs.push([Number(lon), Number(lat)])
+                  var rawLon = point && typeof point.getLng === 'function' ? point.getLng() : (point && point.lng !== undefined ? point.lng : (point && point.lon !== undefined ? point.lon : null))
+                  var rawLat = point && typeof point.getLat === 'function' ? point.getLat() : (point && point.lat !== undefined ? point.lat : null)
+                  var lon = (rawLon === null || rawLon === undefined || rawLon === '') ? NaN : Number(rawLon)
+                  var lat = (rawLat === null || rawLat === undefined || rawLat === '') ? NaN : Number(rawLat)
+                  if (Number.isFinite(lon) && Number.isFinite(lat)) pairs.push([lon, lat])
                 }
                 resolve({ ok: true, seconds: seconds, kilometres: kilometres, polyline: pairs })
               } catch (error) { resolve({ ok: false, kind: 'parse', detail: String(error && error.message ? error.message : error).slice(0, 120) }) }
@@ -174,7 +176,8 @@ const SDK_PERMISSION_MARKERS = ['密钥', '权限', '非法', 'key', 'tk', 'forb
  * @returns the page URL and the close handle for the HTTP server.
  */
 export async function createSdkPageServer(apiKey: string): Promise<{ readonly url: string; readonly close: () => Promise<void> }> {
-  const html = TIANDITU_SDK_PAGE_HTML.replaceAll('__TIANDITU_SDK_KEY__', apiKey.replaceAll('\'', ''))
+  const safeKeyLiteral = JSON.stringify(apiKey).replace(/</g, '\\u003c')
+  const html = TIANDITU_SDK_PAGE_HTML.replaceAll("'__TIANDITU_SDK_KEY__'", () => safeKeyLiteral)
   const server: Server = createServer((request, response) => {
     if (request.url === '/' || request.url === '/index.html') {
       response.setHeader('Content-Type', 'text/html; charset=utf-8')
@@ -205,6 +208,7 @@ interface DefaultSdkSession {
 }
 
 const defaultSessions = new Map<string, DefaultSdkSession>()
+const pendingDefaultSessions = new Map<string, Promise<DefaultSdkSession>>()
 
 /**
  * Create the Playwright bridge. The import is dynamic and optional: without
@@ -249,14 +253,27 @@ export async function createPlaywrightSdkBridge(): Promise<SdkBrowserBridge> {
  * @returns the live session.
  */
 export async function openDefaultSdkSession(apiKey: string): Promise<DefaultSdkSession> {
-  let session = defaultSessions.get(apiKey)
-  if (session === undefined) {
-    const server = await createSdkPageServer(apiKey)
-    const bridge = await createPlaywrightSdkBridge()
-    session = { url: server.url, closeServer: server.close, bridge, page: null }
-    defaultSessions.set(apiKey, session)
-  }
-  return session
+  const existing = defaultSessions.get(apiKey)
+  if (existing !== undefined) return existing
+  const pending = pendingDefaultSessions.get(apiKey)
+  if (pending !== undefined) return pending
+  const launch = (async () => {
+    let server: { readonly url: string; readonly close: () => Promise<void> } | undefined
+    try {
+      server = await createSdkPageServer(apiKey)
+      const bridge = await createPlaywrightSdkBridge()
+      const session: DefaultSdkSession = { url: server.url, closeServer: server.close, bridge, page: null }
+      defaultSessions.set(apiKey, session)
+      return session
+    } catch (error) {
+      if (server !== undefined) await server.close().catch(() => {})
+      throw error
+    } finally {
+      pendingDefaultSessions.delete(apiKey)
+    }
+  })()
+  pendingDefaultSessions.set(apiKey, launch)
+  return launch
 }
 
 /**
@@ -265,6 +282,8 @@ export async function openDefaultSdkSession(apiKey: string): Promise<DefaultSdkS
  * @returns a promise that settles once all sessions are closed.
  */
 export async function closeDefaultSdkSessions(): Promise<void> {
+  const pending = [...pendingDefaultSessions.values()]
+  if (pending.length > 0) await Promise.allSettled(pending)
   const closing = [...defaultSessions.values()].map(async session => {
     if (session.page !== null) await session.page.close().catch(() => {})
     await session.bridge.close().catch(() => {})
@@ -401,12 +420,16 @@ export function createTiandituSdkProvider(config: TiandituSdkProviderConfig): Ne
       const page = await pageForDrive()
       const expression = `window.__sdkDrive(${origin[0]}, ${origin[1]}, ${destination[0]}, ${destination[1]})`
       let wallTimer: NodeJS.Timeout | undefined
+      let onAbort: (() => void) | undefined
       const wall = new Promise<never>((_, reject) => {
         wallTimer = setTimeout(() => reject(new AccessibilityError('TEMPORARILY_UNAVAILABLE', 'tianditu sdk drive exceeded its wall budget')), timeoutMs)
-        options.signal?.addEventListener('abort', () => {
-          if (wallTimer !== undefined) clearTimeout(wallTimer)
-          reject(options.signal?.reason instanceof Error ? options.signal.reason : new DOMException('aborted', 'AbortError'))
-        }, { once: true })
+        if (options.signal !== undefined) {
+          onAbort = () => {
+            if (wallTimer !== undefined) clearTimeout(wallTimer)
+            reject(options.signal?.reason instanceof Error ? options.signal.reason : new DOMException('aborted', 'AbortError'))
+          }
+          options.signal.addEventListener('abort', onAbort, { once: true })
+        }
       })
       let outcome: SdkDriveOutcome
       try {
@@ -418,6 +441,7 @@ export function createTiandituSdkProvider(config: TiandituSdkProviderConfig): Ne
         throw new AccessibilityError('TEMPORARILY_UNAVAILABLE', `the sdk page call failed (${String(error instanceof Error ? error.message : error).slice(0, 100)})`)
       } finally {
         if (wallTimer !== undefined) clearTimeout(wallTimer)
+        if (onAbort !== undefined) options.signal?.removeEventListener('abort', onAbort)
       }
       if (outcome === null || typeof outcome !== 'object' || typeof outcome.ok !== 'boolean') {
         await dropPage(page)

@@ -16,7 +16,8 @@
                 map container bound to this session: load GeoJSON data from the workspace with
                 map_add_layer, position the view with map_set_view, switch 2D/3D with map_set_mode,
                 inspect state with map_get_state, choose controlled basemaps and labels with
-                map_list_basemaps and map_set_basemap, tune the reference-label, recent-imagery, and
+                map_set_basemap (discover basemap options via spatial_tool_search and
+                spatial_tool_call for map_list_basemaps), tune the reference-label, recent-imagery, and
                 fixed early-Wayback imagery layers with map_set_imagery, and run spatial reasoning with the geo_* tools
                 (buffer, area, intersect, distance). For reproducible analyses register workspace
                 data with catalog_register, select exact features with the versioned `ref` inputs
@@ -81,6 +82,11 @@
                 candidates remain unconfirmed and have no area, precision, or detection-accuracy claim.
                 For multi-step batching or read-only spatial computation over registered tools,
                 invoke map_run_code on demand instead of replacing native map tool calls.
+                Core map, layer, observation, catalog, and export tools are registered directly;
+                discover specialized spatial tools (map_list_basemaps, geo_*, stats_*, pattern_*,
+                attribution_*, forecast_*, scenario_*, location_*, viz_*, terrain_*, stream_*,
+                scale_*, run_*, data_import, catalog_merge, map_apply_patch, map_undo,
+                decision_update) with spatial_tool_search and execute them with spatial_tool_call.
                 For concurrent work with Agent Team, coordinate tasks with team_task_* and
                 delegate via subagent, subagent_fork, or workflow: teammates share read-only
                 access to the Lead's map state and run compute/catalog/map_run_code tools, while

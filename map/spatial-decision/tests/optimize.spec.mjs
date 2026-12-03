@@ -265,3 +265,54 @@ test('global mode handles a zero budget without producing NaN for free sites', a
   assert.ok(Number.isFinite(evidence.objective))
   assert.ok(Number.isFinite(evidence.greedyObjective))
 })
+
+test('compareScenarios handles budget 0, allocateLocations handles no-budget costNorm, empty openIds rankStable, and invalid coords', async () => {
+  const zeroBudget = await compareScenarios({
+    ...compareSpec,
+    candidates: [
+      { id: 'free', cost: 0, servedByGroup: { north: 50, south: 50 } },
+      { id: 'paid', cost: 10, servedByGroup: { north: 100, south: 100 } },
+    ],
+    budget: 0,
+  }, publish)
+  assert.equal(zeroBudget.status, 'succeeded')
+  const freeRow = zeroBudget.rows.find(r => r.id === 'free')
+  assert.equal(freeRow?.costNorm, 0)
+  assert.ok(Number.isFinite(freeRow?.objective ?? Number.NaN))
+
+  // Empty openIds (cost weight dominates) must yield rankStable: true when all sweeps stay empty.
+  const emptyOpen = await allocateLocations([
+    { id: 'd1', coordinates: [116, 39], demand: 10, group: 'g' },
+    { id: 'bad-coord', coordinates: [Number.NaN, 39], demand: 10, group: 'g' },
+  ], {
+    goalRevision: 1,
+    resourceRef: 'res-demand@v1',
+    demandField: 'demand',
+    sites: [{ id: 's1', lon: 116, lat: 39, capacity: 10, cost: 100 }],
+    coverageRadiusMeters: 1000,
+    weights: { coverage: 0.01, equity: 0.01, cost: 0.98 },
+    methodVersion: METHOD,
+  }, publish)
+  assert.equal(emptyOpen.accounting.droppedByReason['invalid-coordinates'], 1)
+  assert.deepEqual(emptyOpen.openedSiteIds, [])
+  assert.equal(emptyOpen.rankStable, true)
+
+  // With budget: undefined and high coverage weight, opening s1 gives costNorm = 1 (cost / maxCost) and not constant 1 for {}.
+  const noBudget = await allocateLocations([
+    { id: 'd1', coordinates: [116, 39], demand: 10, group: 'g' },
+  ], {
+    goalRevision: 1,
+    resourceRef: 'res-demand@v1',
+    demandField: 'demand',
+    sites: [
+      { id: 's1', lon: 116, lat: 39, capacity: 10, cost: 10 },
+      { id: 's2', lon: 116.5, lat: 39, capacity: 10, cost: 10 },
+    ],
+    coverageRadiusMeters: 1000,
+    weights: { coverage: 0.8, equity: 0.1, cost: 0.1 },
+    methodVersion: METHOD,
+  }, publish)
+  assert.deepEqual(noBudget.openedSiteIds, ['s1'])
+  // coverage 1 * 0.8 + equity 1 * 0.1 - cost (10/20=0.5) * 0.1 = 0.85
+  assert.ok(Math.abs(noBudget.objective - 0.85) < 1e-12)
+})

@@ -41,11 +41,13 @@ kind: package-reference
 
 ### 最小配置
 
-本插件没有包级配置。地图宿主拥有来源目录、来源写入锁及观察资源限制。
+可配置 `toolSurface`（默认为 `compact`，设为 `full` 则直接暴露全部 75 个目录工具）。在 `compact` 模式下，21 个核心地图/图层/观察/目录/导出工具与 `spatial_tool_search`、`spatial_tool_call` 保持在顶层，而 `map_run_code` 在挂载 `ptcRuntime` 时始终绑定完整的 75 工具目录。地图宿主拥有来源目录、来源写入锁及观察资源限制。
 
 ```yaml
 - id: map-tools
   name: '@map-harness/map-tools'
+  config:
+    toolSurface: compact
 ```
 
 来源策略分类作为元数据保留，不阻止观察；见 [map-container README](../map-container/README.zh.md) 和[观察升级指南](../../docs/upgrade-guide/v0.2.1-rc.3/map-observation-capture/guide.zh.md)。
@@ -109,6 +111,6 @@ kind: package-reference
 <details>
 <summary>维护者工作上下文 — 展开查看</summary>
 
-本包不维护独立的工具目录。模型可见工具定义与 presenter 归 `src/a-index.ts`、`src/observation-tools.ts` 和 `src/presentation/` 所有；模型可见工具变更还应同步更新 map-container 的展示条目。
+`src/spatial-catalog.ts` 维护统一的 75 个工具目录（`SPATIAL_TOOL_CATALOG`），`src/tool-discovery.ts` 定义 21 个工具的精简暴露面（`CORE_SPATIAL_TOOL_NAMES`）；模型可见工具定义与 presenter 归 `src/a-index.ts`、`src/observation-tools.ts` 和 `src/presentation/` 所有；模型可见工具变更还应同步更新 map-container 的展示条目。
 
 </details>

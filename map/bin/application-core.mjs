@@ -110,6 +110,17 @@ function assertNoLateEsmRequires(root, file, code) {
 }
 
 /**
+ * Whether a relative file inside a `@map-harness/*` package is a browser client asset
+ * that must survive Node bytecode compilation and pruning.
+ * @param {object} pkg - parsed package manifest.
+ * @param {string} local - package-relative POSIX path.
+ * @returns {boolean} true when `pkg.dsh.client` declares a browser face and `local` is a browser entry, split chunk, or asset.
+ */
+export function isBrowserClientAsset(pkg, local) {
+  return Boolean(pkg?.dsh?.client) && (local === 'lib/client.js' || /^lib\/client\.[^/]+\.js$/u.test(local) || local.startsWith('lib/assets/'))
+}
+
+/**
  * Compile the deployed map package tree under the exact engine used by the application.
  * @param {string} root - isolated deployed runtime root.
  * @returns {Promise<object>} engine identity and binary integrity inventory.
@@ -130,7 +141,7 @@ export async function compileApplicationCore(root) {
     const candidates = []
     for (const file of walk(join(dir, 'lib'))) {
       const local = relative(dir, file).replaceAll('\\', '/')
-      const browser = manifest.dsh?.client && (local === 'lib/client.js' || local.startsWith('lib/assets/'))
+      const browser = isBrowserClientAsset(manifest, local)
       if (local.startsWith('lib/types/client/')) { rmSync(file); continue }
       if (!browser && file.endsWith('.js')) candidates.push(file)
     }
@@ -227,7 +238,8 @@ export function auditApplicationCore(root, manifest) {
       const packageName = path.split('/')[0]
       if (path.startsWith('..')) throw new Error('Nested map package copies cannot be released.')
       const pkg = JSON.parse(readFileSync(join(scope, packageName, 'package.json')))
-      if (pkg.dsh?.client && /^[^/]+\/lib\/(?:client\.js|assets\/)/u.test(path)) continue
+      const local = path.slice(packageName.length + 1)
+      if (isBrowserClientAsset(pkg, local)) continue
       const relativePath = relative(root, file).replaceAll('\\', '/')
       if (!readFileSync(file, 'utf8').startsWith(FACADE_HEADER)
         || !manifest?.facades[relativePath] || hash(readFileSync(file)) !== manifest.facades[relativePath]) {
@@ -256,7 +268,7 @@ export function auditApplicationSeal(root, files, manifest) {
       const pkgPath = join(root, 'node_modules', '@map-harness', packageName, 'package.json')
       const pkg = existsSync(pkgPath) ? JSON.parse(readFileSync(pkgPath)) : {}
       const local = rest.join('/')
-      const browser = pkg.dsh?.client && (local === 'lib/client.js' || local.startsWith('lib/assets/'))
+      const browser = isBrowserClientAsset(pkg, local)
       if (!browser && !manifest?.facades?.[normalized]) throw new Error(`Application seal contains an unregistered map loader: ${normalized}`)
     }
   }

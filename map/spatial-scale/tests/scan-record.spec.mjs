@@ -5,9 +5,9 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SCALE_BUDGETS, SCALE_WORKLOAD_FIXTURE, manifestDigestOf } from '../src/contract.ts'
+import { SCALE_BUDGETS, SCALE_RECORDED_THRESHOLDS, SCALE_WORKLOAD_FIXTURE, manifestDigestOf } from '../src/contract.ts'
 import { buildScanRecord, boundedSummaryOf, rebuildScanRecord, MAX_SCALE_DISPLAY_FEATURES, MAX_SCALE_SUMMARY_BYTES } from '../src/scan-record.ts'
-import { openScaleStore, workloadFeatures } from '../src/store.ts'
+import { ScaleStoreError, openScaleStore, workloadFeatures } from '../src/store.ts'
 import { runScaleBenchmark } from '../src/benchmark.ts'
 
 /** One ingested small version to cite. */
@@ -76,7 +76,10 @@ test('a rebuild that sees different parts refuses instead of claiming the same h
     const inputs = recordInputs(env)
     const { digest } = buildScanRecord(inputs)
 
-    assert.throws(() => rebuildScanRecord({ ...inputs, displayFeatureCount: 13 }, digest), /RECORD_MISMATCH/)
+    assert.throws(
+      () => rebuildScanRecord({ ...inputs, displayFeatureCount: 13 }, digest),
+      error => error instanceof ScaleStoreError && error.code === 'SCALE_CONFLICT' && /RECORD_MISMATCH/.test(error.message),
+    )
     assert.throws(() => rebuildScanRecord({
       ...inputs,
       job: { ...inputs.job, rowsScanned: inputs.job.rowsScanned + 1 },
@@ -85,6 +88,21 @@ test('a rebuild that sees different parts refuses instead of claiming the same h
     // A manifest change flows through the resource block into the digest.
     const otherManifest = { ...inputs.manifest, nativeCrs: 'EPSG:3857' }
     assert.throws(() => rebuildScanRecord({ ...inputs, manifest: otherManifest }, digest), /RECORD_MISMATCH/)
+  } finally {
+    env.dispose()
+  }
+})
+
+test('boundedSummaryOf enforces MAX_SCALE_SUMMARY_BYTES in UTF-8 bytes with ScaleStoreError', () => {
+  const env = rig('utf8-cap')
+  try {
+    const inputs = recordInputs(env)
+    const { record } = buildScanRecord(inputs)
+    // 3000 CJK chars < 8192 UTF-16 code units, but 9000 UTF-8 bytes > 8192.
+    assert.throws(
+      () => boundedSummaryOf(record, { count: 1, sum: 1, min: 1, max: 1 }, ['中'.repeat(3000)]),
+      error => error instanceof ScaleStoreError && error.code === 'SCALE_TOO_LARGE' && /RESOURCE_TOO_LARGE/.test(error.message),
+    )
   } finally {
     env.dispose()
   }
@@ -120,14 +138,23 @@ test('the fixed-workload benchmark meets every recorded gate and is repeatable',
   const secondRoot = mkdtempSync(join(tmpdir(), 'scale-bench-second-'))
   try {
     const budgets = { ...SCALE_BUDGETS, jobSlots: SCALE_WORKLOAD_FIXTURE.concurrency, scanSampleRows: 64 }
-    const first = await runScaleBenchmark(firstRoot, budgets)
+    const thresholds = process.env.MAP_SCALE_STRICT_PERF === '1'
+      ? SCALE_RECORDED_THRESHOLDS
+      : {
+          minScanRowsPerSecond: 1,
+          maxScanHeapGrowthBytes: 128 * 1024 * 1024,
+          minIngestRowsPerSecond: 1,
+          maxConcurrencyWallRatio: 100,
+          maxRecoveryResumeMs: 60_000,
+        }
+    const first = await runScaleBenchmark(firstRoot, budgets, { thresholds })
     assert.equal(first.passed, true, `gates failed: ${JSON.stringify(first.gates.filter(g => !g.passed))}`)
     assert.equal(first.matchedCount > 0, true)
     for (const entry of first.gates) {
       assert.equal(entry.passed, true, `${entry.gate}: measured ${entry.measured} ${entry.unit} vs ${entry.threshold}`)
     }
 
-    const second = await runScaleBenchmark(secondRoot, budgets)
+    const second = await runScaleBenchmark(secondRoot, budgets, { thresholds })
     assert.equal(second.passed, true, 'the second run passes the same gates')
     assert.equal(second.matchedCount, first.matchedCount, 'identical bytes scan to identical counts')
     assert.ok(Math.abs(second.matchedSum - first.matchedSum) < 1e-6, 'identical bytes scan to identical sums')

@@ -7,6 +7,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { StatisticsError } from '../src/errors.ts'
 import {
   GRANULARITIES,
   MAX_BAND_METERS,
@@ -138,6 +139,8 @@ test('the flow validator requires the entity field and bounds the cell grid', ()
     entityField: 'device',
     window: validWindow,
     granularity: 'day',
+    minCoverage: 0.6,
+    holdoutBlocks: 1,
     cellMeters: 500,
     maxGapBins: 1,
     topK: 16,
@@ -150,6 +153,34 @@ test('the flow validator requires the entity field and bounds the cell grid', ()
   assert.equal(codes.filter(code => code === 'flow-invalid').length, 2)
   // The flow field stays optional.
   assert.ok(!codes.includes('field-missing'))
+})
+
+test('pattern validators reject omitted granularity, coverage, holdout, maxGapBins, and topK, and StatisticsError sets name', () => {
+  const missingChange = validateChangeSpec({
+    ...validChange(),
+    granularity: undefined,
+    minCoverage: undefined,
+    holdoutBlocks: undefined,
+  }).map(issue => issue.code)
+  assert.deepEqual([...missingChange].sort(), ['coverage-invalid', 'granularity-unknown', 'holdout-invalid'])
+
+  const missingFlow = validateFlowSpec({
+    goalRevision: 1,
+    resourceRef: 'res-tracks@v1',
+    eventTimeField: 'time',
+    entityField: 'device',
+    window: validWindow,
+    cellMeters: 500,
+    methodVersion: STATS_METHOD_VERSION,
+  }).map(issue => issue.code)
+  assert.ok(missingFlow.includes('granularity-unknown'))
+  assert.ok(missingFlow.includes('coverage-invalid'))
+  assert.ok(missingFlow.includes('holdout-invalid'))
+  assert.equal(missingFlow.filter(code => code === 'flow-invalid').length, 2)
+
+  const err = new StatisticsError('STATS_INVALID_INPUT', 'bad input')
+  assert.equal(err.name, 'StatisticsError')
+  assert.equal(err.code, 'STATS_INVALID_INPUT')
 })
 
 test('the digest is key-order-independent and content-sensitive', () => {

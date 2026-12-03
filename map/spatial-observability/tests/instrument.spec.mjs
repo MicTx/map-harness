@@ -152,3 +152,27 @@ test('the runtime reports its pinned method version', () => {
   const runtime = new ObservabilityRuntime({ clock: tickClock() })
   assert.equal(runtime.methodVersion, OBSERVABILITY_METHOD_VERSION)
 })
+
+test('measure validates segment upfront and records settled duration for async/thenable callbacks', async () => {
+  const runtime = new ObservabilityRuntime({ clock: tickClock() })
+  let ran = false
+  assert.throws(() => runtime.measure('invalid-segment', () => { ran = true }), /closed vocabulary/)
+  assert.equal(ran, false, 'invalid segment must reject before running body')
+
+  const value = await runtime.measure('flush', async () => {
+    await new Promise(resolve => setTimeout(resolve, 25))
+    return 'flushed'
+  })
+  assert.equal(value, 'flushed')
+  const flushSeries = runtime.metrics.snapshot().observations.find(entry => entry.name === 'obs_segment_latency_ms' && entry.labels.segment === 'flush')
+  assert.ok(flushSeries !== undefined && flushSeries.max >= 15, `expected real async duration >= 15ms, got ${flushSeries?.max}`)
+
+  await assert.rejects(
+    () => runtime.measure('commit', async () => {
+      await new Promise(resolve => setTimeout(resolve, 15))
+      throw new Error('async commit failed')
+    }),
+    /async commit failed/,
+  )
+  assert.equal(runtime.metrics.observationCount('obs_segment_latency_ms', { segment: 'commit' }), 1)
+})
