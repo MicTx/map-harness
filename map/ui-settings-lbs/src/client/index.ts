@@ -30,11 +30,17 @@ export type {
 export type { LbsPoolFace } from './pool-controller.ts'
 /** Locale key set owned by this plugin's dictionary namespace. */
 export type { LbsSettingsLocaleKey } from './locales.ts'
-/** Legacy single-key controller contracts, retained for existing consumers. */
+/**
+ * Legacy single-key controller contracts, retained for backward compatibility.
+ * @deprecated Use `LbsPoolController` and `LbsPoolState` instead.
+ */
 export {
   LBS_VENDORS, LbsSectionController,
 } from './lbs-section-controller.ts'
-/** Legacy single-key controller contracts, retained for existing consumers. */
+/**
+ * Legacy single-key controller types, retained for backward compatibility.
+ * @deprecated Use `LbsPoolController` and `LbsPoolState` types instead.
+ */
 export type {
   LbsFormModel, LbsRowState, LbsSectionFace, LbsSectionState, LbsVendorSpec,
 } from './lbs-section-controller.ts'

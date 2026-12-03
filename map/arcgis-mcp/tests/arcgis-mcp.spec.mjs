@@ -662,3 +662,81 @@ test('map_observe through the MCP route shares the same pairing and capture sema
     await rig.dispose()
   }
 })
+
+test('MCP error results attach structured _meta.error and preserve SpatialError codes across the bridge', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'arcgis-mcp-error-code-'))
+  writeFileSync(join(dir, 'square.geojson'), JSON.stringify(squareCollection))
+  const rig = await mapRig({ cwd: dir })
+  const runtime = await createArcgisMcpRuntime()
+  try {
+    const session = rig.session('error-meta')
+    const raw = await runtime.service.callTool('geo_area', { path: 'square.geojson', crs: 'EPSG:9999' }, rig.exec(session))
+    assert.equal(raw.isError, true)
+    assert.equal(raw._meta?.error?.name, 'SpatialError')
+    assert.equal(raw._meta?.error?.code, 'CRS_UNKNOWN')
+
+    await rig.ctx.plugin(SystemPrompt)
+    await rig.ctx.plugin(ToolRuntime)
+    await rig.ctx.plugin(nativeToolExecutor)
+    for (const tool of createSpatialMcpToolDefinitions(rig.ctx, runtime.service)) rig.ctx.tools.register(tool)
+    const bridged = rig.ctx.tools.get('geo_area')
+    await assert.rejects(
+      () => bridged.execute({ path: 'square.geojson', crs: 'EPSG:9999' }, rig.exec(session)),
+      err => err.name === 'SpatialError' && err.code === 'CRS_UNKNOWN',
+    )
+  } finally {
+    await runtime.dispose()
+    await rig.dispose()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('layer-workbench POI fixtures paginate postStr.start across page-1 and page-2 without SEARCH_RESPONSE_INVALID', async () => {
+  const { startPoiFixtureServer } = await import('./fixtures/layer-workbench/poi-fixture-server.mjs')
+  const { FIXTURE_HOST, apply: applyPoiFixture } = await import('./fixtures/layer-workbench/poi-fixture-plugin.mjs')
+  const { createSpatialSearch, resolveSearchConfig } = await import('../../spatial-connect/src/search.ts')
+
+  const fixture = await startPoiFixtureServer({ mode: 'page-1' })
+  try {
+    const search = createSpatialSearch(resolveSearchConfig({
+      apiKeyEnv: 'FIXTURE_KEY',
+      baseUrl: `https://${FIXTURE_HOST}`,
+      timeoutMs: 5_000,
+      maxConcurrent: 2,
+    }, { FIXTURE_KEY: 'fixture-key' }))
+    const ctx = new Context()
+    try {
+      await ctx.plugin({ apply: applyPoiFixture })
+      const stitched = await search.search({
+        kind: 'search',
+        query: '医院',
+        bbox: [116.35, 39.88, 116.45, 39.95],
+        limit: 20,
+      })
+      assert.equal(stitched.data.features.length, 5)
+      assert.equal(stitched.total, 5)
+    } finally {
+      await search.close()
+      await ctx.fiber.dispose()
+    }
+
+    // Also verify loopback HTTP fixture pagination directly for start=0, start=3, and start=5.
+    const req0 = await fetch(`http://127.0.0.1:${fixture.port}/v2/search?type=query&tk=test&postStr=${encodeURIComponent(JSON.stringify({ start: 0, count: 20 }))}`)
+    const body0 = await req0.json()
+    assert.equal(body0.count, '5')
+    assert.equal(body0.pois.length, 3)
+
+    const req3 = await fetch(`http://127.0.0.1:${fixture.port}/v2/search?type=query&tk=test&postStr=${encodeURIComponent(JSON.stringify({ start: 3, count: 20 }))}`)
+    const body3 = await req3.json()
+    assert.equal(body3.count, '5')
+    assert.equal(body3.pois.length, 2)
+
+    const req5 = await fetch(`http://127.0.0.1:${fixture.port}/v2/search?type=query&tk=test&postStr=${encodeURIComponent(JSON.stringify({ start: 5, count: 20 }))}`)
+    const body5 = await req5.json()
+    assert.equal(body5.count, '5')
+    assert.equal(body5.pois.length, 0)
+  } finally {
+    fixture.server.closeAllConnections?.()
+    await new Promise(resolveClose => fixture.server.close(resolveClose))
+  }
+})

@@ -161,6 +161,15 @@ export function computeLineOfSight(
   observer: LosEndpoint,
   target: LosEndpoint,
 ): LosOutcome | LosRefusal {
+  if (!Number.isFinite(observer.lon) || !Number.isFinite(observer.lat)
+    || !Number.isFinite(target.lon) || !Number.isFinite(target.lat)) {
+    return { status: 'refused', code: 'degenerate-path', message: 'observer and target coordinates must be finite numbers' }
+  }
+  const observerActiveHeight = observer.elevationM ?? observer.heightM
+  const targetActiveHeight = target.elevationM ?? target.heightM
+  if (!Number.isFinite(observerActiveHeight) || !Number.isFinite(targetActiveHeight)) {
+    return { status: 'refused', code: 'degenerate-path', message: 'observer and target elevations/heights must be finite numbers' }
+  }
   const plane = planeAt(observer.lon, observer.lat)
   const [ox, oy] = toPlane(plane, observer.lon, observer.lat)
   const [tx, ty] = toPlane(plane, target.lon, target.lat)

@@ -15,6 +15,7 @@ import {
   VISUAL_COMPARISON_META_KIND,
 } from './comparison-limits.ts'
 import {
+  MAP_DELEGATED_OBSERVATION_SCHEMA_VERSION,
   MAP_OBSERVATION_META_KIND,
   MAP_OBSERVATION_SCHEMA_VERSION,
   observationCompositionSchema,
@@ -23,6 +24,13 @@ import {
 } from './observation-protocol.ts'
 import type { AnnotationGeometry } from './protocol.ts'
 import type { VisualProposalPixelGeometry } from './visual-proposal-protocol.ts'
+import {
+  candidatePixelGeometrySchema,
+  candidateReviewFieldsValid,
+  candidateWgs84GeometrySchema,
+  jsonUtf8ByteLength,
+  observationAttachmentSchema,
+} from './protocol/shared-schemas.ts'
 
 /** Current comparison and change-candidate meta version. */
 export const VISUAL_CHANGE_SCHEMA_VERSION = 2
@@ -87,7 +95,7 @@ export interface MapComparisonRecord {
   readonly comparability: Comparability
   readonly limitations: readonly string[]
   readonly sourceKind: typeof MAP_OBSERVATION_META_KIND
-  readonly sourceVersion: typeof MAP_OBSERVATION_SCHEMA_VERSION
+  readonly sourceVersion: typeof MAP_OBSERVATION_SCHEMA_VERSION | typeof MAP_DELEGATED_OBSERVATION_SCHEMA_VERSION
   readonly composition: ObservationComposition
   readonly focus: string | null
   readonly createdAt: string
@@ -162,26 +170,10 @@ export interface VisualChangeMeta {
   }
 }
 
-const finite = z.number().finite()
-const point = z.tuple([finite, finite])
-const points = z.array(point).min(2).max(1024)
-const ring = z.array(point).min(4).max(1024)
-const bboxCorners = z.tuple([point, point, point, point])
-const pixelGeometrySchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('point'), point }).strict(),
-  z.object({ type: z.literal('polyline'), points }).strict(),
-  z.object({ type: z.literal('polygon'), points: ring }).strict(),
-  z.object({ type: z.literal('bbox'), corners: bboxCorners }).strict(),
-]) as z.ZodType<VisualProposalPixelGeometry>
+const pixelGeometrySchema = candidatePixelGeometrySchema
+const geometrySchema = candidateWgs84GeometrySchema
 
-const wgs84Point = z.tuple([finite.min(-180).max(180), finite.min(-90).max(90)])
-const geometrySchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('Point'), coordinates: wgs84Point }).strict(),
-  z.object({ type: z.literal('LineString'), coordinates: z.array(wgs84Point).min(2).max(1024) }).strict(),
-  z.object({ type: z.literal('Polygon'), coordinates: z.array(z.array(wgs84Point).min(4).max(1024)).length(1) }).strict(),
-]) as z.ZodType<AnnotationGeometry>
-
-const byteLength = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).byteLength
+const byteLength = jsonUtf8ByteLength
 const text = z.string().max(512).check(value => {
   if (byteLength(value.value) > 512) value.issues.push({ code: 'custom', input: value.value, message: 'change text exceeds 512 UTF-8 bytes' })
 })
@@ -218,7 +210,7 @@ const comparisonSchema = z.object({
   comparability: z.enum(['comparable', 'limited', 'not-comparable']),
   limitations: z.array(z.string().max(512)).max(16),
   sourceKind: z.literal(MAP_OBSERVATION_META_KIND),
-  sourceVersion: z.literal(MAP_OBSERVATION_SCHEMA_VERSION),
+  sourceVersion: z.union([z.literal(MAP_OBSERVATION_SCHEMA_VERSION), z.literal(MAP_DELEGATED_OBSERVATION_SCHEMA_VERSION)]),
   composition: observationCompositionSchema,
   focus: z.string().max(512).nullable(),
   createdAt: z.string().datetime(),
@@ -227,15 +219,7 @@ const comparisonSchema = z.object({
 /** Shared strict comparison-record decoder for projections and checkpoint readers. */
 export const mapComparisonRecordSchema = comparisonSchema as z.ZodType<MapComparisonRecord>
 
-const attachmentSchema = z.object({
-  attachmentId: z.string().min(1).max(256),
-  mediaType: z.literal('image/png'),
-  bytes: z.number().int().positive(),
-  width: z.number().int().positive(),
-  height: z.number().int().positive(),
-  name: z.string().max(512).optional(),
-  sha256: z.string().regex(/^[0-9a-f]{64}$/u),
-}).strict()
+const attachmentSchema = observationAttachmentSchema
 
 const modelIdentity = z.string().min(1).max(128)
 const changeSchema = z.object({
@@ -263,12 +247,7 @@ const changeSchema = z.object({
   reviewedBy: z.literal('agent').optional(),
   humanEdited: z.boolean(),
   acceptedFeatureId: z.string().regex(/^ann-[0-9a-f]{24}$/u).nullable(),
-}).strict().refine(value =>
-  (value.status === 'proposed' && value.reviewedAt === null && value.acceptedFeatureId === null && value.reviewedBy === undefined)
-  || (value.status === 'accepted' && value.reviewedAt !== null && value.acceptedFeatureId !== null && value.reviewedBy === undefined)
-  || (value.status === 'rejected' && value.reviewedAt !== null && value.acceptedFeatureId === null && value.reviewedBy === undefined)
-  || (value.status === 'agent-applied' && value.reviewedAt !== null && value.acceptedFeatureId !== null && value.reviewedBy === 'agent' && !value.humanEdited)
-  || (value.status === 'agent-dismissed' && value.reviewedAt !== null && value.acceptedFeatureId === null && value.reviewedBy === 'agent' && !value.humanEdited),
+}).strict().refine(candidateReviewFieldsValid,
 { message: 'change review fields must agree with its status' },
 )
 

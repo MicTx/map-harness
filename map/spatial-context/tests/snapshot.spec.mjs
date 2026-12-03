@@ -358,3 +358,15 @@ test('the user viewport and map environment enter the baseline, and an increment
   assert.equal(moved.kind, 'increment')
   assert.ok(moved.text.includes('用户视窗: center=[113.26, 23.13]'))
 })
+
+test('aoiLine handles an 80,000-vertex AOI ring without stack overflow and renders empty rings safely', () => {
+  const ring = Array.from({ length: 80_000 }, (_, i) => [116 + (i % 100) * 0.001, 39 + Math.floor(i / 100) * 0.0001])
+  const large = composeSnapshot(inputsOf(frameOf(), { mapAoi: { name: '大环', ring } }), [])
+  assert.ok(large)
+  assert.match(large.text, /AOI: 大环 外接框=\[116, 39, 116\.099, 39\.0799\]/)
+
+  const empty = composeSnapshot(inputsOf(frameOf(), { mapAoi: { name: '空环', ring: [] } }), [])
+  assert.ok(empty)
+  assert.match(empty.text, /AOI: 空环 外接框=空/)
+  assert.doesNotMatch(empty.text, /Infinity/)
+})

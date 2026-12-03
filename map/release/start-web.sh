@@ -2,11 +2,11 @@
 # Locate the target-specific native service for the shared startup flow.
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 case "$(uname -s):$(uname -m)" in
   Darwin:arm64) target=mac-arm64 ;;
   Darwin:x86_64) target=mac-x64 ;;
-  Linux:aarch64) target=linux-arm64 ;;
+  Linux:aarch64|Linux:arm64) target=linux-arm64 ;;
   Linux:x86_64) target=linux-x64 ;;
   MINGW*:x86_64) target=win-x64 ;;
   *) echo "start-web: unsupported operating system or CPU." >&2; exit 86 ;;

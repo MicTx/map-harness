@@ -82,10 +82,12 @@ export class GridAggregateFailure extends Error {
   }
 }
 
-/** Recurse nested coordinate arrays down to the first numeric pair. */
+/** Recurse nested coordinate arrays down to the first finite numeric pair. */
 function flattenToPair(value: unknown): readonly [number, number] | undefined {
   if (!Array.isArray(value) || value.length < 2) return undefined
-  if (typeof value[0] === 'number' && typeof value[1] === 'number') return [value[0], value[1]]
+  if (typeof value[0] === 'number' && Number.isFinite(value[0]) && typeof value[1] === 'number' && Number.isFinite(value[1])) {
+    return [value[0], value[1]]
+  }
   return flattenToPair(value[0])
 }
 
@@ -103,6 +105,9 @@ function firstCoordinate(feature: GridFeatureInput): readonly [number, number] |
  * @param params - cell size, measure, optional sum field, and the cell cap.
  * @returns the push/result handle; `result()` may be called repeatedly and
  *   reflects the pushes so far.
+ * @throws {GridAggregateFailure} `invalid-cell-size` for non-positive or
+ *   non-finite cell sizes; `sum-field-required` when `sum` lacks its field;
+ *   `grid-cell-limit-exceeded` when `maxCells` is not a positive integer.
  */
 export function createGridAggregator(params: GridAggregateParams): {
   push: (feature: GridFeatureInput) => void
@@ -110,6 +115,9 @@ export function createGridAggregator(params: GridAggregateParams): {
 } {
   if (!Number.isFinite(params.cellSizeDeg) || params.cellSizeDeg <= 0) {
     throw new GridAggregateFailure('invalid-cell-size', `cell_size must be a positive finite number of degrees, got ${String(params.cellSizeDeg)}`)
+  }
+  if (!Number.isInteger(params.maxCells) || params.maxCells <= 0) {
+    throw new GridAggregateFailure('grid-cell-limit-exceeded', `max_cells must be a positive integer, got ${String(params.maxCells)}`)
   }
   if (params.measure === 'sum' && (params.field === undefined || params.field.length === 0)) {
     throw new GridAggregateFailure('sum-field-required', 'measure "sum" requires the field to sum')

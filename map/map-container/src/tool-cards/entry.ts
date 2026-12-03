@@ -42,25 +42,55 @@ export function field(label: string, key: string, format: (value: unknown) => st
   return { label, key, format }
 }
 
-/** Argument field: a catalog/artifact ref. */
+/**
+ * Argument field: a catalog/artifact ref.
+ * @param key - object property key to read.
+ * @param label - Chinese display label.
+ * @returns configured {@link CardField}.
+ */
 export const refArg = (key = 'ref', label = '数据版本'): CardField => field(label, key, idOf)
-/** Argument field: a workspace file path shown as its basename. */
+/**
+ * Argument field: a workspace file path shown as its basename.
+ * @param key - object property key to read.
+ * @param label - Chinese display label.
+ * @returns configured {@link CardField}.
+ */
 export const pathArg = (key = 'path', label = '文件'): CardField => field(label, key, fileOf)
-/** Argument field: a layer id. */
+/**
+ * Argument field: a layer id.
+ * @param key - object property key to read.
+ * @param label - Chinese display label.
+ * @returns configured {@link CardField}.
+ */
 export const layerArg = (key = 'layer_id', label = '图层'): CardField => field(label, key, idOf)
-/** Argument field: a free-text name. */
+/**
+ * Argument field: a free-text name.
+ * @param key - object property key to read.
+ * @param label - Chinese display label.
+ * @returns configured {@link CardField}.
+ */
 export const nameArg = (key = 'name', label = '名称'): CardField => field(label, key, textOf)
 /** Argument field: a decision goal revision. */
 export const goalArg: CardField = field('目标版本', 'goal_revision', idOf)
 /** Argument field: the analyzed resource ref. */
 export const resourceArg: CardField = field('数据', 'resource_ref', idOf)
-/** Argument field: the analyzed attribute field. */
+/**
+ * Argument field: the analyzed attribute field.
+ * @param key - object property key to read.
+ * @param label - Chinese display label.
+ * @returns configured {@link CardField}.
+ */
 export const fieldArg = (key = 'field', label = '字段'): CardField => field(label, key, textOf)
 /** Argument field: a stream id. */
 export const streamArg: CardField = field('数据流', 'stream_id', idOf)
 /** Argument field: a run id. */
 export const runArg: CardField = field('任务', 'run_id', idOf)
-/** Result field: the published artifact or resource ref. */
+/**
+ * Result field: the published artifact or resource ref.
+ * @param key - object property key to read.
+ * @param label - Chinese display label.
+ * @returns configured {@link CardField}.
+ */
 export const refResult = (key = 'ref', label = '产出版本'): CardField => field(label, key, idOf)
 /** Result field: a free-text status. */
 export const statusResult: CardField = field('状态', 'status', textOf)

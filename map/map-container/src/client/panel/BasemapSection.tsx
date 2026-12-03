@@ -16,6 +16,7 @@ import type { WaybackCatalogOwner } from '../wayback-catalog.ts'
 import { admitWaybackRelease, type WaybackAdmitFailure } from '../wayback-client.ts'
 import { WaybackPanel, useWaybackCatalog } from '../wayback-panel.tsx'
 import { EyeButton } from './LayerListSection.tsx'
+import { PanelTableHeader } from './PanelTableHeader.tsx'
 
 /**
  * Render a shared modal dialog wrapper for basemap/label/historical imagery controls.
@@ -35,14 +36,6 @@ export function ImageryDialog({ title, t, onClose, children }: {
   )
 }
 
-interface SourceResourceEntry {
-  readonly id: string
-  readonly title: string
-  readonly role: string
-  readonly compatibleBasemapIds: readonly string[]
-  readonly availability: { readonly kind: string }
-}
-
 /** Props for {@link BasemapSection}. */
 export interface BasemapSectionProps {
   readonly wire: MapContainerWire
@@ -54,11 +47,10 @@ export interface BasemapSectionProps {
   readonly waybackCatalog: WaybackCatalogOwner | undefined
   readonly sourceStatus: string
   readonly sourceCanChange: boolean
-  readonly sources: readonly SourceResourceEntry[]
+  readonly sources: readonly BasemapSource[]
   readonly changeSubmit: PanelChangeSubmit | undefined
   readonly revisionNow: () => number
   readonly acknowledgedRevision: MutableRefObject<number>
-  readonly tableHeader: ReactNode
   readonly write: (change: PanelChange, summary: string, onApplied?: () => void) => void
   readonly flash: (ok: boolean, text: string) => void
   readonly setBusy: (busy: boolean) => void
@@ -73,7 +65,7 @@ export interface BasemapSectionProps {
 export function BasemapSection({
   wire, sessionId, t, busy, busyRef, canWrite, waybackCatalog,
   sourceStatus, sourceCanChange, sources, changeSubmit, revisionNow,
-  acknowledgedRevision, tableHeader, write, flash, setBusy, clearNotice,
+  acknowledgedRevision, write, flash, setBusy, clearNotice,
 }: BasemapSectionProps): ReactNode {
   const [imageryDialogFor, setImageryDialogFor] = useState<'labels' | 'recent' | 'early' | null>(null)
   const [earlyPending, setEarlyPending] = useState<WaybackCatalogRelease | null>(null)
@@ -100,8 +92,8 @@ export function BasemapSection({
   const wayback = useWaybackCatalog(waybackCatalog, waybackAllowed)
   const sourceCanWrite = canWrite && sourceCanChange
 
-  const baseSources = useMemo(() => sources.filter(source => source.role === 'basemap') as unknown as readonly BasemapSource[], [sources])
-  const labelSources = useMemo(() => sources.filter(source => source.role === 'labels') as unknown as readonly (BasemapSource & { compatibleBasemapIds: readonly string[] })[], [sources])
+  const baseSources = useMemo(() => sources.filter(source => source.role === 'basemap'), [sources])
+  const labelSources = useMemo(() => sources.filter(source => source.role === 'labels'), [sources])
   const currentBaseId = wire.basemap?.basemap.id ?? 'esri-world-imagery'
   const currentLabelId = wire.basemap?.labels?.id ?? (wire.basemap === null ? 'amap-imagery-labels' : null)
   const currentBase = wire.basemap?.basemap ?? baseSources.find(source => source.id === currentBaseId)
@@ -184,7 +176,7 @@ export function BasemapSection({
         {sourceStatus === 'loading' && <small>{t('panel.source.loading')}</small>}
         {sourceStatus !== 'live' && sourceStatus !== 'loading' && <small role="alert">{t('panel.source.error')}</small>}
         <div data-map-panel-list="" role="table" aria-label={t('panel.tab.imagery')} data-map-panel-table-list="">
-          {tableHeader}
+          <PanelTableHeader t={t} />
           <div role="rowgroup">
             <div data-map-imagery-row="" data-imagery-kind="labels" role="row">
               <div data-map-panel-row="" data-mapbox-panel-row="" data-state={imageryDisplay.labelsVisible ? 'visible' : 'hidden'}>
@@ -346,7 +338,6 @@ export function BasemapSection({
               step="0.05"
               value={imageryDisplay.recentOpacity}
               disabled={!sourceCanWrite || !imageryDisplay.recentVisible}
-              onInput={event => writeImageryDisplay({ ...imageryDisplay, recentOpacity: Number(event.currentTarget.value) }, t('panel.imagery.summary.recent'))}
               onChange={event => writeImageryDisplay({ ...imageryDisplay, recentOpacity: Number(event.currentTarget.value) }, t('panel.imagery.summary.recent'))}
             />
             <output>{Math.round(imageryDisplay.recentOpacity * 100)}%</output>

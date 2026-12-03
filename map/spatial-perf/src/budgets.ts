@@ -73,6 +73,7 @@ export class PerfBudgetRefusal extends Error {
   readonly code: PerfBudgetCode
   /** The budget field that refused. */
   readonly field: keyof PerfHardBudgets
+  /** The configured hard limit that was crossed. */
   readonly limit: number
   /** The total the refused proposal would have produced. */
   readonly projected: number
@@ -137,6 +138,7 @@ export class PerfBudgetLedger {
    * @returns admitted with the projected totals, or refused with the plane.
    */
   admissionFor(proposal: PerfSpend): PerfAdmission {
+    assertValidSpend(proposal)
     const projected = {
       sessionBytes: this.spent.sessionBytes + (proposal.sessionBytes ?? 0),
       metaBytes: this.spent.metaBytes + (proposal.metaBytes ?? 0),
@@ -173,6 +175,7 @@ export class PerfBudgetLedger {
    * @param spend - the admitted spend to accumulate.
    */
   apply(spend: PerfSpend): void {
+    assertValidSpend(spend)
     this.spent = {
       sessionBytes: this.spent.sessionBytes + (spend.sessionBytes ?? 0),
       metaBytes: this.spent.metaBytes + (spend.metaBytes ?? 0),
@@ -242,6 +245,26 @@ export interface PerfCostRecord {
 export function recordEstimatedCost(costs: unknown, cost: PerfEstimatedCost): PerfCostRecord {
   void costs
   return { estimatedCosts: [cost] }
+}
+
+function assertValidSpend(spend: PerfSpend): void {
+  if (typeof spend !== 'object' || spend === null || Array.isArray(spend)) {
+    throw new TypeError('perf spend must be a plain object')
+  }
+  for (const field of [
+    'sessionBytes',
+    'metaBytes',
+    'projectionDeltaBytes',
+    'displayBytes',
+    'scanRows',
+    'timeMs',
+    'steps',
+  ] as const) {
+    const value = spend[field]
+    if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
+      throw new RangeError(`perf spend ${field} must be a non-negative finite number, got ${String(value)}`)
+    }
+  }
 }
 
 /** The structural validation the ledger constructor runs (kept local to avoid a contract import cycle in docs). */

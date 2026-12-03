@@ -121,12 +121,29 @@ await prepareCredentials(process.env.MAPHARNESS_HOME,{Context,LocalCredentialPro
     env: { ...process.env, MAPHARNESS_HOME: home, DEEPSEEK_API_KEY: '', TERM: 'dumb' },
   })
   let stdout = ''
-  terminal.onData(chunk => { stdout += chunk })
-  const exited = new Promise(resolve => terminal.onExit(resolve))
-  setTimeout(() => terminal.write('onboarding-test-secret\r'), 500)
-  setTimeout(() => terminal.write('y\r'), 1000)
+  let stage = 0
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    try { terminal.kill() } catch (_alreadyExited) { /* terminal may have exited concurrently */ }
+  }, 15000)
+  terminal.onData(chunk => {
+    stdout += chunk
+    if (stage === 0 && stdout.includes('请粘贴 DeepSeek API Key')) {
+      stage = 1
+      terminal.write('onboarding-test-secret\r')
+    } else if (stage === 1 && stdout.includes('输入 y 确认')) {
+      stage = 2
+      terminal.write('y\r')
+    }
+  })
+  const exited = new Promise(resolve => terminal.onExit(value => {
+    clearTimeout(timer)
+    resolve(value)
+  }))
   const result = await exited
   t.after(() => terminal.kill())
+  assert.equal(timedOut, false, `PTY onboarding timed out at stage ${stage}: ${stdout}`)
   assert.equal(result.exitCode, 0, stdout)
   assert.doesNotMatch(stdout, /onboarding-test-secret/u)
   assert.match(readFileSync(join(home, '.credentials.yaml'), 'utf8'), /DEEPSEEK_API_KEY: onboarding-test-secret/u)

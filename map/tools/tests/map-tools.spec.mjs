@@ -9,13 +9,14 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MAP_META_SCHEMA_VERSION, MAX_MAP_LAYERS, buildMapChangeMeta } from '../../map-container/src/protocol.ts'
 import { layerPayload, mapRig, pointCollection } from '../../map-container/tests/map-rig.mjs'
 import {
   mapAddLayer,
+  mapDraw,
   mapFitView,
   mapGetState,
   mapRemoveLayer,
@@ -31,8 +32,9 @@ function renderedValue(tool, args, value) {
   return JSON.parse(content[0].text)
 }
 
-test('mutation tools propose foldable candidates and only accepted results change the map', async () => {
+test('mutation tools propose foldable candidates and only accepted results change the map', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'map-tools-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'point.geojson'), JSON.stringify(pointCollection()))
   const rig = await mapRig({ cwd: dir })
   try {
@@ -131,8 +133,9 @@ test('camera changes verify the accepted basemap against the live source service
   }
 })
 
-test('mutation tools keep projection meta durable but out of model-visible JSON', async () => {
+test('mutation tools keep projection meta durable but out of model-visible JSON', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'map-meta-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'point.geojson'), JSON.stringify(pointCollection()))
   const rig = await mapRig({ cwd: dir })
   try {
@@ -167,8 +170,9 @@ test('mutation tools keep projection meta durable but out of model-visible JSON'
   }
 })
 
-test('mutation handlers refuse unpaired, mispaired, and aborted executions while allowing paired nested dispatch', async () => {
+test('mutation handlers refuse unpaired, mispaired, and aborted executions while allowing paired nested dispatch', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'map-refusals-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   const rig = await mapRig({ cwd: dir })
   try {
     const session = rig.session('session-refuse')
@@ -208,8 +212,9 @@ test('mutation handlers refuse unpaired, mispaired, and aborted executions while
   }
 })
 
-test('pre-commit capacity refuses the 33rd layer while the map keeps its 32', async () => {
+test('pre-commit capacity refuses the 33rd layer while the map keeps its 32', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'map-capacity-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'point.geojson'), JSON.stringify(pointCollection()))
   const rig = await mapRig({ cwd: dir })
   try {
@@ -236,8 +241,9 @@ test('pre-commit capacity refuses the 33rd layer while the map keeps its 32', as
   }
 })
 
-test('map_get_state reads the authoritative projection and survives a fresh process without cache', async () => {
+test('map_get_state reads the authoritative projection and survives a fresh process without cache', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'map-recovery-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'point.geojson'), JSON.stringify(pointCollection()))
   const rig = await mapRig({ cwd: dir })
   let stored
@@ -270,8 +276,9 @@ test('map_get_state reads the authoritative projection and survives a fresh proc
   }
 })
 
-test('sessions stay isolated and tools reject missing callers or services', async () => {
+test('sessions stay isolated and tools reject missing callers or services', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'map-errors-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   const rig = await mapRig({ cwd: dir })
   try {
     const a = rig.session('iso-a')
@@ -296,6 +303,25 @@ test('sessions stay isolated and tools reject missing callers or services', asyn
     } finally {
       await serviceless.dispose()
     }
+  } finally {
+    await rig.dispose()
+  }
+})
+
+test('map_draw accepts JSON-stringified coordinates', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'map-draw-json-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const rig = await mapRig({ cwd: dir })
+  try {
+    const session = rig.session('draw-json')
+    const call = rig.call(session, 'draw-1', 'map_draw', { kind: 'point', coordinates: '[[116.4,39.9]]', layer_id: 'drawn-str' })
+    const result = await mapDraw.execute(
+      { kind: 'point', coordinates: '[[116.4,39.9]]', layer_id: 'drawn-str' },
+      rig.exec(session, { callId: 'draw-1' }),
+    )
+    assert.equal(result.layer.id, 'drawn-str')
+    assert.equal(result.layer.featureCount, 1)
+    assert.equal(result.meta.sourceCallSeq, call.seq)
   } finally {
     await rig.dispose()
   }

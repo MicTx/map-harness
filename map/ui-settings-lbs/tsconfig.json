@@ -16,6 +16,7 @@
     { "path": "../../packages/client/ui-settings/tsconfig.client.json" },
     { "path": "../../packages/client/locale/tsconfig.client.json" },
     { "path": "../../packages/api/remotes/tsconfig.client.json" },
-    { "path": "../../packages/test-support/client-runtime" }
+    { "path": "../../packages/test-support/client-runtime" },
+    { "path": "../lbs-keyring" }
   ]
 }

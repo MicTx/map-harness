@@ -40,9 +40,12 @@ test('an early claim parks until the wait arrives', async () => {
   assert.equal((await waiting).status, 'hits')
 })
 
-test('timeout, cancellation, dispose, and a missing request settle without rejecting', async () => {
+test('timeout, cancellation, dispose, and a missing request settle without rejecting', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   const service = createMapInteractionService()
-  const timedOut = await service.waitFor(waitOf({ expiresAtMs: Date.now() + 30 }))
+  const pendingTimeout = service.waitFor(waitOf({ expiresAtMs: Date.now() + 30 }))
+  context.mock.timers.tick(30)
+  const timedOut = await pendingTimeout
   assert.equal(timedOut.status, 'timeout')
   const controller = new AbortController()
   const waiting = service.waitFor(waitOf({ callId: 'c2', signal: controller.signal }))

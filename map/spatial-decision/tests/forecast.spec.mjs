@@ -309,3 +309,67 @@ test('quadratic-ridge expands explicit squares and matches an independent ridge 
   const expected = [1, 16, 16 ** 2, 8, 8 ** 2].reduce((sum, value, col) => sum + value * beta[col], 0)
   assert.ok(Math.abs((evidence.rows[0]?.predicted ?? 0) - expected) < 1e-9, `independent ridge prediction (got ${evidence.rows[0]?.predicted} vs ${expected})`)
 })
+
+test('spatial blocks separate sub-degree points by blockMeters, df=0 is refused, constant-feature drift triggers, and non-finite coords drop', async () => {
+  // Points separated by 0.03 deg (~3.3 km) with blockMeters: 1000 must form >= 2 spatial blocks.
+  const rows = historyRows({ days: 20, units: 2 }).map(row => ({
+    ...row,
+    coordinates: row.id === 'u0' ? [116.0, 39.0] : [116.03, 39.03],
+  }))
+  rows.push({ id: 'bad-coord', coordinates: [Number.NaN, 39], timeMs: Date.UTC(2026, 0, 5), values: { demand: 10, pulse: 0 } })
+  const evidence = await computeForecastValidation(rows, {
+    ...forecastSpec,
+    blockMeters: 1000,
+    window: { from: '2026-01-01T00:00:00Z', to: '2026-01-21T00:00:00Z' },
+  }, publish)
+  assert.equal(evidence.status, 'succeeded')
+  assert.equal(evidence.accounting.droppedByReason['missing-fields'], 1)
+  assert.ok(evidence.blocks.length >= 2, `expected >= 2 spatial blocks for 3.3 km separation with blockMeters 1000 (got ${JSON.stringify(evidence.blocks)})`)
+
+  // n === p (4 rows with 2 features -> p=4 -> df=0) refuses in fit and returns finite 0 metrics in validation.
+  const dfZeroRows = [0, 1, 2, 3].map(d => ({
+    id: `r${d}`,
+    coordinates: [116, 39],
+    timeMs: Date.UTC(2026, 0, 1 + d),
+    values: { demand: 10 + d, f1: d % 2, f2: Math.floor(d / 2) },
+  }))
+  const dfZeroSpec = {
+    ...forecastSpec,
+    features: [
+      { field: 'f1', availability: 'known-at-origin' },
+      { field: 'f2', availability: 'known-at-origin' },
+    ],
+    window: { from: '2026-01-01T00:00:00Z', to: '2026-01-10T00:00:00Z' },
+    holdoutSteps: 1,
+  }
+  await assert.rejects(() => computeForecastFit(dfZeroRows, dfZeroSpec, 'df0', publish), /DECISION_STATE/)
+
+  // Validation with not_applicable returns finite 0 metrics (not NaN).
+  const thinVal = await computeForecastValidation(dfZeroRows, dfZeroSpec, publish)
+  assert.equal(thinVal.status, 'not_applicable')
+  assert.equal(thinVal.model.mae, 0)
+  assert.equal(thinVal.model.rmse, 0)
+  assert.equal(thinVal.baseline.mae, 0)
+  assert.equal(thinVal.baseline.rmse, 0)
+
+  // Constant training feature (sd === 0) flags drift when prediction mean shifts.
+  const constRows = Array.from({ length: 10 }, (_, d) => ({
+    id: `c${d}`,
+    coordinates: [116, 39],
+    timeMs: Date.UTC(2026, 0, 1 + d),
+    values: { demand: 5 + (d % 2) * 10, f1: 1, f2: d % 2 },
+  }))
+  const constFit = await computeForecastFit(constRows, {
+    ...dfZeroSpec,
+    modelFamily: 'threshold',
+    window: { from: '2026-01-01T00:00:00Z', to: '2026-01-12T00:00:00Z' },
+  }, 'const-f1', publish)
+  assert.equal(constFit.model.envelopes.f1?.sd, 0)
+  const driftPred = await computeForecastPredict([
+    { id: 'c0', coordinates: [116, 39], timeMs: Date.UTC(2026, 0, 12), values: { f1: 2, f2: 0 } },
+  ], JSON.parse(JSON.stringify(constFit.model)), {
+    goalRevision: 1, modelRef: 'art-m@v1', resourceRef: 'res-future@v1',
+    horizonSteps: 1, intervalLevel: 0.9, methodVersion: METHOD,
+  }, publish)
+  assert.ok(driftPred.driftedFeatures.includes('f1'))
+})

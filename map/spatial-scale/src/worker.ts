@@ -27,9 +27,10 @@
  *
  * @module @map-harness/spatial-scale/worker
  */
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcessByStdio } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Readable, Writable } from 'node:stream'
 import {
   SCALE_METHOD_VERSION,
   type ScaleBudgets,
@@ -204,11 +205,11 @@ interface QueuedSubmission {
   readonly options: { signal?: AbortSignal; onProgress?: (progress: ScaleJobProgress) => void }
 }
 
-/** One live child the runner tracks: graceful cancel, hard kill, and its exit. */
+/** One live child the runner tracks: graceful cancel, hard kill, and full cleanup completion. */
 interface LiveJob {
   readonly cancel: () => void
   readonly kill: () => void
-  readonly whenExited: Promise<void>
+  readonly whenDone: Promise<void>
 }
 
 /** The runner's bounded slot/queue face (the backpressure observability). */
@@ -229,6 +230,7 @@ export interface ScaleRunnerStats {
 export class ScaleJobRunner {
   private readonly stagingRoot: string
   private readonly budgets: ScaleBudgets
+  private readonly execPath: string
   private readonly live = new Map<string, LiveJob>()
   private readonly queue: QueuedSubmission[] = []
   private heldByBackpressure = 0
@@ -240,13 +242,18 @@ export class ScaleJobRunner {
    *   created under (typically the store's staging area).
    * @param budgets - the budgets this runner enforces (job slots, queue
    *   depth, timeout).
+   * @param options - optional runner overrides (e.g. Node executable path for tests).
    */
-  constructor(stagingRoot: string, budgets: ScaleBudgets) {
+  constructor(stagingRoot: string, budgets: ScaleBudgets, options: { readonly execPath?: string } = {}) {
     this.stagingRoot = stagingRoot
     this.budgets = budgets
+    this.execPath = options.execPath ?? process.execPath
   }
 
-  /** The bounded slot/queue face (the backpressure observability). */
+  /**
+   * The bounded slot/queue face (the backpressure observability).
+   * @returns current slot occupancy, queue depth, and cumulative counters.
+   */
   stats(): ScaleRunnerStats {
     return {
       jobSlots: this.budgets.jobSlots,
@@ -310,12 +317,12 @@ export class ScaleJobRunner {
     for (const submission of queued) {
       submission.resolve({ status: 'failed', code: 'spawn', reason: 'the runner is disposing; the queued job never started', progress: [] })
     }
-    const exits: Promise<void>[] = []
+    const completions: Promise<void>[] = []
     for (const job of this.live.values()) {
       job.kill()
-      exits.push(job.whenExited)
+      completions.push(job.whenDone)
     }
-    await Promise.all(exits)
+    await Promise.all(completions)
   }
 
   // -- internals --
@@ -323,34 +330,26 @@ export class ScaleJobRunner {
   /** Execute one job in a fresh child process and settle by its real exit. */
   private async execute(request: ScaleJobRequest, options: { signal?: AbortSignal; onProgress?: (progress: ScaleJobProgress) => void } = {}): Promise<ScaleJobOutcome> {
     const jobId = randomToken(6)
-    const staging = newStagingDir(this.stagingRoot, `job-${jobId}`)
-    // Installed applications select a fixed compiled worker; source runs stage its script owner-only.
-    const entryPath = join(staging, 'worker-entry.cjs')
-    const compiled = process.env.MAPHARNESS_COMPILED_APP === '1'
-    if (!compiled) writeFileSync(entryPath, WORKER_ENTRY_SOURCE, { mode: 0o600 })
-    const child = spawn(process.execPath, compiled ? ['--map-harness-internal-worker'] : [entryPath], {
-      cwd: staging,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      // Scrubbed environment: no harness credentials reach the worker.
-      env: scrubEnv(process.env),
+    let staging: string | undefined
+    let resolveDone!: () => void
+    const whenDone = new Promise<void>(resolve => {
+      resolveDone = resolve
     })
-    const whenExited = new Promise<void>(resolve => {
-      child.once('exit', () => resolve())
-      // A failed spawn never emits `exit`; the error event releases the wait.
-      child.once('error', () => resolve())
-    })
-    // A cancel written as the child exits is a no-op race loss, not a
-    // failure: the settle already happened by whatever finished first.
-    child.stdin.on('error', () => { })
-    let killedForTimeout = false
+    let child: ChildProcessByStdio<Writable, Readable, Readable> | undefined
+    let cancelRequested = false
+    let killRequested = false
     const liveJob: LiveJob = {
       cancel: () => {
-        child.stdin.write('cancel\n')
+        cancelRequested = true
+        if (child !== undefined && !child.stdin.destroyed) {
+          child.stdin.write('cancel\n')
+        }
       },
       kill: () => {
-        child.kill('SIGKILL')
+        killRequested = true
+        child?.kill('SIGKILL')
       },
-      whenExited,
+      whenDone,
     }
     this.live.set(jobId, liveJob)
     const signal = options.signal
@@ -359,13 +358,40 @@ export class ScaleJobRunner {
 
     const progress: ScaleJobProgress[] = []
     try {
-      child.stdin.write(`${JSON.stringify(request)}\n`)
+      staging = newStagingDir(this.stagingRoot, `job-${jobId}`)
+      // Installed applications select a fixed compiled worker; source runs stage its script owner-only.
+      const entryPath = join(staging, 'worker-entry.cjs')
+      const compiled = process.env.MAPHARNESS_COMPILED_APP === '1'
+      if (!compiled) writeFileSync(entryPath, WORKER_ENTRY_SOURCE, { mode: 0o600 })
+      child = spawn(this.execPath, compiled ? ['--map-harness-internal-worker'] : [entryPath], {
+        cwd: staging,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        // Scrubbed environment: no harness credentials reach the worker.
+        env: scrubEnv(process.env),
+      })
+      if (killRequested) {
+        child.kill('SIGKILL')
+      }
+      const spawnedChild = child
+      const whenClosed = new Promise<void>(resolve => {
+        spawnedChild.once('close', () => resolve())
+        // A failed spawn never emits `close`; the error event releases the wait.
+        spawnedChild.once('error', () => resolve())
+      })
+      // A cancel written as the child exits is a no-op race loss, not a
+      // failure: the settle already happened by whatever finished first.
+      spawnedChild.stdin.on('error', () => { })
+      spawnedChild.stdout.on('error', () => { })
+      let killedForTimeout = false
+      spawnedChild.stdin.write(`${JSON.stringify(request)}\n`)
       // A signal that aborted while the job waited in the queue never fires
       // its listener: cancel immediately on an already-aborted signal.
-      if (signal?.aborted === true) liveJob.cancel()
+      if (signal?.aborted === true || cancelRequested) liveJob.cancel()
       const outcome = await new Promise<ScaleJobOutcome>(resolve => {
         let lineBuffer = ''
         let settled = false
+        let stdoutEnded = false
+        let exitInfo: { code: number | null; signalName: NodeJS.Signals | null } | undefined
         const progressCopy = () => [...progress]
         const settle = (outcome: ScaleJobOutcome) => {
           if (settled) return
@@ -374,46 +400,36 @@ export class ScaleJobRunner {
         }
         const timer = setTimeout(() => {
           killedForTimeout = true
-          child.kill('SIGKILL')
+          spawnedChild.kill('SIGKILL')
           // A kill is a timeout failure, never a fabricated cancelled or
           // success; the exit handler defers to this settle.
         }, this.budgets.jobTimeoutMs)
-        child.stdout.on('data', (chunk: Buffer) => {
-          lineBuffer += chunk.toString('utf8')
-          for (;;) {
-            const at = lineBuffer.indexOf('\n')
-            if (at === -1) break
-            const line = lineBuffer.slice(0, at).trim()
-            lineBuffer = lineBuffer.slice(at + 1)
-            if (line.length === 0) continue
-            let reply: ScaleJobReply
-            try {
-              reply = JSON.parse(line) as ScaleJobReply
-            } catch {
-              continue
-            }
-            if (reply.type === 'progress') {
-              progress.push(reply)
-              options.onProgress?.(reply)
-            }
-            else if (reply.type === 'result') {
-              clearTimeout(timer)
-              settle({ status: 'succeeded', result: reply, progress: progressCopy() })
-            } else if (reply.type === 'cancelled') {
-              clearTimeout(timer)
-              settle({ status: 'cancelled', cancelled: reply, progress: progressCopy() })
-            } else if (reply.type === 'failed') {
-              clearTimeout(timer)
-              const code = reply.code === 'digest-mismatch' ? 'digest-mismatch' : 'method-version'
-              settle({ status: 'failed', code, reason: reply.message, progress: progressCopy() })
-            }
+        const handleLine = (rawLine: string): void => {
+          const line = rawLine.trim()
+          if (line.length === 0) return
+          let reply: ScaleJobReply
+          try {
+            reply = JSON.parse(line) as ScaleJobReply
+          } catch {
+            return
           }
-        })
-        child.once('error', (error: Error) => {
-          clearTimeout(timer)
-          settle({ status: 'failed', code: 'spawn', reason: `the worker could not be started: ${ioFailureCode(error)}`, progress: progressCopy() })
-        })
-        child.once('exit', (code, signalName) => {
+          if (reply.type === 'progress') {
+            progress.push(reply)
+            options.onProgress?.(reply)
+          } else if (reply.type === 'result') {
+            clearTimeout(timer)
+            settle({ status: 'succeeded', result: reply, progress: progressCopy() })
+          } else if (reply.type === 'cancelled') {
+            clearTimeout(timer)
+            settle({ status: 'cancelled', cancelled: reply, progress: progressCopy() })
+          } else if (reply.type === 'failed') {
+            clearTimeout(timer)
+            const code = reply.code === 'digest-mismatch' ? 'digest-mismatch' : 'method-version'
+            settle({ status: 'failed', code, reason: reply.message, progress: progressCopy() })
+          }
+        }
+        const maybeSettleOnExit = (): void => {
+          if (settled || exitInfo === undefined || !stdoutEnded) return
           clearTimeout(timer)
           if (killedForTimeout) {
             settle({
@@ -429,19 +445,48 @@ export class ScaleJobRunner {
           settle({
             status: 'failed',
             code: 'worker-crash',
-            reason: `the worker exited without a terminal protocol line (code ${String(code)}, signal ${String(signalName)})`,
+            reason: `the worker exited without a terminal protocol line (code ${String(exitInfo.code)}, signal ${String(exitInfo.signalName)})`,
             progress: progressCopy(),
           })
+        }
+        spawnedChild.stdout.on('data', (chunk: Buffer) => {
+          lineBuffer += chunk.toString('utf8')
+          for (;;) {
+            const at = lineBuffer.indexOf('\n')
+            if (at === -1) break
+            const line = lineBuffer.slice(0, at)
+            lineBuffer = lineBuffer.slice(at + 1)
+            handleLine(line)
+          }
+        })
+        spawnedChild.stdout.once('end', () => {
+          if (lineBuffer.trim().length > 0) {
+            handleLine(lineBuffer)
+            lineBuffer = ''
+          }
+          stdoutEnded = true
+          maybeSettleOnExit()
+        })
+        spawnedChild.once('error', (error: Error) => {
+          clearTimeout(timer)
+          settle({ status: 'failed', code: 'spawn', reason: `the worker could not be started: ${ioFailureCode(error)}`, progress: progressCopy() })
+        })
+        spawnedChild.once('exit', (code, signalName) => {
+          exitInfo = { code, signalName }
+          maybeSettleOnExit()
         })
       })
-      await whenExited
+      await whenClosed
       return outcome
+    } catch (error: unknown) {
+      return { status: 'failed', code: 'spawn', reason: `the worker could not be started: ${ioFailureCode(error)}`, progress: [...progress] }
     } finally {
       signal?.removeEventListener('abort', onAbort)
       this.live.delete(jobId)
       // Temp resources are cleaned on every path, then the next queued job
-      // takes the freed slot.
-      removeStagingDir(staging)
+      // takes the freed slot, and disposal waiters resolve once clean.
+      if (staging !== undefined) removeStagingDir(staging)
+      resolveDone()
       if (!this.disposed) {
         const next = this.queue.shift()
         if (next !== undefined) {

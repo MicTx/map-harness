@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openSessionDuckDb, type OpenSessionDuckDbOptions } from '@map-harness/spatial-storage/duckdb'
+import { openSessionDuckDb, type OpenSessionDuckDbOptions, type SessionDuckDbHandle } from '@map-harness/spatial-storage/duckdb'
 import {
   manifestDigestOf,
   SCALE_METHOD_VERSION,
@@ -39,6 +39,7 @@ import {
   tileBboxOf,
   validateScaleIngestInput,
   ScaleStoreError,
+  type ScaleAdmissionGate,
   type ScaleIngestInput,
   type ScaleIngestResult,
   type ScaleObjectStore,
@@ -46,9 +47,16 @@ import {
   type ScaleRangeResult,
   type ScaleReadResult,
   type ScaleSampleRow,
+  type ScaleStoreOptions,
   type ScaleTileResult,
   type StoredScaleRow,
 } from './store.ts'
+
+/** Options accepted by {@link openGeoParquetScaleStore}. */
+export interface GeoParquetScaleStoreOptions extends ScaleStoreOptions {
+  /** Optional DuckDB session opener override for testing. */
+  readonly openDuckDb?: typeof openSessionDuckDb
+}
 
 /** Scale store handle augmented with native DuckDB GeoParquet ingest and async SQL read pushdown. */
 export interface GeoParquetScaleObjectStore extends ScaleObjectStore {
@@ -73,10 +81,10 @@ function rowBbox(row: StoredScaleRow): [number | null, number | null, number | n
 }
 
 function toSampleRow(row: Record<string, unknown>): ScaleSampleRow {
-  const index = typeof row.i === 'number' ? row.i : Number(row.i ?? 0)
-  const lon = typeof row.lon === 'number' ? round6(row.lon) : null
-  const lat = typeof row.lat === 'number' ? round6(row.lat) : null
-  const value = typeof row.value === 'number' ? round6(row.value) : null
+  const index = typeof row.i === 'number' && Number.isFinite(row.i) ? row.i : Number(row.i ?? 0)
+  const lon = typeof row.lon === 'number' && Number.isFinite(row.lon) ? round6(row.lon) : null
+  const lat = typeof row.lat === 'number' && Number.isFinite(row.lat) ? round6(row.lat) : null
+  const value = typeof row.value === 'number' && Number.isFinite(row.value) ? round6(row.value) : null
   return { index, lon, lat, value }
 }
 
@@ -98,7 +106,21 @@ function valueExpressionForField(field: string): string {
     throw new ScaleStoreError('SCALE_INVALID_INPUT', `field "${field}" carries unsupported characters`)
   }
   const path = `$.${field}`
-  return `TRY_CAST(json_extract_string(properties_json, ${sqlLiteral(path)}) AS DOUBLE)`
+  return `CASE WHEN json_type(properties_json, ${sqlLiteral(path)}) IN ('UBIGINT', 'BIGINT', 'DOUBLE', 'HUGEINT', 'FLOAT', 'INTEGER', 'SMALLINT', 'TINYINT') THEN TRY_CAST(json_extract(properties_json, ${sqlLiteral(path)}) AS DOUBLE) ELSE NULL END`
+}
+
+function enforceParquetAdmissionGate(
+  gate: ScaleAdmissionGate | undefined,
+  proposal: { readonly scanRows?: number; readonly displayBytes?: number },
+): void {
+  if (gate === undefined) return
+  const decision = gate.checkScaleBudget(proposal)
+  if (decision.status === 'refused') {
+    throw new ScaleStoreError(
+      'SCALE_TOO_LARGE',
+      `operation refused by runtime perf budget (${decision.code}: ${decision.projected} > ${decision.limit})`,
+    )
+  }
 }
 
 async function readParquetRange(
@@ -108,6 +130,7 @@ async function readParquetRange(
   read: { fromChunk: number; chunks: number },
   budgets: ScaleBudgets,
   duckOptions: OpenSessionDuckDbOptions,
+  openDuckDb: typeof openSessionDuckDb,
 ): Promise<ScaleRangeResult> {
   const last = Math.min(read.fromChunk + read.chunks, manifest.chunks.length)
   const window = manifest.chunks.slice(read.fromChunk, last)
@@ -130,8 +153,9 @@ async function readParquetRange(
     chunkPaths.push(join(dir, 'chunks', chunkFileName(entry.index, 'geoparquet')))
   }
   const staged = mkdtempSync(join(storeRoot, 'staging', 'read-'))
-  const db = await openSessionDuckDb(staged, 'read', duckOptions)
+  let db: SessionDuckDbHandle | undefined
   try {
+    db = await openDuckDb(staged, 'read', duckOptions)
     const sampleRows = await db.all(
       `SELECT i, lon, lat, value FROM read_parquet(${sqlParquetList(chunkPaths)}) ORDER BY i LIMIT ${budgets.maxRowsPerRead}`,
     )
@@ -146,7 +170,7 @@ async function readParquetRange(
       exhausted: nextChunk >= manifest.chunks.length,
     }
   } finally {
-    await db.close()
+    await db?.close()
     rmSync(staged, { recursive: true, force: true })
   }
 }
@@ -158,6 +182,7 @@ async function readParquetTile(
   read: { z: number; x: number; y: number },
   budgets: ScaleBudgets,
   duckOptions: OpenSessionDuckDbOptions,
+  openDuckDb: typeof openSessionDuckDb,
 ): Promise<ScaleTileResult> {
   const manifestBbox = manifestBboxOf(manifest)
   if (manifestBbox === null) {
@@ -180,8 +205,9 @@ async function readParquetTile(
   let sample: ScaleSampleRow[] = []
   if (chunkPaths.length > 0) {
     const staged = mkdtempSync(join(storeRoot, 'staging', 'read-'))
-    const db = await openSessionDuckDb(staged, 'read', duckOptions)
+    let db: SessionDuckDbHandle | undefined
     try {
+      db = await openDuckDb(staged, 'read', duckOptions)
       const predicate = `lon IS NOT NULL AND lat IS NOT NULL AND lon >= ${tileBbox[0]} AND lon <= ${tileBbox[2]} AND lat >= ${tileBbox[1]} AND lat <= ${tileBbox[3]}`
       const source = `read_parquet(${sqlParquetList(chunkPaths)})`
       const countRows = await db.all<{ matches: number }>(`SELECT COUNT(*)::INTEGER AS matches FROM ${source} WHERE ${predicate}`)
@@ -189,7 +215,7 @@ async function readParquetTile(
       const rows = await db.all(`SELECT i, lon, lat, value FROM ${source} WHERE ${predicate} ORDER BY i LIMIT ${budgets.maxRowsPerRead}`)
       sample = rows.map(toSampleRow)
     } finally {
-      await db.close()
+      await db?.close()
       rmSync(staged, { recursive: true, force: true })
     }
   }
@@ -215,6 +241,7 @@ async function scanParquetQuery(
   read: { field: string; op: string; value: number },
   budgets: ScaleBudgets,
   duckOptions: OpenSessionDuckDbOptions,
+  openDuckDb: typeof openSessionDuckDb,
 ): Promise<ScaleQueryResult> {
   const chunkPaths: string[] = []
   let rowsScanned = 0
@@ -228,9 +255,24 @@ async function scanParquetQuery(
   }
   const valueExpr = valueExpressionForField(read.field)
   const operator = sqlOperator(read.op)
+  if (chunkPaths.length === 0) {
+    return {
+      kind: 'query',
+      field: read.field,
+      op: read.op,
+      value: read.value,
+      chunksRead: 0,
+      rowsScanned: 0,
+      matches: 0,
+      aggregate: { count: 0, sum: 0, min: 0, max: 0 },
+      sample: [],
+      truncated: false,
+    }
+  }
   const staged = mkdtempSync(join(storeRoot, 'staging', 'read-'))
-  const db = await openSessionDuckDb(staged, 'read', duckOptions)
+  let db: SessionDuckDbHandle | undefined
   try {
+    db = await openDuckDb(staged, 'read', duckOptions)
     const source = `read_parquet(${sqlParquetList(chunkPaths)})`
     const predicate = `${valueExpr} IS NOT NULL AND isfinite(${valueExpr}) AND ${valueExpr} ${operator} ${read.value}`
     const aggRows = await db.all<{ count: number; sum: number | null; min: number | null; max: number | null }>(
@@ -264,7 +306,7 @@ async function scanParquetQuery(
       truncated: count > budgets.scanSampleRows,
     }
   } finally {
-    await db.close()
+    await db?.close()
     rmSync(staged, { recursive: true, force: true })
   }
 }
@@ -274,16 +316,20 @@ async function scanParquetQuery(
  * read support alongside synchronous legacy `.ndjson` operations.
  * @param root - the scale store root directory (created when absent).
  * @param duckDbOptions - optional offline DuckDB extension directory configuration.
+ * @param storeOptions - optional runtime admission gate and DuckDB session opener override.
  * @returns the GeoParquet-capable scale object store handle.
  */
 export function openGeoParquetScaleStore(
   root: string,
   duckDbOptions: OpenSessionDuckDbOptions = {},
+  storeOptions: GeoParquetScaleStoreOptions = {},
 ): GeoParquetScaleObjectStore {
-  const base = openScaleStore(root)
+  const base = openScaleStore(root, storeOptions)
+  const openDuckDb = storeOptions.openDuckDb ?? openSessionDuckDb
 
   const ingestParquet = async (input: ScaleIngestInput): Promise<ScaleIngestResult> => {
     validateScaleIngestInput(input)
+    enforceParquetAdmissionGate(storeOptions.admissionGate, { scanRows: input.features.length })
     const rows = input.features.map((feature, index) => rowOf(feature, index))
     const schema = schemaOf(rows)
     const timeRange = timeRangeOf(rows, input.timeField)
@@ -313,7 +359,7 @@ export function openGeoParquetScaleStore(
     try {
       const chunks: ScaleChunkEntry[] = []
       let totalBytes = 0
-      const db = await openSessionDuckDb(staged, 'ingest', duckDbOptions)
+      const db = await openDuckDb(staged, 'ingest', duckDbOptions)
       try {
         await db.run(
           'CREATE TABLE scale_chunk (i INTEGER, lon DOUBLE, lat DOUBLE, minx DOUBLE, miny DOUBLE, maxx DOUBLE, maxy DOUBLE, value DOUBLE, geometry_json VARCHAR, properties_json VARCHAR)',
@@ -409,9 +455,17 @@ export function openGeoParquetScaleStore(
     if (!hasParquet) {
       return base.read(ref, read, authorization, budgets)
     }
-    if (read.kind === 'range') return readParquetRange(root, dir, manifest, read, budgets, duckDbOptions)
-    if (read.kind === 'tile') return readParquetTile(root, dir, manifest, read, budgets, duckDbOptions)
-    return scanParquetQuery(root, dir, manifest, read, budgets, duckDbOptions)
+    if (storeOptions.admissionGate !== undefined) {
+      const plannedRows = read.kind === 'range'
+        ? manifest.chunks.slice(read.fromChunk, read.fromChunk + read.chunks).reduce((sum, chunk) => sum + chunk.rows, 0)
+        : read.kind === 'query'
+          ? manifest.schema.featureCount
+          : Math.min(budgets.maxRowsPerRead, manifest.schema.featureCount)
+      enforceParquetAdmissionGate(storeOptions.admissionGate, { scanRows: plannedRows, displayBytes: budgets.maxBytesPerRead })
+    }
+    if (read.kind === 'range') return readParquetRange(root, dir, manifest, read, budgets, duckDbOptions, openDuckDb)
+    if (read.kind === 'tile') return readParquetTile(root, dir, manifest, read, budgets, duckDbOptions, openDuckDb)
+    return scanParquetQuery(root, dir, manifest, read, budgets, duckDbOptions, openDuckDb)
   }
 
   return {

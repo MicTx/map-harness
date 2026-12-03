@@ -14,10 +14,12 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { zipSync } from 'fflate'
 import { assertCommunityEnvironment, assertPublicBuild, isPrivate, isPublicSourcePath, MAX_GIT_OUTPUT_BYTES, stagedFiles } from './public-release-privacy.mjs'
 import { assertRuntimeContent, FACADE_READMES, isDevelopmentFile, runtimeBytes, runtimePackageManifests, runtimeTrackedFiles } from './release-content.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const ZIP_MTIME = new Date('1980-01-01T00:00:00Z')
 
 /**
  * Split tracked paths into the publishable source list and the privacy
@@ -167,9 +169,13 @@ export function packRuntime({ root = ROOT, version, out, tracked }) {
     rmSync(tgz, { force: true })
     const tar = spawnSync('tar', ['--owner=0', '--group=0', '--numeric-owner', '-czf', tgz, '-C', parent, name], { stdio: 'inherit' })
     if (tar.status !== 0) throw new Error('pack-runtime: tar failed')
-    // Executable modes remain in ZIP directory entries; Unix creator metadata is omitted.
-    const zipped = spawnSync('zip', ['-qryX', '-UN=UTF8', zip, name], { cwd: parent, stdio: 'inherit' })
-    if (zipped.status !== 0) throw new Error('pack-runtime: zip failed (requires Unicode-enabled Info-ZIP on PATH)')
+    // Executable modes remain in ZIP directory entries; Unix creator metadata is deterministic.
+    const entries = {}
+    for (const file of files) {
+      const mode = statSync(join(stage, file)).mode & 0o777
+      entries[`${name}/${file}`] = [readFileSync(join(stage, file)), { mtime: ZIP_MTIME, os: 3, attrs: (0o100000 | mode) << 16 }]
+    }
+    writeFileSync(zip, zipSync(entries, { level: 9, mtime: ZIP_MTIME }))
     process.stdout.write(`pack-runtime: ${countFiles(stage)} files (${roots.length} build-output roots) → ${zip}, ${tgz}\n`)
     return { zip, tgz }
   } finally {

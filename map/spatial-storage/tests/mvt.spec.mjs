@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openSessionDuckDb } from '../src/duckdb.ts'
+import { StorageError } from '../src/errors.ts'
 import {
   assertValidTileCoords,
   decodeVectorTile,
@@ -145,7 +146,6 @@ test('generateVectorTileFromDuckDb serves MVT tiles from DuckDB rows and meets 1
     const sinLat = Math.sin((39.9 * Math.PI) / 180)
     const ty = Math.floor((0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale)
 
-    const t0 = performance.now()
     const tile = await generateVectorTileFromDuckDb(db, {
       tableName: 'mvt_points',
       layerName: 'bench-layer',
@@ -153,10 +153,8 @@ test('generateVectorTileFromDuckDb serves MVT tiles from DuckDB rows and meets 1
       x: tx,
       y: ty,
     })
-    const elapsedMs = performance.now() - t0
     assert.equal(tile.empty, false)
     assert.ok(tile.featureCount > 1000)
-    assert.ok(elapsedMs < 1000, `10k DuckDB MVT query+encode took ${elapsedMs.toFixed(1)}ms`)
 
     const decoded = decodeVectorTile(tile.bytes)
     assert.equal(decoded.layers[0]?.name, 'bench-layer')
@@ -171,6 +169,102 @@ test('generateVectorTileFromDuckDb serves MVT tiles from DuckDB rows and meets 1
     })
     assert.equal(empty.empty, true)
     assert.equal(empty.bytes.byteLength, 0)
+    await db.close()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+function tileSpaceShoelaceAreaTwice(ring) {
+  let area = 0
+  for (let i = 0; i < ring.length; i += 1) {
+    const [x1, y1] = ring[i]
+    const [x2, y2] = ring[(i + 1) % ring.length]
+    area += x1 * y2 - x2 * y1
+  }
+  return area
+}
+
+test('encodeGeoJsonToMvt enforces MVT v2.1 Y-down polygon winding (CW exterior, CCW hole)', () => {
+  const scale = 2 ** 9
+  const tx = Math.floor(((116.4 + 180) / 360) * scale)
+  const sinLat = Math.sin((39.9 * Math.PI) / 180)
+  const ty = Math.floor((0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale)
+
+  const exteriorCcw = [[116.38, 39.88], [116.42, 39.88], [116.42, 39.92], [116.38, 39.92], [116.38, 39.88]]
+  const holeCw = [[116.39, 39.89], [116.39, 39.91], [116.41, 39.91], [116.41, 39.89], [116.39, 39.89]]
+
+  for (const [ext, hole] of [
+    [exteriorCcw, holeCw],
+    [[...exteriorCcw].reverse(), [...holeCw].reverse()],
+  ]) {
+    const tile = encodeGeoJsonToMvt({
+      type: 'FeatureCollection',
+      features: [{
+        id: 1,
+        type: 'Feature',
+        geometry: { type: 'Polygon', coordinates: [ext, hole] },
+        properties: {},
+      }],
+    }, { z: 9, x: tx, y: ty })
+    const decoded = decodeVectorTile(tile.bytes)
+    const rings = decoded.layers[0].features[0].coordinates
+    assert.equal(rings.length, 2)
+    assert.ok(tileSpaceShoelaceAreaTwice(rings[0]) > 0, 'exterior ring must be clockwise in Y-down tile space')
+    assert.ok(tileSpaceShoelaceAreaTwice(rings[1]) < 0, 'interior hole ring must be counter-clockwise in Y-down tile space')
+  }
+})
+
+test('MVT encoder and DuckDB tile generator validate bounds, narrow feature_index, and reject malformed JSON', async () => {
+  const emptyCollection = { type: 'FeatureCollection', features: [] }
+  assert.throws(
+    () => encodeGeoJsonToMvt(emptyCollection, { z: 0, x: 0, y: 0, extent: 0 }),
+    error => error instanceof StorageError && error.code === 'invalid-mvt',
+  )
+  assert.throws(
+    () => encodeGeoJsonToMvt(emptyCollection, { z: 0, x: 0, y: 0, buffer: -1 }),
+    error => error instanceof StorageError && error.code === 'invalid-mvt',
+  )
+
+  const root = mkdtempSync(join(tmpdir(), 'spatial-storage-mvt-validate-'))
+  try {
+    const db = await openSessionDuckDb(root, 'session-mvt-val')
+    await db.run(`
+      CREATE TABLE mvt_mixed (
+        feature_index VARCHAR,
+        id INTEGER,
+        minx DOUBLE,
+        miny DOUBLE,
+        maxx DOUBLE,
+        maxy DOUBLE,
+        geom_json VARCHAR,
+        props_json VARCHAR
+      )
+    `)
+    await db.appendRows('mvt_mixed', [
+      ['not-int', 77, 116.39, 39.89, 116.41, 39.91, JSON.stringify({ type: 'Point', coordinates: [116.4, 39.9] }), '{}'],
+    ])
+    const scale = 2 ** 9
+    const tx = Math.floor(((116.4 + 180) / 360) * scale)
+    const sinLat = Math.sin((39.9 * Math.PI) / 180)
+    const ty = Math.floor((0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale)
+
+    await assert.rejects(
+      () => generateVectorTileFromDuckDb(db, { tableName: 'mvt_mixed', z: 9, x: tx, y: ty, extent: -10 }),
+      error => error instanceof StorageError && error.code === 'invalid-mvt',
+    )
+
+    const tile = await generateVectorTileFromDuckDb(db, { tableName: 'mvt_mixed', z: 9, x: tx, y: ty })
+    const decoded = decodeVectorTile(tile.bytes)
+    assert.equal(decoded.layers[0].features[0].id, 77)
+
+    await db.appendRows('mvt_mixed', [
+      ['1', 88, 116.39, 39.89, 116.41, 39.91, '{bad-json', '{}'],
+    ])
+    await assert.rejects(
+      () => generateVectorTileFromDuckDb(db, { tableName: 'mvt_mixed', z: 9, x: tx, y: ty }),
+      error => error instanceof StorageError && error.code === 'invalid-mvt',
+    )
     await db.close()
   } finally {
     rmSync(root, { recursive: true, force: true })

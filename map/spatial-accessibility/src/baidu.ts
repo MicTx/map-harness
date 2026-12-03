@@ -6,7 +6,7 @@
  *
  * @module @map-harness/spatial-accessibility/baidu
  */
-import { AccessibilityError, type AccessibilityErrorCode } from './errors.ts'
+import { AccessibilityError, redactCredentialText, rethrowSanitizedTransportError, type AccessibilityErrorCode } from './errors.ts'
 import { sha256Hex, type ExtentBox, type LonLat, type TravelMode } from './contract.ts'
 import type { NetworkNode, NetworkProvider, PoiPage } from './network.ts'
 import { gcj02ToWgs84 } from './gcj02.ts'
@@ -88,7 +88,12 @@ export const BAIDU_PROVIDER_LIMITATIONS: readonly string[] = [
   `baidu place reads are bounded to ${BAIDU_PAGE_WINDOW_ROWS} rows per identical query`,
 ]
 
-/** Classify a Baidu status/message into the existing error vocabulary. */
+/**
+ * Classify a Baidu status/message into the existing error vocabulary.
+ * @param status - the vendor status code from the response body.
+ * @param message - the optional vendor diagnostic message.
+ * @returns the mapped accessibility error code.
+ */
 export function classifyBaiduFailure(status: unknown, message: unknown = undefined): AccessibilityErrorCode {
   const code = typeof status === 'number' ? status : Number(status)
   const text = typeof message === 'string' ? message.toLowerCase() : ''
@@ -115,7 +120,11 @@ export interface BaiduRouteResult {
   readonly path: readonly LonLat[]
 }
 
-/** Parse a Direction Lite body without trusting arbitrary nested values. */
+/**
+ * Parse a Direction Lite body without trusting arbitrary nested values.
+ * @param body - the parsed vendor JSON body.
+ * @returns the parsed route result, or `undefined` when no usable route is present.
+ */
 export function parseBaiduRoute(body: BaiduBody): BaiduRouteResult | undefined {
   const result = body.result as { readonly routes?: unknown } | undefined
   const routes = result?.routes
@@ -154,13 +163,21 @@ function distanceKm(a: LonLat, b: LonLat): number {
   return Math.sqrt(x * x + y * y) * 6371
 }
 
-/** Stable provider identity for one support extent and sampling spacing. */
+/**
+ * Stable provider identity for one support extent and sampling spacing.
+ * @param config - the sampling extent and optional spacing in degrees.
+ * @returns `baidu-road-network-<16 hex>@2`.
+ */
 export function baiduNetworkRefFor(config: { readonly bbox: ExtentBox; readonly spacingDeg?: number }): string {
   const digest = sha256Hex(JSON.stringify({ id: BAIDU_NETWORK_ID, bbox: config.bbox, spacing: config.spacingDeg ?? 0.01 })).slice(0, 16)
   return `${BAIDU_NETWORK_ID}-${digest}@2`
 }
 
-/** Create a Baidu NetworkProvider. */
+/**
+ * Create a Baidu NetworkProvider.
+ * @param config - resolved API key, env reference, support bbox, spacing, timeout, and transport options.
+ * @returns the configured Baidu network provider.
+ */
 export function createBaiduNetworkProvider(config: BaiduProviderConfig): NetworkProvider {
   if (typeof config.apiKey !== 'string' || config.apiKey.length === 0) {
     throw new AccessibilityError('ACCESS_INVALID_INPUT', `the baidu provider requires the credential environment variable ${config.apiKeyEnv} to hold a non-empty key at construction`)
@@ -193,15 +210,24 @@ export function createBaiduNetworkProvider(config: BaiduProviderConfig): Network
     params.set('ak', config.apiKey)
     params.set('output', 'json')
     const requestSignal = signal === undefined ? AbortSignal.timeout(timeoutMs) : AbortSignal.any([AbortSignal.timeout(timeoutMs), signal])
-    const response = await doFetch(`${baseUrl}${path}?${params.toString()}`, { signal: requestSignal })
-    const text = await response.text()
-    if (!response.ok) throw new AccessibilityError('TEMPORARILY_UNAVAILABLE', `baidu transport answered http ${response.status} without a vendor body`)
+    let responseOk: boolean
+    let responseStatus: number
+    let text: string
+    try {
+      const response = await doFetch(`${baseUrl}${path}?${params.toString()}`, { signal: requestSignal })
+      responseOk = response.ok
+      responseStatus = response.status
+      text = await response.text()
+    } catch (error: unknown) {
+      rethrowSanitizedTransportError('baidu', error, config.apiKey, signal)
+    }
+    if (!responseOk) throw new AccessibilityError('TEMPORARILY_UNAVAILABLE', `baidu transport answered http ${responseStatus} without a vendor body`)
     let body: unknown
     try { body = JSON.parse(text) } catch { throw new AccessibilityError('TEMPORARILY_UNAVAILABLE', 'baidu transport answered a non-JSON body') }
     const record = body as BaiduBody
     if (Number(record.status) !== 0) {
       const code = classifyBaiduFailure(record.status, record.message)
-      const detail = typeof record.message === 'string' ? record.message.replaceAll(config.apiKey, '[redacted]').slice(0, 120) : 'vendor request failed'
+      const detail = typeof record.message === 'string' ? redactCredentialText(record.message, config.apiKey).slice(0, 120) : 'vendor request failed'
       throw new AccessibilityError(code, `baidu refused the request (status ${String(record.status)}: ${detail})`)
     }
     return record

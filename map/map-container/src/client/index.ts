@@ -7,13 +7,15 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
-import { createElement, useSyncExternalStore, type ReactNode } from 'react'
-import { createMapSessionBinding } from './default-open.ts'
+import { createElement, type ReactNode } from 'react'
+import { createMapSessionBinding, useMapTabOwnership, type MapSessionBinding } from './default-open.ts'
 import { MapTabBody, type MapTabBodyProps } from './MapTabBody.tsx'
 import { MapSessionAction, type MapSessionActionProps } from './MapSessionAction.tsx'
 import { MAP_TAB_ID, mapTabDefinition } from './definition.ts'
-import { createGestureSubmit } from './gesture-submit.ts'
-import { createPanelChangeSubmit } from './change-submit.ts'
+import { createGestureSubmit, type PanelSubmit } from './gesture-submit.ts'
+import { createPanelChangeSubmit, type PanelChangeSubmit } from './change-submit.ts'
+import type { MapImageUrl } from './face.ts'
+import { createLayerDataCache, type LayerDataCache } from './layer-data-cache.ts'
 import { en, NS, zh } from './locales.ts'
 import { MapToolCard } from './MapToolCard.tsx'
 import { MapExportCards } from './MapExportCards.tsx'
@@ -21,11 +23,49 @@ import { turnExportsDefinition } from './turn-exports.ts'
 import { installMapTheme } from './map-theme.ts'
 import { TOOL_CARD_DICTIONARY } from '../tool-cards/index.ts'
 import { mapSourceResourceProvider } from './source-client.ts'
-import { createWaybackCatalogOwner } from './wayback-catalog.ts'
+import { createWaybackCatalogOwner, type WaybackCatalogOwner } from './wayback-catalog.ts'
 
 const WAYBACK_CATALOG_TTL_MS = 300_000
 const WAYBACK_CATALOG_TIMEOUT_MS = 15_000
 const WAYBACK_CATALOG_MAX_BODY_BYTES = 1 << 20
+
+interface BoundMapTabSlotProps extends MapTabBodyProps {
+  readonly binding: MapSessionBinding
+  readonly panelSubmit: PanelSubmit
+  readonly changeSubmit: PanelChangeSubmit
+  readonly imageUrl: MapImageUrl
+  readonly browserStorage: BrowserStorage
+  readonly waybackCatalog: WaybackCatalogOwner
+  readonly layerDataCache: LayerDataCache
+}
+
+function BoundMapTab({
+  binding, panelSubmit, changeSubmit, imageUrl, browserStorage, waybackCatalog, layerDataCache, ...props
+}: BoundMapTabSlotProps): ReactNode {
+  const { tab } = props.useTabInfo()
+  const owns = useMapTabOwnership(binding, props.sessionId, tab.id)
+  // Restored duplicates may reach React before their layout can be reconciled.
+  // Only the canonical record is allowed to start the asynchronous SDK load.
+  if (!owns) return null
+  return createElement(MapTabBody, {
+    ...props,
+    key: props.sessionId,
+    panelSubmit,
+    changeSubmit,
+    imageUrl,
+    browserStorage,
+    waybackCatalog,
+    layerDataCache,
+  })
+}
+
+interface MapSessionActionSlotProps extends Omit<MapSessionActionProps, 'binding'> {
+  readonly binding: MapSessionBinding
+}
+
+function MapSessionActionEntry({ binding, ...props }: MapSessionActionSlotProps): ReactNode {
+  return createElement(MapSessionAction, { ...props, binding })
+}
 
 /** Required browser services for session-bound map navigation and the session queue. */
 export const inject = ['slots', 'sidebarRightTabs', 'sidebarRight', 'locale', 'sessions', 'resources', 'uiConversation', 'browserStorage']
@@ -35,7 +75,7 @@ export const inject = ['slots', 'sidebarRightTabs', 'sidebarRight', 'locale', 's
  * @param ctx - client services owned by the map plugin's lifetime.
  */
 export function apply(ctx: ClientContext): void {
-  installMapTheme()
+  ctx.effect(() => installMapTheme(), 'map-container: theme')
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'map-container: dictionaries')
   // One keyed conversation row per dictionary tool; unlisted tools keep the generic row.
   ctx.effect(() => ctx.slots.inject('tool.call.toolview', function* () {
@@ -59,32 +99,30 @@ export function apply(ctx: ClientContext): void {
     storage: ctx.browserStorage as BrowserStorage, ttlMs: WAYBACK_CATALOG_TTL_MS, timeoutMs: WAYBACK_CATALOG_TIMEOUT_MS, maxBodyBytes: WAYBACK_CATALOG_MAX_BODY_BYTES,
   })
   ctx.effect(() => () => waybackCatalog.dispose(), 'map-container: wayback catalog owner')
-
-  function BoundMapTab(props: MapTabBodyProps): ReactNode {
-    const { tab } = props.useTabInfo()
-    useSyncExternalStore(binding.tabs.subscribe, binding.tabs.getSnapshot)
-    // Restored duplicates may reach React before their layout can be reconciled.
-    // Only the canonical record is allowed to start the asynchronous SDK load.
-    if (!binding.owns(props.sessionId, tab.id)) return null
-    return createElement(MapTabBody, {
-      ...props, key: props.sessionId, panelSubmit, changeSubmit,
-      imageUrl: (sessionId, attachment) => ctx.uiConversation.imageUrl(sessionId, attachment),
-      browserStorage: ctx.browserStorage as BrowserStorage,
-      waybackCatalog,
-    })
-  }
-  const action = (props: Omit<MapSessionActionProps, 'binding'>): ReactNode =>
-    createElement(MapSessionAction, { ...props, binding })
+  const layerDataCache = createLayerDataCache()
+  ctx.effect(() => () => layerDataCache.clear(), 'map-container: layer data cache')
+  const imageUrl: MapImageUrl = (sessionId, attachment) => ctx.uiConversation.imageUrl(sessionId, attachment)
+  const renderTab = (props: MapTabBodyProps): ReactNode => createElement(BoundMapTab, {
+    ...props,
+    binding,
+    panelSubmit,
+    changeSubmit,
+    imageUrl,
+    browserStorage: ctx.browserStorage as BrowserStorage,
+    waybackCatalog,
+    layerDataCache,
+  })
+  const renderAction = (props: Omit<MapSessionActionProps, 'binding'>): ReactNode =>
+    createElement(MapSessionActionEntry, { ...props, binding })
 
   ctx.effect(() => ctx.sidebarRightTabs.register({
-    ...mapTabDefinition(),
-    title: () => t('view.map'),
+    ...mapTabDefinition(() => t('view.map')),
     guide: [{ id: 'open-map', order: 30, title: () => t('view.map'), description: () => t('view.description') }],
   }), 'map-container: type')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register(
-    { name: 'sidebar.right.pane.tab', key: MAP_TAB_ID, locale: NS }, BoundMapTab,
+    { name: 'sidebar.right.pane.tab', key: MAP_TAB_ID, locale: NS }, renderTab,
   )), 'map-container: body')
   ctx.effect(() => ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
     name: 'conversation.session.header.utilities', id: 'session-map', order: -10, locale: NS,
-  }, action)), 'map-container: conversation action')
+  }, renderAction)), 'map-container: conversation action')
 }

@@ -4,6 +4,7 @@ import {
   TIANDITU_SDK_CAPABILITY_DECLARATION,
   TIANDITU_SDK_NETWORK_ID,
   TIANDITU_SDK_PAGE_HTML,
+  closeDefaultSdkSessions,
   createSdkPageServer,
   createTiandituSdkProvider,
   tiandituSdkNetworkRefFor,
@@ -166,4 +167,39 @@ test('the capability declaration names the SDK lane and its shrunk faces', () =>
   for (const expected of ['route walk', 'serviceArea', 'readPois', 'barriers', 'time-slice pricing', 'network version', 'coordinate datum']) {
     assert.ok(faces.includes(expected), `missing shrunk face ${expected}`)
   }
+})
+
+test('createSdkPageServer escapes script-breaking characters in apiKey and inline HTML parses string coordinates safely', async () => {
+  const trickyKey = "test'\\</script>$&key"
+  const server = await createSdkPageServer(trickyKey)
+  try {
+    const body = await (await fetch(server.url)).text()
+    assert.equal(body.includes('</script><script>'), false)
+    assert.ok(body.includes('\\u003c/script>'), 'angle brackets must be escaped for inline <script>')
+    assert.ok(body.includes(JSON.stringify(trickyKey).replace(/</g, '\\u003c')))
+    assert.ok(TIANDITU_SDK_PAGE_HTML.includes('Number(rawLon)'), 'inline script coerces coordinates before Number.isFinite')
+  } finally {
+    await server.close()
+    await closeDefaultSdkSessions()
+  }
+})
+
+test('route removes its abort listener on completion so reused AbortSignals do not leak', async () => {
+  const bridge = scriptedBridge([
+    { ok: true, seconds: 100, kilometres: 1, polyline: [] },
+    { ok: true, seconds: 100, kilometres: 1, polyline: [] },
+  ])
+  const provider = providerWith(bridge)
+  let addCount = 0
+  let removeCount = 0
+  const controller = new AbortController()
+  const origAdd = controller.signal.addEventListener.bind(controller.signal)
+  const origRemove = controller.signal.removeEventListener.bind(controller.signal)
+  controller.signal.addEventListener = (...args) => { addCount += 1; return origAdd(...args) }
+  controller.signal.removeEventListener = (...args) => { removeCount += 1; return origRemove(...args) }
+
+  await provider.route([116.379, 39.915], [116.449, 39.951], { ...OPTIONS, signal: controller.signal })
+  await provider.route([116.379, 39.915], [116.449, 39.951], { ...OPTIONS, signal: controller.signal })
+  assert.equal(addCount, 2)
+  assert.equal(removeCount, 2, 'every attached abort listener must be removed in finally')
 })

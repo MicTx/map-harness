@@ -261,12 +261,19 @@ export function refsOf(raw: unknown): readonly string[] {
   return [...refs]
 }
 
-/** Implicit single-key roster used when the namespace is unserved. */
+/**
+ * Implicit single-key roster used when the namespace is unserved.
+ * @returns ordered legacy credential reference names for all vendors.
+ */
 export function legacyRefs(): readonly string[] {
   return LBS_VENDOR_IDS.map(vendorId => LBS_BASE_REFS[vendorId])
 }
 
-/** Base reference for one vendor, used by consumer fallback diagnostics. */
+/**
+ * Base reference for one vendor, used by consumer fallback diagnostics.
+ * @param vendorId - LBS vendor identifier.
+ * @returns the vendor's legacy environment credential reference name.
+ */
 export function baseRefOf(vendorId: LbsVendorId): string {
   return LBS_BASE_REFS[vendorId]
 }

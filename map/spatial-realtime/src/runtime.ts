@@ -48,6 +48,7 @@ export type StreamRuntimeCode =
   | 'scenario-invalid'
   | 'checkpoint-invalid'
   | 'scenario-append-invalid'
+  | 'oversized-checkpoint'
 
 /** One runtime construction or resume failure with a stable code. */
 export class StreamRuntimeError extends Error {
@@ -55,6 +56,7 @@ export class StreamRuntimeError extends Error {
   readonly code: StreamRuntimeCode
   constructor(code: StreamRuntimeCode, message: string) {
     super(`${code}: ${message}`)
+    this.name = 'StreamRuntimeError'
     this.code = code
   }
 }
@@ -95,7 +97,10 @@ export interface AdvanceSummary {
   readonly paused: boolean
 }
 
-/** An all-zero totals accumulator over advance summaries. */
+/**
+ * An all-zero totals accumulator over advance summaries.
+ * @returns an initialized zero-valued {@link AdvanceTotals}.
+ */
 export function emptyAdvanceTotals(): AdvanceTotals {
   return {
     advancedBatches: 0,
@@ -112,7 +117,12 @@ export function emptyAdvanceTotals(): AdvanceTotals {
   }
 }
 
-/** Accumulate one advance summary into totals (counters sum; flags OR). */
+/**
+ * Accumulate one advance summary into totals (counters sum; flags OR).
+ * @param totals - running totals accumulator.
+ * @param summary - advance summary to fold into `totals`.
+ * @returns updated {@link AdvanceTotals}.
+ */
 export function addAdvanceTotals(totals: AdvanceTotals, summary: AdvanceSummary): AdvanceTotals {
   return {
     advancedBatches: totals.advancedBatches + summary.advancedBatches,
@@ -252,6 +262,7 @@ export class StreamRuntime {
    * Open one workbench over a validated spec and scenario.
    * @param spec - the fully-resolved spec (validate first; an invalid spec refuses).
    * @param scenario - the controlled scenario (validate first).
+   * @returns a newly opened {@link StreamRuntime}.
    * @throws {StreamRuntimeError} with `spec-invalid`/`scenario-invalid` when validation fails.
    */
   static open(spec: StreamSpec, scenario: StreamScenario): StreamRuntime {
@@ -578,7 +589,10 @@ export class StreamRuntime {
     }
   }
 
-  /** The current bounded status face. */
+  /**
+   * The current bounded status face.
+   * @returns bounded runtime counters, clocks, and window tallies.
+   */
   status(): StreamStatus {
     let open = 0
     let closed = 0
@@ -618,7 +632,10 @@ export class StreamRuntime {
     }
   }
 
-  /** The live window states in start-time order (bounded by retention). */
+  /**
+   * The live window states in start-time order (bounded by retention).
+   * @returns snapshot array of live windows and their revisions.
+   */
   windowStates(): WindowState[] {
     return [...this.windows.values()]
       .sort((left, right) => left.startMs - right.startMs)
@@ -697,6 +714,9 @@ export class StreamRuntime {
     }
     const late = watermark !== null && event.eventTimeMs < watermark
     if (late) {
+      if (this.evictedClosed > 0 && this.gapFrontierMs !== null && startMs < this.gapFrontierMs) {
+        return 'too-late'
+      }
       // The window closed before any state existed and no gap record retained it:
       // materialize the late arrival directly as the closed window's revision 1.
       const aggregate = foldInto(zeroAggregate(), event)
@@ -770,7 +790,9 @@ export class StreamRuntime {
         })
         gaps += 1
       }
-      cursor += size
+      const nextCursor = cursor + size
+      if (nextCursor <= cursor) break
+      cursor = nextCursor
     }
     this.gapFrontierMs = cursor
     return { gaps, pending: cursor < frontierEnd ? countWindows(cursor, frontierEnd, size, this.windows) : 0 }
@@ -849,13 +871,17 @@ function foldInto(aggregate: WindowAggregate, event: StreamEvent): WindowAggrega
   }
 }
 
-/** Count unmaterialized gap keys in [from, to). */
+/** Count unmaterialized gap keys in [from, to) in O(windows.size). */
 function countWindows(from: number, to: number, size: number, windows: Map<string, MutableWindow>): number {
-  let count = 0
-  for (let at = from; at < to; at += size) {
-    if (!windows.has(String(at))) count += 1
+  if (to <= from) return 0
+  const total = Math.ceil((to - from) / size)
+  let present = 0
+  for (const window of windows.values()) {
+    if (window.startMs >= from && window.startMs < to && (window.startMs - from) % size === 0) {
+      present += 1
+    }
   }
-  return count
+  return Math.max(0, total - present)
 }
 
 /** Round display coordinates and aggregates to the shared six-decimal exchange precision. */

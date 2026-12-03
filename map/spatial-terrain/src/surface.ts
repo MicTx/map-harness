@@ -361,8 +361,9 @@ function buildingOf(
     return { issue: { field: `buildings[${index}].${binding.heightField}`, code: 'footprint-invalid', message: `building ${index} lacks a finite nonnegative "${binding.heightField}" height` } }
   }
   const ring: [number, number][] = []
-  for (const point of outer as unknown[]) {
-    if (!Array.isArray(point) || typeof point[0] !== 'number' || typeof point[1] !== 'number') {
+  for (const point of outer) {
+    if (!Array.isArray(point) || typeof point[0] !== 'number' || typeof point[1] !== 'number'
+      || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) {
       return { issue: { field: `buildings[${index}]`, code: 'footprint-invalid', message: `building ${index} ring points must be finite lon/lat pairs` } }
     }
     ring.push([point[0], point[1]])
@@ -400,7 +401,8 @@ function voxelOf(
     return { issue: { field: `voxels[${index}]`, code: 'voxel-invalid', message: `voxel features must be Points at cell centers; feature ${index} is ${feature.geometry?.type ?? 'geometry-less'}` } }
   }
   const coordinates = feature.geometry.coordinates as unknown
-  if (!Array.isArray(coordinates) || typeof coordinates[0] !== 'number' || typeof coordinates[1] !== 'number') {
+  if (!Array.isArray(coordinates) || typeof coordinates[0] !== 'number' || typeof coordinates[1] !== 'number'
+    || !Number.isFinite(coordinates[0]) || !Number.isFinite(coordinates[1])) {
     return { issue: { field: `voxels[${index}]`, code: 'voxel-invalid', message: `voxel ${index} lacks finite lon/lat coordinates` } }
   }
   const z = feature.properties?.[binding.zField]

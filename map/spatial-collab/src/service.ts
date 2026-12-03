@@ -60,6 +60,8 @@ export interface SpatialCollabService {
   writersOf(session: Session): readonly CollabWriterRecord[]
   /** Wait until no writer in this process holds an in-flight gate. */
   quiesce(): Promise<void>
+  /** Mark all registries disposed immediately and wait for every in-flight gate to close. */
+  dispose(): Promise<void>
 }
 
 /** The per-session registry key: sessions identify by their string id. */
@@ -67,9 +69,16 @@ function registryKeyOf(session: Session): string {
   return typeof session.id === 'string' ? session.id : String(session.id)
 }
 
-/** Build the service implementation over one registry per session. */
+/**
+ * Build the service implementation over one registry per session.
+ * @returns initialized collaboration writer-lifecycle service.
+ */
 export function createSpatialCollabService(): SpatialCollabService {
   const registries = new Map<string, WriterRegistry>()
+  let disposed = false
+  const assertActive = (): void => {
+    if (disposed) throw new CollabLifecycleError('service-disposed', 'the spatialCollab service is disposed')
+  }
   const registryOf = (session: Session): WriterRegistry => {
     const key = registryKeyOf(session)
     let registry = registries.get(key)
@@ -81,6 +90,7 @@ export function createSpatialCollabService(): SpatialCollabService {
   }
   return {
     writerFor(session, writerId) {
+      assertActive()
       const registry = registryOf(session)
       if (writerId !== undefined) {
         const record = registry.writerOf(writerId)
@@ -93,21 +103,27 @@ export function createSpatialCollabService(): SpatialCollabService {
       return registry.writerOf(sessionWriterId) ?? registry.join({ id: sessionWriterId, label: 'session-agent' })
     },
     gate(session, writerId) {
+      assertActive()
       return registryOf(session).gate(writerId)
     },
     join(session, descriptor) {
+      assertActive()
       return registryOf(session).join(descriptor)
     },
     disconnect(session, writerId) {
+      assertActive()
       registryOf(session).disconnect(writerId)
     },
     reconnect(session, writerId) {
+      assertActive()
       return registryOf(session).reconnect(writerId)
     },
     setPermission(session, writerId, canCommit) {
+      assertActive()
       return registryOf(session).setPermission(writerId, canCommit)
     },
     async release(session, writerId) {
+      assertActive()
       await registryOf(session).release(writerId)
     },
     writersOf(session) {
@@ -115,6 +131,10 @@ export function createSpatialCollabService(): SpatialCollabService {
     },
     async quiesce() {
       await Promise.all([...registries.values()].map(registry => registry.quiesce()))
+    },
+    async dispose() {
+      disposed = true
+      await Promise.all([...registries.values()].map(registry => registry.dispose()))
     },
   }
 }

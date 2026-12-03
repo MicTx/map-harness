@@ -259,6 +259,18 @@ test('CSV-only parameters refuse on other formats; catalog_register keeps its ve
     chain.rig.result(session, registerCall, { meta: registered.meta })
     assert.equal(registered.status, 'succeeded')
     assert.equal(registered.resource.featureCount, 1)
+
+    for (const badRetry of [-1, 1.5]) {
+      chain.rig.call(session, `imp-retry-${String(badRetry)}`, 'data_import', { path: geojsonPath, retry_of: badRetry })
+      await assert.rejects(
+        dataImport.execute({ path: geojsonPath, retry_of: badRetry }, chain.rig.exec(session, { callId: `imp-retry-${String(badRetry)}` })),
+        error => error.name === 'SpatialError' && error.code === 'INVALID_ARGUMENT' && /retry_of/.test(error.message),
+      )
+    }
+    await assert.rejects(
+      dataImport.execute({ path: geojsonPath, retry_of: '1' }, chain.rig.exec(session, { callId: 'imp-retry-str' })),
+      /"retry_of" must be a number/,
+    )
   } finally {
     await chain.dispose()
   }

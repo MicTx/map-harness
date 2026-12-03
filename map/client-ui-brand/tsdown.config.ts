@@ -1,17 +1,22 @@
 import { defineConfig } from 'tsdown'
 import { mapBrowserDefines } from '../bin/browser-defines.ts'
+import { mapCssModules } from '../bin/map-css-modules.ts'
 
 /** Plugin id stamped into the browser loader handoff — must equal the package name. */
 const ID = '@map-harness/client-ui-brand'
 
 /**
- * The two specifiers this package's `dsh.client.inject` requests stay external
- * (resolved through the loader module table in the browser); everything else
- * inlines.
+ * Specifiers provided by the browser loader (`dsh.client.inject` plus the
+ * shared platform React runtime) stay external; everything else inlines.
  */
 const REQUESTED = new Set([
   '@deepseek-ai/dsh-client-ui-renderer',
   '@deepseek-ai/dsh-client-ui-sidebar',
+  '@deepseek-ai/dsh-client-ui-conversation',
+  'react',
+  'react/jsx-runtime',
+  'react-dom',
+  'react-dom/client',
 ])
 
 export default defineConfig([
@@ -47,6 +52,7 @@ export default defineConfig([
         conditionNames: ['production', 'browser', 'import', 'module', 'default'],
       },
     },
+    plugins: [mapCssModules(ID)],
     outputOptions: {
       entryFileNames: 'client.js',
       chunkFileNames: 'client.[name].js',

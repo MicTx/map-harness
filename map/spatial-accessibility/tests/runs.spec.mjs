@@ -377,3 +377,26 @@ test('the run store creates its root and database owner-only', { skip: process.p
     await dir.dispose()
   }
 })
+
+test('synchronous buildCompute throw transitions the persisted run row to failed instead of leaving it queued', async () => {
+  const rig = await runRig('sync-build-throw')
+  try {
+    const opRef = runOperationRefOf('session-sync-fail', 1)
+    assert.throws(
+      () => rig.service.submit({
+        operationRef: opRef,
+        spec: validSpec(),
+        buildCompute: () => {
+          throw new AccessibilityError('ACCESS_INVALID_INPUT', 'synchronous compute builder failed')
+        },
+      }),
+      (error) => error instanceof AccessibilityError && error.code === 'ACCESS_INVALID_INPUT',
+    )
+    const row = rig.service.byOperationRef(opRef)
+    assert.ok(row !== undefined)
+    assert.equal(row.status, 'failed')
+    assert.ok(row.diagnostics.some(entry => entry.code === 'ACCESS_INVALID_INPUT'))
+  } finally {
+    await rig.dispose()
+  }
+})

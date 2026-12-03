@@ -12,9 +12,10 @@ export const MAP_TAB_TITLE = '地图'
 
 /**
  * The map tab type's registry definition.
+ * @param title - optional localized title resolver; defaults to {@link MAP_TAB_TITLE}.
  * @returns the definition to register.
  */
-export function mapTabDefinition(): SidebarRightTabDefinition {
+export function mapTabDefinition(title: () => string = () => MAP_TAB_TITLE): SidebarRightTabDefinition {
   return {
     id: MAP_TAB_ID,
     kind: MAP_TAB_KIND,
@@ -23,6 +24,6 @@ export function mapTabDefinition(): SidebarRightTabDefinition {
     patterns: ['dsh-resource://map/**'],
     priority: 'fallback',
     canOpen: () => true,
-    title: () => MAP_TAB_TITLE,
+    title,
   }
 }

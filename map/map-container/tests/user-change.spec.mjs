@@ -6,6 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { Context } from '@deepseek-ai/cordis'
 import { buildMapChangeMeta, initialMapProjectionState } from '../src/protocol.ts'
 import { mapContainerProjectionDefinition, resolvePresetSymbol } from '../src/projection.ts'
 import {
@@ -16,7 +17,7 @@ import {
   userChangeNoticeText,
   userChangeOfNoticeText,
 } from '../src/user-change.ts'
-import { serveChangeRequest } from '../src/change-route.ts'
+import { registerChangeRoute, serveChangeRequest } from '../src/change-route.ts'
 import { SYMBOL_PRESETS } from '../../layers/src/index.ts'
 import { symbolVersionOf } from '../../layers/src/contract.ts'
 import { createMapSourceCatalog } from '../src/sources.ts'
@@ -309,4 +310,96 @@ test('the route refuses malformed, unknown-session, stale, and multi-line summar
     assert.deepEqual(await response.json(), { ok: false, code })
   }
   assert.equal(rig.injected.length, 0)
+})
+
+test('retried user change with reversed JSON key order stays idempotent via canonical stableDigestOf', async () => {
+  const rig = routeHost(baseState())
+  const first = await serveChangeRequest(post({
+    sessionId: 's1',
+    summary: 'Hide layer',
+    record: {
+      operationId: 'canon-1',
+      targetRevision: 2,
+      change: { op: 'set-layer-state', states: [{ layerId: 'a', visible: false, opacity: 0.5 }] },
+    },
+  }), rig.host)
+  assert.equal(first.status, 200)
+  const retry = await serveChangeRequest(post({
+    sessionId: 's1',
+    summary: 'Hide layer',
+    record: {
+      operationId: 'canon-1',
+      targetRevision: 2,
+      change: { states: [{ opacity: 0.5, visible: false, layerId: 'a' }], op: 'set-layer-state' },
+    },
+  }), rig.host)
+  assert.equal(retry.status, 200)
+  assert.deepEqual(await retry.json(), { ok: true, revision: 3, duplicate: true })
+  assert.equal(rig.injected.length, 1)
+})
+
+test('registerChangeRoute fails closed when spatialPerf.commitSpend throws and admits when spatialPerf is absent', async () => {
+  const makeHarness = (withThrowingPerf) => {
+    const ctx = new Context()
+    let registeredRoute
+    let injected = 0
+    const state = baseState()
+    ctx.provide('connection', {
+      fetch: {
+        register(route) {
+          registeredRoute = route
+          return async () => {}
+        },
+      },
+    })
+    ctx.provide('sessionController', {
+      async resolveAgent(id) {
+        return {
+          agent: {
+            session: { id },
+            inject() { injected += 1 },
+          },
+        }
+      },
+    })
+    if (withThrowingPerf) {
+      ctx.provide('spatialPerf', {
+        commitSpend() {
+          throw new Error('perf metering internal fault')
+        },
+      })
+    }
+    const dispose = registerChangeRoute(ctx, () => state)
+    return { ctx, registeredRoute, dispose, injectedCount: () => injected }
+  }
+
+  const failing = makeHarness(true)
+  try {
+    const res = await failing.registeredRoute.fetch(post({
+      sessionId: 's1',
+      summary: 'Remove layer',
+      record: { operationId: 'perf-1', targetRevision: 2, change: { op: 'remove-layer', layerId: 'a' } },
+    }))
+    assert.equal(res.status, 400)
+    assert.deepEqual(await res.json(), { ok: false, code: 'oversized' })
+    assert.equal(failing.injectedCount(), 0)
+  } finally {
+    await failing.dispose?.()
+    await failing.ctx.fiber.dispose()
+  }
+
+  const absent = makeHarness(false)
+  try {
+    const res = await absent.registeredRoute.fetch(post({
+      sessionId: 's1',
+      summary: 'Remove layer',
+      record: { operationId: 'perf-2', targetRevision: 2, change: { op: 'remove-layer', layerId: 'a' } },
+    }))
+    assert.equal(absent.injectedCount(), 1)
+    // `absent` stateOf does not fold without session projection, so route returns 409 stale-revision after inject, confirming budget admitted it.
+    assert.equal(res.status, 409)
+  } finally {
+    await absent.dispose?.()
+    await absent.ctx.fiber.dispose()
+  }
 })

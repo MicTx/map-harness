@@ -34,8 +34,8 @@
     "@deepseek-ai/dsh-tool-executor-native": "workspace:*",
     "@deepseek-ai/dsh-tool-testkit": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*",
-    "@map-harness/map-container": "workspace:^",
-    "@map-harness/map-tools": "workspace:^",
+    "@map-harness/map-container": "workspace:*",
+    "@map-harness/map-tools": "workspace:*",
     "@modelcontextprotocol/client": "2.0.0",
     "@modelcontextprotocol/server": "2.0.0",
     "zod": "^4.4.3"

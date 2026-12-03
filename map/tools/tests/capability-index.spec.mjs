@@ -94,3 +94,13 @@ test('the tool directory doc covers every catalog name', () => {
     assert.ok(doc.includes(name), 'map/docs/arcgis-mcp.md never mentions ' + name)
   }
 })
+
+test('map/tools README documents toolSurface and spatial-catalog.ts accurately', () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+  const readmeZh = readFileSync(new URL('../README.zh.md', import.meta.url), 'utf8')
+  for (const [label, content] of [['README.md', readme], ['README.zh.md', readmeZh]]) {
+    assert.match(content, /toolSurface/, `${label} must document toolSurface config`)
+    assert.match(content, /src\/spatial-catalog\.ts/, `${label} must reference src/spatial-catalog.ts`)
+    assert.match(content, /map_run_code/, `${label} must document map_run_code`)
+  }
+})

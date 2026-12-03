@@ -299,3 +299,54 @@ test('change panel keeps identity after other-group work and exposes sibling act
   assert.equal(submitted.at(-1).change.op, 'visual-change-reject')
   act(() => root.unmount())
 })
+
+test('ChangeSource clears failure state and retries image resolution on click', async tContext => {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true })
+  const saved = new Map()
+  for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'HTMLButtonElement', 'HTMLAnchorElement', 'Element', 'Node', 'Text', 'Comment', 'DocumentFragment', 'Document', 'Event', 'CustomEvent', 'KeyboardEvent', 'MouseEvent', 'PointerEvent', 'FocusEvent', 'InputEvent', 'UIEvent', 'MutationObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame']) {
+    saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: dom.window[name] })
+  }
+  tContext.after(() => {
+    for (const [name, descriptor] of saved) {
+      if (descriptor === undefined) delete globalThis[name]
+      else Object.defineProperty(globalThis, name, descriptor)
+    }
+    dom.window.close()
+  })
+  const container = dom.window.document.createElement('div')
+  dom.window.document.body.append(container)
+  const t = (key, params) => {
+    const template = en[key] ?? key
+    return params === undefined ? template : template.replace(/\{(\w+)\}/gu, (_whole, name) => params[name] ?? '')
+  }
+  let calls = 0
+  const root = createRoot(container)
+  act(() => root.render(createElement(LayerPanel, {
+    wire: wire([change()]),
+    sessionId: 'session-1',
+    occurrenceKey: 'occ-1',
+    occurrence: () => null,
+    t,
+    useResource: () => ({ status: 'loading', value: undefined, failure: undefined }),
+    panelSubmit: undefined,
+    imageUrl: async (_sessionId, ref) => {
+      calls += 1
+      if (calls === 1) throw new Error('temporary error')
+      return `blob:retried:${ref.attachmentId}`
+    },
+    changeSubmit: async input => ({ ok: true, revision: input.revision + 1 }),
+  })))
+  const click = async node => { await act(async () => { node.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })) }) }
+  await click(container.querySelector(`[data-change-id="${changeId}"] [data-map-panel-change-select]`))
+  const firstSource = () => dom.window.document.querySelector('[data-map-panel-change-source]')
+  await click(firstSource())
+  await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve() })
+  assert.ok(dom.window.document.querySelector('[data-map-panel-change-evidence] [role="alert"]'))
+  await click(firstSource())
+  await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve() })
+  assert.equal(calls, 2)
+  assert.equal(dom.window.document.querySelector('[data-map-panel-change-evidence] [role="alert"]'), null)
+  assert.equal(dom.window.document.querySelector('[data-map-panel-change-preview] img')?.getAttribute('src'), `blob:retried:${beforeId}`)
+  act(() => root.unmount())
+})

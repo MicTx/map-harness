@@ -51,8 +51,23 @@ export const PATH_PLACEHOLDER = '<path>'
 /** POSIX absolute path (`/…`, at least two segments so `/` alone stays untouched). */
 const POSIX_PATH_PATTERN = /^\/[^\s/]+(?:\/[^\s/]+)+\/?$/
 
+/** Inline POSIX absolute path (not preceded by URL/path characters such as `://` or `foo/`). */
+const INLINE_POSIX_PATH_PATTERN = /(?<![:/A-Za-z0-9_.-])\/[^\s/,;]+(?:\/[^\s/,;]+)+\/?/g
+
 /** Windows drive path (`X:\…` or `X:/…` with at least one separator). */
 const WINDOWS_PATH_PATTERN = /^[A-Za-z]:[\\/][^\s]+(?:[\\/][^\s]+)*$/
+
+/** Inline Windows drive path inside a longer string. */
+const INLINE_WINDOWS_PATH_PATTERN = /(?<![A-Za-z0-9_.-])[A-Za-z]:[\\/][^\s,;]+/g
+
+/** Inline credential assignment (`token=...`, `api_key:...`, `tk=...`, `key=...`) inside a longer string. */
+const INLINE_CREDENTIAL_PATTERN = /\b(?:token|secret|credential|password|apikey|api_key|authorization|tk|key)\s*[=:]\s*(?:Bearer\s+)?\S+/gi
+
+/** Inline Bearer credential inside a longer string. */
+const INLINE_BEARER_PATTERN = /\bBearer\s+\S+/gi
+
+/** Inline `sk-...` API key token inside a longer string. */
+const INLINE_SK_PATTERN = /\bsk-[A-Za-z0-9_-]{6,}/g
 
 /** One sanitization result: the safe value plus the visible redaction list. */
 export interface SanitizeResult {
@@ -75,7 +90,7 @@ export function sanitizeValue(
   const maxDepth = options.maxDepth ?? SANITIZE_MAX_DEPTH
   const maxItems = options.maxItems ?? SANITIZE_MAX_ITEMS
   const redactions: string[] = []
-  const sanitized = walk(value, 0, '', redactions, maxDepth, maxItems, new Map())
+  const sanitized = walk(value, 0, '', redactions, maxDepth, maxItems, new WeakSet())
   return { value: sanitized, redactions }
 }
 
@@ -100,53 +115,84 @@ function walk(
   redactions: string[],
   maxDepth: number,
   maxItems: number,
-  seen: Map<object, unknown>,
+  ancestors: WeakSet<object>,
 ): unknown {
   if (value === null || typeof value !== 'object') {
     if (typeof value === 'string' && key !== '' && isSensitiveKey(key)) {
       redactions.push(`key "${key}" redacted (credential-bearing)`)
       return `[redacted:${key}]`
     }
-    if (typeof value === 'string' && isFilesystemPath(value)) {
-      redactions.push(`string at "${key || '<root>'}" redacted (filesystem path)`)
-      return PATH_PLACEHOLDER
+    if (typeof value === 'string') {
+      return scrubStringValue(value, key, redactions)
     }
     return value
   }
-  const seenHit = seen.get(value)
-  if (seenHit !== undefined) return seenHit
+  if (ancestors.has(value)) {
+    redactions.push(`value at "${key || '<root>'}" redacted (circular reference)`)
+    return '[circular]'
+  }
   if (depth >= maxDepth) {
     redactions.push(`value at "${key || '<root>'}" truncated (depth > ${maxDepth})`)
     return '[truncated:depth]'
   }
   if (key !== '' && isGeometryKey(key) && (Array.isArray(value) || isPlainObject(value))) {
     redactions.push(`key "${key}" redacted (geometry payload)`)
-    const marker: Record<string, unknown> = { obsRedacted: 'geometry' }
-    seen.set(value, marker)
-    return marker
+    return { obsRedacted: 'geometry' }
   }
   if (Array.isArray(value)) {
     const out: unknown[] = []
-    seen.set(value, out)
-    const kept = value.slice(0, maxItems)
-    if (value.length > maxItems) redactions.push(`array at "${key || '<root>'}" truncated to ${maxItems} of ${value.length} items`)
-    for (const [index, entry] of kept.entries()) {
-      out.push(walk(entry, depth + 1, key === '' ? String(index) : `${key}[${index}]`, redactions, maxDepth, maxItems, seen))
+    ancestors.add(value)
+    try {
+      const kept = value.slice(0, maxItems)
+      if (value.length > maxItems) redactions.push(`array at "${key || '<root>'}" truncated to ${maxItems} of ${value.length} items`)
+      for (const [index, entry] of kept.entries()) {
+        out.push(walk(entry, depth + 1, key === '' ? String(index) : `${key}[${index}]`, redactions, maxDepth, maxItems, ancestors))
+      }
+      return out
+    } finally {
+      ancestors.delete(value)
     }
-    return out
   }
   if (!isPlainObject(value)) return '[unserializable]'
   const out: Record<string, unknown> = {}
-  seen.set(value, out)
-  for (const [entryKey, entryValue] of Object.entries(value)) {
-    if (isSensitiveKey(entryKey)) {
-      redactions.push(`key "${entryKey}" redacted (credential-bearing)`)
-      out[entryKey] = `[redacted:${entryKey}]`
-      continue
+  ancestors.add(value)
+  try {
+    for (const [entryKey, entryValue] of Object.entries(value)) {
+      if (isSensitiveKey(entryKey)) {
+        redactions.push(`key "${entryKey}" redacted (credential-bearing)`)
+        out[entryKey] = `[redacted:${entryKey}]`
+        continue
+      }
+      out[entryKey] = walk(entryValue, depth + 1, entryKey, redactions, maxDepth, maxItems, ancestors)
     }
-    out[entryKey] = walk(entryValue, depth + 1, entryKey, redactions, maxDepth, maxItems, seen)
+    return out
+  } finally {
+    ancestors.delete(value)
   }
-  return out
+}
+
+function scrubStringValue(value: string, key: string, redactions: string[]): string {
+  if (isFilesystemPath(value)) {
+    redactions.push(`string at "${key || '<root>'}" redacted (filesystem path)`)
+    return PATH_PLACEHOLDER
+  }
+  let scrubbed = value
+  const afterPaths = scrubbed
+    .replace(INLINE_WINDOWS_PATH_PATTERN, PATH_PLACEHOLDER)
+    .replace(INLINE_POSIX_PATH_PATTERN, PATH_PLACEHOLDER)
+  if (afterPaths !== scrubbed) {
+    redactions.push(`string at "${key || '<root>'}" redacted (filesystem path)`)
+    scrubbed = afterPaths
+  }
+  const afterSecrets = scrubbed
+    .replace(INLINE_CREDENTIAL_PATTERN, '[redacted:credential]')
+    .replace(INLINE_BEARER_PATTERN, '[redacted:credential]')
+    .replace(INLINE_SK_PATTERN, '[redacted:credential]')
+  if (afterSecrets !== scrubbed) {
+    redactions.push(`string at "${key || '<root>'}" redacted (credential)`)
+    scrubbed = afterSecrets
+  }
+  return scrubbed
 }
 
 function isSensitiveKey(key: string): boolean {

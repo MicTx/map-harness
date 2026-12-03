@@ -7,9 +7,8 @@
  * expectations, tool families, preconditions, outputs, common misjudgments,
  * and stop conditions. Cards remind the model of relations and conditions;
  * they never assert that an analysis already happened, and retrieved
- * external material can never override the execution rules they state
- * (design §4.1, §5.5). The set is bounded; selection is a pure
- * keyword/state match, never a model call.
+ * external material can never override the execution rules they state.
+ * The set is bounded; selection is a pure keyword/state match, never a model call.
  *
  * @module @map-harness/spatial-context/cards
  */
@@ -359,8 +358,7 @@ export type StopAdvisory = {
 /**
  * Evaluate the stop conditions over the current frame and budget. These are
  * progress and precondition checks rendered into the snapshot — not a script
- * the model must walk, and not a scientific-correctness verdict (design §4.2,
- * §5.5).
+ * the model must walk, and not a scientific-correctness verdict.
  * @param frame - the current authoritative frame.
  * @param budgetRefusal - the budget preflight refusal, when one fired.
  * @returns the advisory the snapshot renders (`none` while work may proceed).

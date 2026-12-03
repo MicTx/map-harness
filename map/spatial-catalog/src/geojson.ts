@@ -97,62 +97,7 @@ export function admitCollection(bytes: Uint8Array, options: GeoJsonAdmissionOpti
   } catch {
     throw new CatalogError('CATALOG_INVALID_INPUT', 'resource payload is not valid JSON')
   }
-  const validated = validateGeoJsonValue(parsed, options)
-  const candidate = validated.collection
-
-  const geometryTypes: string[] = []
-  const fieldTypes = new Map<string, string>()
-  let minX = Number.POSITIVE_INFINITY
-  let minY = Number.POSITIVE_INFINITY
-  let maxX = Number.NEGATIVE_INFINITY
-  let maxY = Number.NEGATIVE_INFINITY
-  let coordinateCount = 0
-  const featureRefs: FeatureRefEntry[] = []
-
-  candidate.features.forEach((featureValue, featureIndex) => {
-    if (typeof featureValue !== 'object' || featureValue === null || Array.isArray(featureValue)) {
-      throw new CatalogError('CATALOG_INVALID_INPUT', 'collection contains an invalid feature')
-    }
-    const feature = featureValue as Record<string, unknown>
-    if (feature.type !== 'Feature') {
-      throw new CatalogError('CATALOG_INVALID_INPUT', 'collection contains an invalid feature')
-    }
-    collectFieldTypes(feature.properties, fieldTypes)
-    if (feature.geometry === null || feature.geometry === undefined) {
-      featureRefs.push({ featureRef: featureRefOf(feature), originalId: originalIdOf(feature), featureIndex })
-      return
-    }
-    if (typeof feature.geometry !== 'object' || Array.isArray(feature.geometry)) {
-      throw new CatalogError('CATALOG_INVALID_INPUT', 'feature contains an invalid geometry')
-    }
-    const geometry = feature.geometry as Record<string, unknown>
-    if (typeof geometry.type !== 'string' || !GEOMETRY_TYPES.has(geometry.type)) {
-      throw new CatalogError('CATALOG_INVALID_INPUT', `unsupported geometry type "${String(geometry.type).slice(0, 40)}"`)
-    }
-    if (!geometryTypes.includes(geometry.type)) geometryTypes.push(geometry.type)
-    coordinateCount += walkCoordinates(geometry.coordinates, 0, options, (x, y) => {
-      if (x < minX) minX = x
-      if (y < minY) minY = y
-      if (x > maxX) maxX = x
-      if (y > maxY) maxY = y
-    })
-    featureRefs.push({ featureRef: featureRefOf(feature), originalId: originalIdOf(feature), featureIndex })
-  })
-
-  const schemaRecord: ResourceSchemaRecord = {
-    fields: [...fieldTypes.entries()].map(([name, type]) => ({ name, type })).sort(byName),
-    geometryTypes: [...geometryTypes].sort(),
-  }
-  return {
-    collection: candidate as AdmittedCollection['collection'],
-    featureCount: candidate.features.length,
-    geometryTypes,
-    fields: schemaRecord.fields,
-    extent: coordinateCount === 0 ? null : [minX, minY, maxX, maxY],
-    schemaDigest: sha256BytesHex(Buffer.from(JSON.stringify(schemaRecord), 'utf8')),
-    featureRefs,
-    coordinateCount,
-  }
+  return validateAndCollectGeoJson(parsed, options, true)
 }
 
 /**
@@ -170,7 +115,6 @@ export function validateGeoJsonValue(value: unknown, options: GeoJsonAdmissionOp
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new CatalogError('CATALOG_INVALID_INPUT', 'resource payload must be a GeoJSON FeatureCollection')
   }
-  const candidate = value as Record<string, unknown>
   let serializedBytes: number
   try {
     serializedBytes = Buffer.byteLength(JSON.stringify(value), 'utf8')
@@ -180,6 +124,35 @@ export function validateGeoJsonValue(value: unknown, options: GeoJsonAdmissionOp
   if (serializedBytes > MAX_REGISTER_BYTES) {
     throw new CatalogError('CATALOG_INVALID_INPUT', `resource payload exceeds the ${MAX_REGISTER_BYTES} byte limit`)
   }
+  const validated = validateAndCollectGeoJson(value, options, false)
+  return {
+    collection: validated.collection,
+    featureCount: validated.featureCount,
+    geometryTypes: validated.geometryTypes,
+    coordinateCount: validated.coordinateCount,
+  }
+}
+
+/** Single-pass structural validation, budget check, and optional schema/extent/feature-ref extraction. */
+function validateAndCollectGeoJson(
+  value: unknown,
+  options: GeoJsonAdmissionOptions,
+  collectAdmission: true,
+): AdmittedCollection
+function validateAndCollectGeoJson(
+  value: unknown,
+  options: GeoJsonAdmissionOptions,
+  collectAdmission: false,
+): ValidatedGeoJsonValue
+function validateAndCollectGeoJson(
+  value: unknown,
+  options: GeoJsonAdmissionOptions,
+  collectAdmission: boolean,
+): AdmittedCollection | ValidatedGeoJsonValue {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new CatalogError('CATALOG_INVALID_INPUT', 'resource payload must be a GeoJSON FeatureCollection')
+  }
+  const candidate = value as Record<string, unknown>
   if (candidate.type !== 'FeatureCollection' || !Array.isArray(candidate.features)) {
     throw new CatalogError('CATALOG_INVALID_INPUT', 'resource payload must be a GeoJSON FeatureCollection')
   }
@@ -188,9 +161,23 @@ export function validateGeoJsonValue(value: unknown, options: GeoJsonAdmissionOp
   }
 
   const geometryTypes: string[] = []
-  let coordinateCount = 0
+  const fieldTypes = collectAdmission ? new Map<string, string>() : undefined
+  const featureRefs: FeatureRefEntry[] | undefined = collectAdmission ? [] : undefined
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
   const budget: CoordinateBudget = { count: 0, enforceWgs84: options.enforceWgs84Range }
-  candidate.features.forEach((featureValue) => {
+  const visitCoord = collectAdmission
+    ? (x: number, y: number): void => {
+        if (x < minX) minX = x
+        if (y < minY) minY = y
+        if (x > maxX) maxX = x
+        if (y > maxY) maxY = y
+      }
+    : (): void => undefined
+
+  candidate.features.forEach((featureValue, featureIndex) => {
     if (typeof featureValue !== 'object' || featureValue === null || Array.isArray(featureValue)) {
       throw new CatalogError('CATALOG_INVALID_INPUT', 'collection contains an invalid feature')
     }
@@ -199,26 +186,50 @@ export function validateGeoJsonValue(value: unknown, options: GeoJsonAdmissionOp
       throw new CatalogError('CATALOG_INVALID_INPUT', 'collection contains an invalid feature')
     }
     validateGeoJsonProperties(feature.properties)
-    if (feature.geometry === null || feature.geometry === undefined) return
-    if (typeof feature.geometry !== 'object' || Array.isArray(feature.geometry)) {
-      throw new CatalogError('CATALOG_INVALID_INPUT', 'feature contains an invalid geometry')
+    if (fieldTypes !== undefined) {
+      collectFieldTypes(feature.properties, fieldTypes)
     }
-    const geometry = feature.geometry as Record<string, unknown>
-    if (typeof geometry.type !== 'string' || !GEOMETRY_TYPES.has(geometry.type)) {
-      throw new CatalogError('CATALOG_INVALID_INPUT', `unsupported geometry type "${String(geometry.type).slice(0, 40)}"`)
+    if (feature.geometry !== null && feature.geometry !== undefined) {
+      if (typeof feature.geometry !== 'object' || Array.isArray(feature.geometry)) {
+        throw new CatalogError('CATALOG_INVALID_INPUT', 'feature contains an invalid geometry')
+      }
+      const geometry = feature.geometry as Record<string, unknown>
+      if (typeof geometry.type !== 'string' || !GEOMETRY_TYPES.has(geometry.type)) {
+        throw new CatalogError('CATALOG_INVALID_INPUT', `unsupported geometry type "${String(geometry.type).slice(0, 40)}"`)
+      }
+      if (options.allowedGeometryTypes !== undefined && !options.allowedGeometryTypes.has(geometry.type)) {
+        throw new CatalogError('CATALOG_INVALID_INPUT', `geometry type "${geometry.type}" is not display-supported`)
+      }
+      validateCoordinateShape(geometry.type, geometry.coordinates)
+      if (!geometryTypes.includes(geometry.type)) geometryTypes.push(geometry.type)
+      walkCoordinates(geometry.coordinates, 0, options, visitCoord, budget)
     }
-    if (options.allowedGeometryTypes !== undefined && !options.allowedGeometryTypes.has(geometry.type)) {
-      throw new CatalogError('CATALOG_INVALID_INPUT', `geometry type "${geometry.type}" is not display-supported`)
+    if (featureRefs !== undefined) {
+      featureRefs.push({ featureRef: featureRefOf(feature), originalId: originalIdOf(feature), featureIndex })
     }
-    validateCoordinateShape(geometry.type, geometry.coordinates)
-    if (!geometryTypes.includes(geometry.type)) geometryTypes.push(geometry.type)
-    coordinateCount += walkCoordinates(geometry.coordinates, 0, options, () => undefined, budget)
   })
+
+  if (!collectAdmission) {
+    return {
+      collection: candidate as ValidatedGeoJsonValue['collection'],
+      featureCount: candidate.features.length,
+      geometryTypes,
+      coordinateCount: budget.count,
+    }
+  }
+  const schemaRecord: ResourceSchemaRecord = {
+    fields: [...fieldTypes!.entries()].map(([name, type]) => ({ name, type })).sort(byName),
+    geometryTypes: [...geometryTypes].sort(),
+  }
   return {
-    collection: candidate as ValidatedGeoJsonValue['collection'],
+    collection: candidate as AdmittedCollection['collection'],
     featureCount: candidate.features.length,
     geometryTypes,
-    coordinateCount,
+    fields: schemaRecord.fields,
+    extent: budget.count === 0 ? null : [minX, minY, maxX, maxY],
+    schemaDigest: sha256BytesHex(Buffer.from(JSON.stringify(schemaRecord), 'utf8')),
+    featureRefs: featureRefs!,
+    coordinateCount: budget.count,
   }
 }
 
@@ -310,7 +321,10 @@ function walkCoordinates(
   return count
 }
 
-/** Validate JSON-only feature properties without retaining unbounded objects. */
+/**
+ * Validate JSON-only feature properties without retaining unbounded objects.
+ * @param properties - candidate GeoJSON feature `properties` value.
+ */
 export function validateGeoJsonProperties(properties: unknown): void {
   if (properties === undefined || properties === null) return
   if (typeof properties !== 'object' || Array.isArray(properties)) {

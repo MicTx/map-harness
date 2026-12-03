@@ -171,18 +171,63 @@ export async function executeTransactionWorker(requestPath, resultPath, deps = {
   return result
 }
 
+function normalizeWinPath(value) {
+  return String(value).replaceAll('\\', '/').replace(/\/+$/u, '').toLowerCase()
+}
+
+function startsWithInstallRoot(candidate, normalizedRoot) {
+  if (typeof candidate !== 'string' || candidate.length === 0) return false
+  const normalized = normalizeWinPath(candidate)
+  return normalized === normalizedRoot || normalized.startsWith(`${normalizedRoot}/`)
+}
+
+/**
+ * Identify running processes that are actually owned by `installRoot`, excluding the
+ * inspecting worker and any out-of-tree delegating parent/wrapper whose command line
+ * merely passes `--install-root <installRoot>` as a target argument.
+ * @param {Array<{ProcessId?: number, ExecutablePath?: string|null, CommandLine?: string|null}>} processes inspected processes
+ * @param {string} installRoot canonical managed installation root
+ * @param {{selfPid?: number}} [options] worker PID to exclude
+ * @returns {number[]} PIDs owned by `installRoot` that must exit before replacement
+ */
+export function filterOwnedProcesses(processes, installRoot, options = {}) {
+  const normalizedRoot = normalizeWinPath(installRoot)
+  if (normalizedRoot.length === 0) return []
+  const selfPid = options.selfPid ?? process.pid
+  const owned = []
+  for (const proc of processes) {
+    if (proc === null || typeof proc !== 'object') continue
+    if (proc.ProcessId === selfPid) continue
+    if (startsWithInstallRoot(proc.ExecutablePath, normalizedRoot)) {
+      owned.push(proc.ProcessId)
+      continue
+    }
+    if (typeof proc.CommandLine === 'string' && proc.CommandLine.length > 0) {
+      const stripped = proc.CommandLine.replace(/--install-root(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)/giu, ' ')
+      if (normalizeWinPath(stripped).includes(normalizedRoot)) {
+        owned.push(proc.ProcessId)
+      }
+    }
+  }
+  return owned
+}
+
 /** Wait for no process whose executable or command line is rooted in the installation tree. */
 async function defaultWaitForOwnedExit(installRoot, deps = {}) {
   if ((deps.platform ?? process.platform) !== 'win32') return
   const { spawnSync } = await import('node:child_process')
   const deadline = Date.now() + (deps.waitBudgetMs ?? 120000)
   while (Date.now() < deadline) {
-    const script = "$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process | Where-Object { ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($env:MAPHARNESS_WORKER_ROOT,[StringComparison]::OrdinalIgnoreCase)) -or ($_.CommandLine -and $_.CommandLine.IndexOf($env:MAPHARNESS_WORKER_ROOT,[StringComparison]::OrdinalIgnoreCase) -ge 0) } | ForEach-Object { $_.ProcessId }"
+    const script = "$ErrorActionPreference='Stop'; @((Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.ProcessId -ne ([int]$env:MAPHARNESS_SELF_PID) -and (($_.ExecutablePath -and $_.ExecutablePath.StartsWith($env:MAPHARNESS_WORKER_ROOT,[StringComparison]::OrdinalIgnoreCase)) -or ($_.CommandLine -and $_.CommandLine.IndexOf($env:MAPHARNESS_WORKER_ROOT,[StringComparison]::OrdinalIgnoreCase) -ge 0)) }) | Select-Object ProcessId,ExecutablePath,CommandLine) | ConvertTo-Json -Compress"
     const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-      encoding: 'utf8', timeout: 30000, env: { ...process.env, MAPHARNESS_WORKER_ROOT: installRoot },
+      encoding: 'utf8', timeout: 30000,
+      env: { ...process.env, MAPHARNESS_WORKER_ROOT: installRoot, MAPHARNESS_SELF_PID: String(process.pid) },
     })
     if (result.status !== 0) fail('MAP_INSTALL_STATE', 'Cannot inspect processes owned by the installation tree.')
-    const remaining = result.stdout.split(/\r?\n/u).map(line => line.trim()).filter(Boolean)
+    const text = result.stdout.trim()
+    const parsed = text === '' ? [] : JSON.parse(text)
+    const rows = Array.isArray(parsed) ? parsed : [parsed]
+    const remaining = filterOwnedProcesses(rows, installRoot, { selfPid: process.pid })
     if (remaining.length === 0) return
     await new Promise(resolve => setTimeout(resolve, 500))
   }

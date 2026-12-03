@@ -20,6 +20,10 @@ import {
   OBS_METRIC_LABEL_KEYS,
   MAX_LABEL_VALUE_CHARS,
   MAX_LOG_MESSAGE_CHARS,
+  ObsFaultMatrix,
+  ObsHealthRegistry,
+  ObsLog,
+  ObsMetrics,
   operationRefOf,
   parseOperationRef,
   newTraceId,
@@ -201,4 +205,23 @@ test('a throwing sink never blocks the caller and is counted per class', () => {
 
 test('the metric label keys are exactly the closed set', () => {
   assert.deepEqual([...OBS_METRIC_LABEL_KEYS], ['plane', 'segment', 'outcome', 'code', 'provider', 'kind'])
+})
+
+test('capacity validation, safe parseOperationRef bounds, and sanitized log message cap hold', () => {
+  for (const bad of [0, -1, 1.5, Number.NaN]) {
+    assert.throws(() => new ObsLog({ capacity: bad }), /positive integer/)
+    assert.throws(() => new ObsMetrics({ capacity: bad }), /positive integer/)
+    assert.throws(() => new ObsHealthRegistry({ historyCapacity: bad }), /positive integer/)
+    assert.throws(() => new ObsFaultMatrix({ historyCapacity: bad }), /positive integer/)
+    assert.throws(() => new ObservabilityRuntime({ maxExportBytes: bad }), /positive integer/)
+  }
+  assert.throws(() => parseOperationRef('op:bad domain:sess#1'), /domain must match/)
+  assert.throws(() => parseOperationRef('op:local:bad session#1'), /sessionId must match/)
+  assert.throws(() => parseOperationRef(`op:local:sess#${String(Number.MAX_SAFE_INTEGER + 1)}`), /safe nonnegative integer/)
+
+  const runtime = new ObservabilityRuntime({ clock: tickClock() })
+  const record = runtime.emit('info', 'a'.repeat(MAX_LOG_MESSAGE_CHARS), { fields: { apiKey: 'secret' } })
+  assert.ok(record !== undefined)
+  assert.ok(record.message.length <= MAX_LOG_MESSAGE_CHARS, `sanitized message length (${record.message.length}) must stay <= ${MAX_LOG_MESSAGE_CHARS}`)
+  assert.ok(record.message.includes('[sanitized:'))
 })

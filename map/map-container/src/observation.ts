@@ -27,6 +27,15 @@ import {
   type ObservationSource,
 } from './observation-protocol.ts'
 import { admitObservationPng } from './observation-png.ts'
+import {
+  bodyFields,
+  cancelWireWait,
+  createPairingMaps,
+  exactKeys,
+  identityOk,
+  nonnegativeInt,
+  readBoundedJsonBody,
+} from './pairing-registry.ts'
 
 /** Cordis service name for the observation registry. */
 export const MAP_OBSERVATION_SERVICE = 'mapObservation'
@@ -243,11 +252,6 @@ function isDeclineCode(value: unknown): value is ObservationDeclineCode {
   return typeof value === 'string' && DECLINE_CODES.has(value)
 }
 
-/** Whether one unknown value is a nonnegative integer. */
-function nonnegativeInt(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
-
 /** Whether two client/host source lists agree field-for-field. */
 function sourcesEqual(actual: readonly ObservationSource[], expected: readonly ObservationSource[]): boolean {
   return actual.length === expected.length && actual.every((source, index) => {
@@ -287,37 +291,9 @@ export function createMapObservationService(
   now: () => number = () => Date.now(),
   mintToken: () => string = () => randomBytes(16).toString('hex'),
 ): MapObservationService {
-  const pending = new Map<string, PendingWait>()
-  const claims = new Map<string, EarlyClaim>()
+  const maps = createPairingMaps<PendingWait, EarlyClaim, MapObservationOutcome, MapObservationClaimOutcome>(now)
+  const { pending, claims, dropWait, dropClaim, sweep } = maps
   let disposed = false
-
-  const dropWait = (identity: string, outcome: MapObservationOutcome): void => {
-    const wait = pending.get(identity)
-    if (wait === undefined) return
-    pending.delete(identity)
-    if (wait.timer !== undefined) clearTimeout(wait.timer)
-    wait.abort()
-    wait.resolve(outcome)
-  }
-
-  const dropClaim = (identity: string, outcome: MapObservationClaimOutcome): void => {
-    const claim = claims.get(identity)
-    if (claim === undefined) return
-    claims.delete(identity)
-    clearTimeout(claim.timer)
-    claim.abort()
-    claim.resolve(outcome)
-  }
-
-  const sweep = (): void => {
-    const current = now()
-    for (const [key, wait] of pending) {
-      if (wait.expiresAt <= current) dropWait(key, { status: 'timeout' })
-    }
-    for (const [key, claim] of claims) {
-      if (claim.expiresAt <= current) dropClaim(key, { status: 'timeout' })
-    }
-  }
 
   const service: MapObservationService = {
     get pendingCount(): number {
@@ -439,15 +415,14 @@ export function createMapObservationService(
     },
     cancelWire(cancel) {
       const identity = identityOf(cancel.sessionId, cancel.callId, cancel.requestSeq)
-      const wait = pending.get(identity)
-      if (wait === undefined) {
-        return { ok: false, code: 'no-pending-request', detail: 'no pending observation for this identity' }
-      }
-      if (wait.claimToken === undefined || wait.claimToken !== cancel.token) {
-        return { ok: false, code: 'wrong-token', detail: 'the cancellation does not carry this wait\'s claim token' }
-      }
-      dropWait(identity, { status: 'cancelled' })
-      return { ok: true }
+      return cancelWireWait(
+        maps,
+        identity,
+        cancel.token,
+        'no pending observation for this identity',
+        'the cancellation does not carry this wait\'s claim token',
+        { status: 'cancelled' },
+      )
     },
     async submit(submission) {
       sweep()
@@ -594,8 +569,7 @@ export function createMapObservationService(
     },
     dispose() {
       disposed = true
-      for (const key of [...claims.keys()]) dropClaim(key, { status: 'cancelled' })
-      for (const key of [...pending.keys()]) dropWait(key, { status: 'cancelled' })
+      maps.disposeAll({ status: 'cancelled' }, { status: 'cancelled' })
     },
   }
   return service
@@ -613,29 +587,15 @@ interface ConnectionFetchSurface {
   }
 }
 
-/** Validate the request body is an object with the named fields' base types. */
-function bodyFields(body: unknown): Record<string, unknown> | undefined {
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return undefined
-  return body as Record<string, unknown>
-}
-
-/** Whether the submission identity triple is well-formed. */
-function identityOk(fields: Record<string, unknown>): boolean {
-  return typeof fields.sessionId === 'string' && fields.sessionId.length > 0 && fields.sessionId.length <= 256
-    && typeof fields.callId === 'string' && fields.callId.length > 0 && fields.callId.length <= 256
-    && Number.isSafeInteger(fields.requestSeq) && nonnegativeInt(fields.requestSeq)
-}
-
-/** Whether one JSON object contains only the fields an action accepts. */
-function exactKeys(fields: Record<string, unknown>, keys: readonly string[]): boolean {
-  return Object.keys(fields).every(key => keys.includes(key))
-}
-
 /**
  * Serve one observation claim, cancel, decline, or capture submission on the
  * single `/api/map/observation` POST route. Every field is validated before
  * reaching the service; the body bound derives from the resolved byte limit
  * plus a bounded receipt allowance — never an unrelated fixed ceiling.
+ * @param request - incoming HTTP POST request.
+ * @param service - observation pairing service.
+ * @param limits - resolved byte bound configuration.
+ * @returns HTTP JSON response reflecting admission, refusal, or `413` overflow.
  */
 export async function serveObservationRequest(
   request: Request,
@@ -644,24 +604,17 @@ export async function serveObservationRequest(
 ): Promise<Response> {
   const encodedBound = 4 * Math.ceil(limits.maxBytes / 3)
   const bodyBound = encodedBound + 512 * 1024
-  const declaredLength = request.headers.get('content-length')
-  if (declaredLength !== null && Number.isFinite(Number(declaredLength)) && Number(declaredLength) > bodyBound) {
-    return Response.json({ ok: false, code: 'oversized', detail: 'submission body exceeds the bound' }, { status: 413 })
+  const parsedBody = await readBoundedJsonBody(request, bodyBound, {
+    allowNullBody: true,
+    oversizedDetail: 'submission body exceeds the bound',
+  })
+  if (!parsedBody.ok) {
+    return Response.json(
+      { ok: false, code: parsedBody.code, detail: parsedBody.detail },
+      { status: parsedBody.status },
+    )
   }
-  const raw = await request.text()
-  if (new TextEncoder().encode(raw).byteLength > bodyBound) {
-    return Response.json({ ok: false, code: 'oversized', detail: 'submission body exceeds the bound' }, { status: 400 })
-  }
-  let body: unknown
-  try {
-    body = JSON.parse(raw)
-  } catch {
-    return Response.json({ ok: false, code: 'malformed', detail: 'the body is not JSON' }, { status: 400 })
-  }
-  const fields = bodyFields(body)
-  if (fields === undefined) {
-    return Response.json({ ok: false, code: 'malformed', detail: 'the body is not an object' }, { status: 400 })
-  }
+  const fields = parsedBody.fields
   const action = fields.action
   if (action === 'claim' || action === 'cancel') {
     const allowed = action === 'claim'

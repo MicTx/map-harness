@@ -66,11 +66,19 @@ const vizMetaSchema = z.object({
   field: z.string().min(1),
   unit: z.string().min(1),
   measure: z.enum(['total', 'rate', 'density']),
-  breaks: z.array(z.number()).min(1).max(11),
+  breaks: z.array(z.number()).max(11),
   breaksSourceRef: z.string().nullable(),
   artifactRefs: z.array(z.string()),
   limitations: z.array(z.string()),
-}).strict()
+}).strict().superRefine((value, ctx) => {
+  if (value.tool === 'viz_create_style' && value.breaks.length < 1) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['breaks'],
+      message: 'viz_create_style requires at least 1 break',
+    })
+  }
+})
 
 /**
  * Build one durable viz-style meta record and enforce its size bound.

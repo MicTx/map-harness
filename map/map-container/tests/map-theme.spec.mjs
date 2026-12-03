@@ -101,16 +101,26 @@ test('panel and workbench inline styles carry no hardcoded surface colors', () =
   }
 })
 
-test('the stylesheet installs once per document', () => {
+test('the stylesheet installs once per document and removes only when the last disposer runs', () => {
   const appended = []
+  let removed = 0
   const doc = {
-    querySelector: () => (appended.length > 0 ? appended[0] : null),
-    createElement: () => ({ dataset: {}, textContent: '' }),
+    querySelector: () => (appended.length > 0 && removed === 0 ? appended[0] : null),
+    createElement: () => ({ dataset: {}, textContent: '', remove() { removed += 1 } }),
     head: { appendChild: node => appended.push(node) },
   }
-  installMapTheme(doc)
-  installMapTheme(doc)
+  const disposeFirst = installMapTheme(doc)
+  const disposeSecond = installMapTheme(doc)
   assert.equal(appended.length, 1)
   assert.equal(appended[0].dataset.pluginCss, MAP_THEME_TAG)
-  installMapTheme(undefined)
+  assert.match(MAP_THEME_CSS, /corner-shape: round;/)
+  assert.match(MAP_THEME_CSS, /@media \(hover: hover\) \{\n\s*\[data-map-container\] button\[data-map-panel-caret\]:hover:not\(:disabled\) \{ background: transparent; \}\n\}/)
+  disposeFirst()
+  assert.equal(removed, 0, 'the style element remains until the final holder disposes')
+  disposeFirst()
+  assert.equal(removed, 0, 'duplicate dispose on the first handle is idempotent')
+  disposeSecond()
+  assert.equal(removed, 1, 'the style element is removed after the last holder disposes')
+  const disposeMissing = installMapTheme(undefined)
+  disposeMissing()
 })

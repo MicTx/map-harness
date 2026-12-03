@@ -18,6 +18,7 @@ function round6(value: number): number {
  * The default reporter over the page's same-origin fetch.
  * @param sessionId - the session whose map settled.
  * @param snapshot - the settled camera.
+ * @param signal - optional abort signal; when provided, network/HTTP errors propagate to the caller.
  */
 export const submitViewport: ViewportSubmit = async (sessionId, snapshot, signal) => {
   const viewport = {

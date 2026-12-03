@@ -19,7 +19,6 @@ export const DEFAULT_PYTHON_MAX_STDOUT_BYTES = 2 * 1024 * 1024
 /** Environment keys explicitly permitted into the isolated Python child process. */
 export const ALLOWED_CHILD_ENV_KEYS = Object.freeze([
   'PATH',
-  'HOME',
   'LANG',
   'LC_ALL',
   'TMPDIR',
@@ -91,8 +90,8 @@ export interface SpatialPythonService {
     payload: Record<string, unknown>,
     options?: SpatialPythonCallOptions,
   ): Promise<T>
-  /** Terminate all active worker child processes immediately. */
-  close(): void
+  /** Terminate all active worker child processes immediately and await process exit. */
+  close(): Promise<void>
 }
 
 /**
@@ -130,18 +129,43 @@ export function createSpatialPythonService(config: SpatialPythonConfig = {}): Sp
   const defaultTimeoutMs = config.timeoutMs ?? DEFAULT_PYTHON_TIMEOUT_MS
   const maxPayloadBytes = config.maxPayloadBytes ?? DEFAULT_PYTHON_MAX_PAYLOAD_BYTES
   const maxStdoutBytes = config.maxStdoutBytes ?? DEFAULT_PYTHON_MAX_STDOUT_BYTES
+  if (!Number.isFinite(defaultTimeoutMs) || defaultTimeoutMs <= 0) {
+    throw new SpatialPythonError('PYTHON_EXECUTION_FAILED', 'timeoutMs must be a positive finite number')
+  }
+  if (!Number.isFinite(maxPayloadBytes) || maxPayloadBytes <= 0) {
+    throw new SpatialPythonError('PYTHON_EXECUTION_FAILED', 'maxPayloadBytes must be a positive finite number')
+  }
+  if (!Number.isFinite(maxStdoutBytes) || maxStdoutBytes <= 0) {
+    throw new SpatialPythonError('PYTHON_EXECUTION_FAILED', 'maxStdoutBytes must be a positive finite number')
+  }
   const ambientEnv = config.ambientEnv ?? process.env
-  const activeChildren = new Set<ChildProcessWithoutNullStreams>()
+  let closed = false
+  const activeChildren = new Map<ChildProcessWithoutNullStreams, { readonly exitPromise: Promise<void>; readonly forceKill: () => void }>()
 
   const runOp = async <T = Record<string, unknown>>(
     op: SpatialPythonOp,
     payload: Record<string, unknown>,
     options?: SpatialPythonCallOptions,
   ): Promise<T> => {
+    if (closed) {
+      throw new SpatialPythonError('PYTHON_EXECUTION_FAILED', 'spatialPython service is closed')
+    }
     if (!enabled) {
       throw new SpatialPythonError('PYTHON_DISABLED', 'spatialPython is disabled; set enabled: true to allow Python subprocess execution')
     }
-    const serialized = JSON.stringify({ op, payload })
+    if (pythonBin.trim().length === 0) {
+      throw new SpatialPythonError('PYTHON_NOT_AVAILABLE', 'pythonBin must be a non-empty binary path')
+    }
+    if (options?.timeoutMs !== undefined && (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0)) {
+      throw new SpatialPythonError('PYTHON_EXECUTION_FAILED', 'timeoutMs must be a positive finite number')
+    }
+    let serialized: string
+    try {
+      serialized = JSON.stringify({ op, payload })
+    } catch (serializeError: unknown) {
+      const message = serializeError instanceof Error ? serializeError.message : String(serializeError)
+      throw new SpatialPythonError('PYTHON_EXECUTION_FAILED', `failed to serialize request payload: ${message}`)
+    }
     const byteLength = Buffer.byteLength(serialized, 'utf8')
     if (byteLength > maxPayloadBytes) {
       throw new SpatialPythonError(
@@ -165,38 +189,72 @@ export function createSpatialPythonService(config: SpatialPythonConfig = {}): Sp
         return
       }
 
-      activeChildren.add(child)
+      let resolveExit!: () => void
+      const exitPromise = new Promise<void>(resolveExitFn => {
+        resolveExit = resolveExitFn
+      })
       let settled = false
+      let exited = false
+      let killTimer: ReturnType<typeof setTimeout> | undefined
       let totalStdoutBytes = 0
       const stdoutChunks: Buffer[] = []
       const stderrChunks: Buffer[] = []
       let totalStderrBytes = 0
+
+      const markExited = (): void => {
+        if (exited) return
+        exited = true
+        if (killTimer !== undefined) {
+          clearTimeout(killTimer)
+          killTimer = undefined
+        }
+        activeChildren.delete(child)
+        resolveExit()
+      }
+
       const finish = (err: SpatialPythonError | null, result?: T): void => {
         if (settled) return
         settled = true
         clearTimeout(timer)
-        activeChildren.delete(child)
         if (err !== null) reject(err)
         else resolve(result as T)
       }
 
+      const forceKill = (): void => {
+        if (killTimer !== undefined) {
+          clearTimeout(killTimer)
+          killTimer = undefined
+        }
+        try {
+          child.kill('SIGKILL')
+        } catch (_killError: unknown) {
+          // process already exited cleanly
+        }
+        finish(new SpatialPythonError('PYTHON_EXECUTION_FAILED', 'Python worker terminated by service close'))
+      }
+
+      activeChildren.set(child, { exitPromise, forceKill })
+
       const timer = setTimeout(() => {
         try {
           child.kill('SIGTERM')
-          setTimeout(() => {
-            try {
-              child.kill('SIGKILL')
-            } catch {
-              // process already exited cleanly
-            }
-          }, 100).unref()
-        } catch {
+        } catch (_termError: unknown) {
           // process already exited cleanly
         }
+        killTimer = setTimeout(() => {
+          killTimer = undefined
+          try {
+            child.kill('SIGKILL')
+          } catch (_killError: unknown) {
+            // process already exited cleanly
+          }
+        }, 100)
+        killTimer.unref()
         finish(new SpatialPythonError('PYTHON_TIMEOUT', `Python worker exceeded ${timeoutMs}ms timeout`))
       }, timeoutMs)
 
       child.on('error', err => {
+        if (child.pid === undefined) markExited()
         const errno = (err as NodeJS.ErrnoException).code
         if (errno === 'ENOENT' || errno === 'EACCES') {
           finish(new SpatialPythonError('PYTHON_NOT_AVAILABLE', `Python binary "${pythonBin}" unavailable (${errno})`))
@@ -210,7 +268,7 @@ export function createSpatialPythonService(config: SpatialPythonConfig = {}): Sp
         if (totalStdoutBytes > maxStdoutBytes) {
           try {
             child.kill('SIGKILL')
-          } catch {
+          } catch (_killError: unknown) {
             // child may have closed simultaneously
           }
           finish(new SpatialPythonError('PYTHON_INVALID_OUTPUT', `Python stdout exceeded ${maxStdoutBytes} bytes`))
@@ -227,17 +285,19 @@ export function createSpatialPythonService(config: SpatialPythonConfig = {}): Sp
       })
 
       child.on('close', code => {
+        markExited()
         if (settled) return
         const rawOut = Buffer.concat(stdoutChunks).toString('utf8').trim()
         const rawErr = Buffer.concat(stderrChunks).toString('utf8').trim()
         let parsed: unknown
         try {
           parsed = rawOut.length > 0 ? JSON.parse(rawOut) : null
-        } catch {
+        } catch (parseError: unknown) {
+          const reason = parseError instanceof Error ? parseError.message : String(parseError)
           finish(
             new SpatialPythonError(
               'PYTHON_INVALID_OUTPUT',
-              `Python worker produced invalid JSON (exit ${code ?? 'null'}): ${rawErr || rawOut.slice(0, 200)}`,
+              `Python worker produced invalid JSON (exit ${code ?? 'null'}, ${reason}): ${rawErr || rawOut.slice(0, 200)}`,
             ),
           )
           return
@@ -282,15 +342,13 @@ export function createSpatialPythonService(config: SpatialPythonConfig = {}): Sp
     }
   }
 
-  const close = (): void => {
-    for (const child of activeChildren) {
-      try {
-        child.kill('SIGKILL')
-      } catch {
-        // already exited cleanly
-      }
+  const close = async (): Promise<void> => {
+    closed = true
+    const entries = [...activeChildren.values()]
+    for (const entry of entries) {
+      entry.forceKill()
     }
-    activeChildren.clear()
+    await Promise.allSettled(entries.map(entry => entry.exitPromise))
   }
 
   return {

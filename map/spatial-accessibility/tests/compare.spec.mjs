@@ -181,3 +181,17 @@ test('the export is a fixed revision: identical inputs re-export identical recor
   assert.notEqual(other.comparisonDigest, outcomeA.comparisonDigest)
   assert.notEqual(projectComparison(other, 4).projection.contentRevision, exportA.contentRevision)
 })
+
+test('comparison publishes distinct artifact labels per option and preserves immutable option scores', async () => {
+  const labels = []
+  const outcome = await evaluateComparison(NO_CHECKS, compareInput({
+    publishArtifact: async (label) => {
+      labels.push(label)
+      return { ref: `art-${label}@v1` }
+    },
+  }))
+  assert.deepEqual(labels, ['coverage-baseline', 'coverage-opt-east', 'coverage-opt-north'])
+  assert.equal(outcome.baseline.artifacts?.[0]?.label ?? outcome.baseline.evidence.artifacts[0].label, 'coverage-baseline')
+  assert.equal(outcome.candidates[0].evidence.artifacts[0].label, 'coverage-opt-east')
+  assert.equal(outcome.candidates[1].evidence.artifacts[0].label, 'coverage-opt-north')
+})

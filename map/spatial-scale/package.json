@@ -24,7 +24,7 @@
     "watch": "tsdown --watch"
   },
   "dependencies": {
-    "@map-harness/spatial-storage": "workspace:^"
+    "@map-harness/spatial-storage": "workspace:*"
   },
   "files": [
     "lib/index.js",

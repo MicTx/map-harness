@@ -121,26 +121,39 @@ const wireOf = (layers = [annotationLayer, ordinaryLayer()]) => ({
 function occurrenceStub() {
   const calls = { draw: [], edit: [], cancels: 0 }
   let drawing = { status: 'idle', kind: null, lastError: null }
+  const listeners = new Set()
+  const notify = () => {
+    const snapshot = { ...drawing }
+    for (const listener of listeners) listener(snapshot)
+  }
   return {
     fail(code) {
       drawing = { ...drawing, status: 'idle', lastError: code }
+      notify()
     },
     calls,
     stub: {
       annotationDrawingState: () => drawing,
+      subscribeDrawingState(listener) {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+      },
       async startAnnotationDrawing(kind) {
         calls.draw.push(kind)
         drawing = { status: 'drawing', kind, lastError: null }
+        notify()
         return 'started'
       },
       async startAnnotationEditing(featureId, geometry, expectedUpdatedAt) {
         calls.edit.push({ featureId, geometry, expectedUpdatedAt })
         drawing = { status: 'editing', kind: null, lastError: null }
+        notify()
         return 'started'
       },
       cancelAnnotationDrawing() {
         calls.cancels += 1
         drawing = { status: 'idle', kind: null, lastError: null }
+        notify()
         return true
       },
     },
@@ -254,8 +267,13 @@ test('a dialog-edited annotation saves text, style, geometry, delete, undo, and 
     geometry: annotationLayer.data.features[0].geometry,
     expectedUpdatedAt: '2026-11-04T00:00:00.000Z',
   }])
+  assert.equal(dom.window.document.querySelector('[data-map-annotation-dialog]'), null,
+    'starting geometry edit dismisses the annotation dialog so the map is unobstructed')
   await click(dom, byText(container, t('panel.annotation.cancel')))
+  await flush()
 
+  await click(dom, container.querySelectorAll('[data-map-annotation-row] [data-map-panel-name]')[0])
+  await flush()
   await click(dom, dom.window.document.querySelector('[aria-label^="Delete annotation Site A"]'))
   await click(dom, byText(dom.window.document, t('panel.annotation.deleteConfirm.button')))
   await flush()
@@ -294,7 +312,6 @@ test('drawing failures render an alert and do not look successful', async tConte
   await click(dom, byText(container, t('panel.annotation.kind.point')))
   await flush()
   occurrence.fail('submit-failed')
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 120)) })
   await flush()
   const alert = container.querySelector('[data-map-panel-annotations] [role="alert"]')
   assert.equal(alert.textContent, t('panel.annotation.error.submit-failed'))

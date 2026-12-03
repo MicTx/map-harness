@@ -7,15 +7,30 @@ install_root=
 next=
 for argument do
   if [ -n "$next" ]; then
-    [ -z "$install_root" ] || exit 2
+    case "$argument" in ''|--*) echo "uninstall-map: --install-root needs a value." >&2; exit 2 ;; esac
+    [ -z "$install_root" ] || { echo "uninstall-map: duplicate --install-root." >&2; exit 2; }
     install_root=$argument
     next=
-  elif [ "$argument" = "--install-root" ]; then
-    [ -z "$install_root" ] || exit 2
-    next=1
+  else
+    case "$argument" in
+      --install-root)
+        [ -z "$install_root" ] || { echo "uninstall-map: duplicate --install-root." >&2; exit 2; }
+        next=1
+        ;;
+      --install-root=*)
+        [ -z "$install_root" ] || { echo "uninstall-map: duplicate --install-root." >&2; exit 2; }
+        val=${argument#--install-root=}
+        case "$val" in ''|--*) echo "uninstall-map: --install-root needs a value." >&2; exit 2 ;; esac
+        install_root=$val
+        ;;
+    esac
   fi
 done
 [ -z "$next" ] || { echo "uninstall-map: --install-root needs a value." >&2; exit 2; }
+if [ -n "$install_root" ] && [ -L "$install_root" ]; then
+  echo "uninstall-map: installation root is linked." >&2
+  exit 87
+fi
 if [ -n "$install_root" ] && [ -f "$install_root/map-harness" ] && [ ! -L "$install_root/map-harness" ]; then
   exec "$install_root/map-harness" manage uninstall "$@"
 fi

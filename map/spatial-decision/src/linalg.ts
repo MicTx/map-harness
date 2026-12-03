@@ -28,7 +28,11 @@ export interface OlsFit {
   readonly rSquared: number
 }
 
-/** Drop rows any of the read columns left undefined or non-numeric. */
+/**
+ * Drop rows any of the read columns left undefined or non-numeric.
+ * @param value - unknown candidate value.
+ * @returns `true` when `value` is a finite number.
+ */
 export function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
@@ -43,6 +47,9 @@ export function isFiniteNumber(value: unknown): value is number {
  */
 export function solveLinear(a: readonly (readonly number[])[], b: readonly number[]): number[] | undefined {
   const n = b.length
+  if (n === 0 || a.length !== n || a.some(row => row.length !== n || row.some(v => !isFiniteNumber(v))) || b.some(v => !isFiniteNumber(v))) {
+    return undefined
+  }
   const m = a.map((row, i) => [...row, b[i] as number])
   for (let col = 0; col < n; col++) {
     let pivot = col
@@ -79,10 +86,12 @@ export function solveLinear(a: readonly (readonly number[])[], b: readonly numbe
 
 /**
  * Invert one small square matrix by Gauss–Jordan elimination.
- * @returns the inverse, or `undefined` for a singular matrix.
+ * @param a - square matrix to invert.
+ * @returns the inverse, or `undefined` for a singular or malformed matrix.
  */
 export function invertMatrix(a: readonly (readonly number[])[]): number[][] | undefined {
   const n = a.length
+  if (n === 0 || a.some(row => row.length !== n || row.some(v => !isFiniteNumber(v)))) return undefined
   const m = a.map((row, i) => [...row, ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))])
   for (let col = 0; col < n; col++) {
     let pivot = col
@@ -128,7 +137,10 @@ export function invertMatrix(a: readonly (readonly number[])[]): number[][] | un
 export function olsFit(X: readonly (readonly number[])[], y: readonly number[]): OlsFit | undefined {
   const n = y.length
   const p = X[0]?.length ?? 0
-  if (n === 0 || p === 0) return undefined
+  if (n === 0 || p === 0 || X.length !== n) return undefined
+  if (y.some(v => !isFiniteNumber(v)) || X.some(row => row.length !== p || row.some(v => !isFiniteNumber(v)))) {
+    return undefined
+  }
   const xtx: number[][] = Array.from({ length: p }, () => new Array<number>(p).fill(0))
   const xty: number[] = new Array<number>(p).fill(0)
   for (let i = 0; i < n; i++) {
@@ -169,7 +181,13 @@ export function olsFit(X: readonly (readonly number[])[], y: readonly number[]):
   }
 }
 
-/** The regularized incomplete beta function I_x(a, b) by the continued fraction (Numerical Recipes form). */
+/**
+ * The regularized incomplete beta function I_x(a, b) by the continued fraction (Numerical Recipes form).
+ * @param a - first shape parameter (> 0).
+ * @param b - second shape parameter (> 0).
+ * @param x - evaluation point in [0, 1].
+ * @returns the regularized incomplete beta value in [0, 1].
+ */
 export function betainc(a: number, b: number, x: number): number {
   if (x <= 0) return 0
   if (x >= 1) return 1
@@ -216,7 +234,11 @@ function betacf(a: number, b: number, x: number): number {
   return h
 }
 
-/** The natural log of the gamma function (Lanczos, g=7, n=9). */
+/**
+ * The natural log of the gamma function (Lanczos, g=7, n=9).
+ * @param z - positive real argument.
+ * @returns natural logarithm of Gamma(z).
+ */
 export function logGamma(z: number): number {
   const g = [
     0.99999999999980993, 676.5203681218851, -1259.1392167224028,
@@ -235,7 +257,12 @@ export function logGamma(z: number): number {
   return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(x)
 }
 
-/** The Student-t CDF at `t` with `df` degrees of freedom. */
+/**
+ * The Student-t CDF at `t` with `df` degrees of freedom.
+ * @param t - t-statistic value.
+ * @param df - positive degrees of freedom.
+ * @returns cumulative probability P(T <= t).
+ */
 export function tCdf(t: number, df: number): number {
   const x = df / (df + t * t)
   const tail = 0.5 * betainc(df / 2, 0.5, x)
@@ -250,6 +277,9 @@ export function tCdf(t: number, df: number): number {
  * @returns the quantile value.
  */
 export function tQuantile(p: number, df: number): number {
+  if (!Number.isFinite(p) || p <= 0 || p >= 1 || !Number.isFinite(df) || df <= 0) {
+    throw new RangeError('tQuantile requires finite p in (0, 1) and finite df > 0')
+  }
   let lo = -1e4
   let hi = 1e4
   for (let i = 0; i < 200; i++) {
@@ -288,9 +318,17 @@ export function normalQuantile(p: number): number {
   return numerator * q / denominator
 }
 
-/** The Pearson correlation of two equal-length samples; `undefined` when either side is constant. */
+/**
+ * The Pearson correlation of two equal-length samples; `undefined` when either side is constant or inputs are invalid.
+ * @param x - first numeric sample.
+ * @param y - second numeric sample of equal length.
+ * @returns Pearson correlation coefficient, or `undefined` when undefined.
+ */
 export function pearson(x: readonly number[], y: readonly number[]): number | undefined {
   const n = x.length
+  if (n === 0 || n !== y.length || x.some(v => !isFiniteNumber(v)) || y.some(v => !isFiniteNumber(v))) {
+    return undefined
+  }
   const mx = x.reduce((s, v) => s + v, 0) / n
   const my = y.reduce((s, v) => s + v, 0) / n
   let sxy = 0
@@ -309,6 +347,7 @@ export function pearson(x: readonly number[], y: readonly number[]): number | un
 
 /**
  * Average-tie ranks of one sample (rank 1 = smallest).
+ * @param values - numeric values to rank.
  * @returns the ranks in input order.
  */
 export function averageRanks(values: readonly number[]): number[] {
@@ -327,7 +366,15 @@ export function averageRanks(values: readonly number[]): number[] {
   return ranks
 }
 
-/** The Spearman rank correlation of two samples; `undefined` when either side is constant. */
+/**
+ * The Spearman rank correlation of two samples; `undefined` when either side is constant.
+ * @param x - first numeric sample.
+ * @param y - second numeric sample of equal length.
+ * @returns Spearman rank correlation coefficient, or `undefined` when undefined.
+ */
 export function spearman(x: readonly number[], y: readonly number[]): number | undefined {
+  if (x.length === 0 || x.length !== y.length || x.some(v => !isFiniteNumber(v)) || y.some(v => !isFiniteNumber(v))) {
+    return undefined
+  }
   return pearson(averageRanks(x), averageRanks(y))
 }

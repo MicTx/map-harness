@@ -49,13 +49,31 @@ import {
 /** The tool session a catalog tool requires (inferred; no extra package dep). */
 export type ToolSession = NonNullable<ToolRunContext['agent']>['session']
 
-/** Resolve the calling agent's session; every catalog tool requires an agent caller. */
+/**
+ * Resolve the calling agent's session; every catalog tool requires an agent caller.
+ * @param exec - tool run context carrying the calling agent.
+ * @returns the active agent session.
+ * @throws {SpatialError} when no agent session caller is present.
+ */
 export function sessionOf(exec: ToolRunContext): ToolSession {
   const session = exec.agent?.session
   if (session === undefined || typeof session.id !== 'string') {
-    throw new Error('catalog tools require an agent session caller')
+    throw new SpatialError('INVALID_ARGUMENT', 'catalog tools require an agent session caller')
   }
   return session
+}
+
+/**
+ * Validate a `retry_of` call-sequence argument as a non-negative integer.
+ * @param retryOf - raw `retry_of` parameter value.
+ * @returns the validated integer call sequence.
+ * @throws {SpatialError} with `INVALID_ARGUMENT` when `retryOf` is not a non-negative integer.
+ */
+export function assertValidRetryOf(retryOf: unknown): number {
+  if (typeof retryOf !== 'number' || !Number.isInteger(retryOf) || retryOf < 0) {
+    throw new SpatialError('INVALID_ARGUMENT', 'retry_of must be a non-negative integer call seq')
+  }
+  return retryOf
 }
 
 /**
@@ -64,6 +82,8 @@ export function sessionOf(exec: ToolRunContext): ToolSession {
  * this binds the agent caller's session id to its per-session store view.
  * Every subsequent call on the returned view reads and writes only that
  * conversation's database.
+ * @param exec - tool run context carrying the calling agent.
+ * @returns the caller's session-scoped spatial catalog handle.
  */
 export function catalogServiceOf(exec: ToolRunContext): SessionSpatialCatalog {
   const catalog = serviceOf<SpatialCatalogService>(exec, 'spatialCatalog')
@@ -95,6 +115,11 @@ export type PublishToolName = 'catalog_register' | 'catalog_merge' | 'data_impor
  * the catalog projection's pending entries. Publish tools without that
  * pairing cannot cite an honest `sourceCallSeq`, so they fail loud instead of
  * publishing.
+ * @param exec - tool run context carrying call id and abort signal.
+ * @param service - caller's session-scoped spatial catalog service.
+ * @param session - active agent session.
+ * @param name - expected publishing tool name.
+ * @returns the accepted pending publish call record.
  */
 export function requirePendingPublish(
   exec: ToolRunContext,
@@ -171,11 +196,12 @@ export const catalogRegister = defineTool({
     }
     const pending = requirePendingPublish(exec, catalog, session as unknown as Session, 'catalog_register')
     if (retryOf !== undefined) {
+      const validatedRetryOf = assertValidRetryOf(retryOf)
       // retryOf returns the original publication as-is: the source path is
       // never re-read and a missing record is a loud refusal, not a recompute.
-      const published = await catalog.lookupPublication('register', retryOf)
+      const published = await catalog.lookupPublication('register', validatedRetryOf)
       if (published === undefined) {
-        throw new CatalogError('CATALOG_OPERATION_NOT_PUBLISHED', `call seq ${retryOf} has no published registration in this session`)
+        throw new CatalogError('CATALOG_OPERATION_NOT_PUBLISHED', `call seq ${validatedRetryOf} has no published registration in this session`)
       }
       const { resource } = await catalog.readResourceBytes(published.resultRef, publishDomain, MAX_REGISTER_BYTES)
       return {
@@ -358,12 +384,13 @@ export const catalogMerge = defineTool({
     }
     const pending = requirePendingPublish(exec, catalog, session as Session, 'catalog_merge')
     if (retryOf !== undefined) {
+      const validatedRetryOf = assertValidRetryOf(retryOf)
       if (refs !== undefined) {
         throw new SpatialError('INVALID_ARGUMENT', 'retry_of is mutually exclusive with refs')
       }
-      const published = await catalog.lookupPublication('register', retryOf)
+      const published = await catalog.lookupPublication('register', validatedRetryOf)
       if (published === undefined) {
-        throw new CatalogError('CATALOG_OPERATION_NOT_PUBLISHED', `call seq ${retryOf} has no published registration in this session`)
+        throw new CatalogError('CATALOG_OPERATION_NOT_PUBLISHED', `call seq ${validatedRetryOf} has no published registration in this session`)
       }
       const { resource } = await catalog.readResourceBytes(published.resultRef, publishDomain, MAX_REGISTER_BYTES)
       return {

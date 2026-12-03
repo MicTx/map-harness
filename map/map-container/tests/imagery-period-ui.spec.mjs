@@ -12,6 +12,14 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const uiPrimitivesRequire = createRequire(new URL('../../../packages/client/ui-primitives/package.json', import.meta.url))
 let createRootFn
 const createRoot = (...args) => (createRootFn ??= uiPrimitivesRequire('react-dom/client').createRoot)(...args)
+const baselineDom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: false })
+for (const name of [
+  'window', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLButtonElement',
+  'Element', 'Node', 'Text', 'Comment', 'DocumentFragment', 'Document', 'Event', 'MouseEvent', 'FocusEvent', 'InputEvent',
+  'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame',
+]) {
+  Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: name === 'window' ? baselineDom.window : baselineDom.window[name] })
+}
 const importClient = specifier => tsImport(specifier, { parentURL: import.meta.url, tsconfig: new URL('../tsconfig.json', import.meta.url).pathname })
 const { ImageryResourcePanel } = await importClient('../src/client/LayerPanel.tsx')
 const { createMapSourceCatalog } = await importClient('../src/sources.ts')
@@ -349,4 +357,134 @@ test('the recent dialog controls opacity while the eye controls visibility', asy
   await click(rowOf(dom.container, 'recent').querySelector('[data-map-panel-eye]'))
   await flush()
   assert.equal(submitted.at(-1).change.display.recentVisible, false)
+})
+
+test('BasemapSection reflects sourceStatus loading/error, enforces sourceCanChange=false, switches base/labels, and toggles/clears early imagery', async tContext => {
+  const dom = installDom(tContext)
+  const submitted = []
+  const configuredCatalog = createMapSourceCatalog(
+    { credentials: { tianditu: { type: 'query', parameter: 'tk', env: 'TIANDITU_API_KEY' } }, presets: { 'tianditu-img-w': { credentialRef: 'tianditu' }, 'tianditu-cia-w': { credentialRef: 'tianditu' } } },
+    'allow',
+    { TIANDITU_API_KEY: 'test-key' },
+  )
+  const configuredPage = {
+    schemaVersion: 1,
+    catalogVersion: 'fixture',
+    canChange: true,
+    context: { provider: null, at: null, zoom: null },
+    sources: configuredCatalog.list().sources,
+    nextCursor: null,
+  }
+  const root = createRoot(dom.container)
+  dom.roots.push(root)
+
+  // 1. sourceStatus === 'loading'
+  await act(async () => {
+    root.render(createElement(ImageryResourcePanel, {
+      ...propsOf(submitted, { useResource: () => ({ status: 'loading', value: undefined, failure: undefined }) }),
+      open: true,
+    }))
+  })
+  assert.equal(dom.container.querySelector('[data-map-panel-sources] > small')?.textContent, t('panel.source.loading'))
+  assert.equal(dom.container.querySelector('[data-map-panel-sources] [role="alert"]'), null)
+
+  // 2. sourceStatus === 'error'
+  await act(async () => {
+    root.render(createElement(ImageryResourcePanel, {
+      ...propsOf(submitted, { useResource: () => ({ status: 'error', value: undefined, failure: new Error('unavailable') }) }),
+      open: true,
+    }))
+  })
+  assert.equal(dom.container.querySelector('[data-map-panel-sources] > small[role="alert"]')?.textContent, t('panel.source.error'))
+
+  // 3. sourceCanChange === false disables eye controls and selects
+  await act(async () => {
+    root.render(createElement(ImageryResourcePanel, {
+      ...propsOf(submitted, { useResource: () => ({ status: 'live', value: { ...configuredPage, canChange: false }, failure: undefined }) }),
+      open: true,
+    }))
+  })
+  assert.equal(rowOf(dom.container, 'labels').querySelector('[data-map-panel-eye]').disabled, true)
+  assert.equal(rowOf(dom.container, 'recent').querySelector('[data-map-panel-eye]').disabled, true)
+  await openDialog(dom.container, 'labels')
+  assert.equal(dom.window.document.querySelector('[data-map-panel-source="labels"]').disabled, true)
+  await closeDialog(dom)
+  await openDialog(dom.container, 'recent')
+  assert.equal(dom.window.document.querySelector('[data-map-panel-source="base"]').disabled, true)
+  assert.equal(dom.window.document.querySelector('[data-map-imagery-opacity]').disabled, true)
+  await closeDialog(dom)
+
+  // 4. Switching base preserves compatible labels and clears incompatible labels; switching labels updates selection
+  const compatWire = {
+    ...wire(),
+    basemap: configuredCatalog.selection('esri-world-imagery', 'tianditu-cia-w').value,
+  }
+  await act(async () => {
+    root.render(createElement(ImageryResourcePanel, {
+      ...propsOf(submitted, {
+        wire: compatWire,
+        useResource: () => ({ status: 'live', value: configuredPage, failure: undefined }),
+      }),
+      open: true,
+    }))
+  })
+  await openDialog(dom.container, 'recent')
+  const baseSelect = dom.window.document.querySelector('[data-map-panel-source="base"]')
+  const selectSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set
+  await act(async () => {
+    selectSetter.call(baseSelect, 'tianditu-img-w')
+    baseSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+  })
+  await flush()
+  assert.equal(submitted.at(-1).change.op, 'set-basemap')
+  assert.equal(submitted.at(-1).change.selection.basemap.id, 'tianditu-img-w')
+  assert.equal(submitted.at(-1).change.selection.labels?.id, 'tianditu-cia-w', 'compatible label is kept across basemap switch')
+
+  await act(async () => {
+    selectSetter.call(baseSelect, 'osm-standard')
+    baseSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+  })
+  await flush()
+  assert.equal(submitted.at(-1).change.op, 'set-basemap')
+  assert.equal(submitted.at(-1).change.selection.basemap.id, 'osm-standard')
+  assert.equal(submitted.at(-1).change.selection.labels, null, 'incompatible label is cleared when switching to osm-standard')
+  await closeDialog(dom)
+
+  await openDialog(dom.container, 'labels')
+  const labelSelect = dom.window.document.querySelector('[data-map-panel-source="labels"]')
+  await act(async () => {
+    selectSetter.call(labelSelect, 'esri-world-boundaries-places')
+    labelSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+  })
+  await flush()
+  assert.equal(submitted.at(-1).change.op, 'set-basemap')
+  assert.equal(submitted.at(-1).change.selection.labels?.id, 'esri-world-boundaries-places')
+  await closeDialog(dom)
+
+  // 5. Early imagery eye toggle and clear when earlySource !== null
+  const harness = catalogHarness(catalogResponse(catalogBody([10, '2014-02-20', 'a'])))
+  tContext.after(() => harness.owner.dispose())
+  await act(async () => {
+    root.render(createElement(ImageryResourcePanel, {
+      ...propsOf(submitted, {
+        wire: { ...wire(), imageryDisplay: display({ earlySource: early, earlyVisible: true, recentOpacity: 0.5 }) },
+        waybackCatalog: harness.owner,
+        useResource: () => ({ status: 'live', value: configuredPage, failure: undefined }),
+      }),
+      open: true,
+    }))
+  })
+  const earlyEye = rowOf(dom.container, 'early').querySelector('[data-map-panel-eye]')
+  assert.equal(earlyEye.disabled, false)
+  await click(earlyEye)
+  await flush()
+  assert.equal(submitted.at(-1).change.op, 'set-imagery-display')
+  assert.equal(submitted.at(-1).change.display.earlyVisible, false)
+  assert.equal(submitted.at(-1).change.display.recentOpacity, 0.5)
+
+  await openEarly(dom.container)
+  await selectRelease(dom, '')
+  assert.equal(submitted.at(-1).change.op, 'set-imagery-display')
+  assert.equal(submitted.at(-1).change.display.earlySource, null)
+  assert.equal(submitted.at(-1).change.display.earlyVisible, false)
 })

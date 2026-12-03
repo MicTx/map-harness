@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -10,8 +10,9 @@ import { verifyWebPackage } from '../bin/web-onboarding.mjs'
 const repo = join(import.meta.dirname, '../..')
 const sha = value => createHash('sha256').update(value).digest('hex')
 
-function fixture(name = 'map-web-launcher') {
+function fixture(t, name = 'map-web-launcher') {
   const root = mkdtempSync(join(tmpdir(), `${name}-`))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
   const target = 'mac-arm64'
   const directory = join(root, target)
   mkdirSync(directory)
@@ -66,8 +67,8 @@ function launch(root, args = ['--no-open', '--port', '6425'], environment = {}) 
   })
 }
 
-test('the POSIX launcher dispatches manage directly and forwards every other argument through onboarding', () => {
-  const item = fixture('map-web-launcher-manage')
+test('the POSIX launcher dispatches manage directly and forwards every other argument through onboarding', (t) => {
+  const item = fixture(t, 'map-web-launcher-manage')
   const managed = launch(item.root, ['manage', 'status', '--json'])
   assert.equal(managed.status, 0, managed.stderr)
   assert.deepEqual(managed.stdout.trim().split('\n'), ['service', 'manage', 'status', '--json'])
@@ -75,8 +76,8 @@ test('the POSIX launcher dispatches manage directly and forwards every other arg
   assert.deepEqual(web.stdout.trim().split('\n'), ['service', '--web-onboarding', '--no-open', '--port', '6425'])
 })
 
-test('the POSIX launcher verifies every package file and forwards Web arguments without Node', () => {
-  const item = fixture()
+test('the POSIX launcher verifies every package file and forwards Web arguments without Node', (t) => {
+  const item = fixture(t)
   const result = launch(item.root, ['--no-onboarding', '--no-open', '--port', '6425'])
   assert.equal(result.status, 0, result.stderr)
   assert.deepEqual(result.stdout.trim().split('\n'), ['service', '--web-onboarding', '--no-onboarding', '--no-open', '--port', '6425'])
@@ -85,8 +86,8 @@ test('the POSIX launcher verifies every package file and forwards Web arguments 
   assert.doesNotMatch(source, /python|node|npm|pnpm|\bdsh\b/iu)
 })
 
-test('the POSIX launcher ignores install sidecars and fails closed on ambiguous services', () => {
-  const item = fixture('map-web-launcher-sidecar')
+test('the POSIX launcher ignores install sidecars and fails closed on ambiguous services', (t) => {
+  const item = fixture(t, 'map-web-launcher-sidecar')
   try {
     writeFileSync(join(item.root, item.target, 'map-install-manifest.json'), '{}\n')
     assert.equal(launch(item.root).status, 0)
@@ -97,93 +98,116 @@ test('the POSIX launcher ignores install sidecars and fails closed on ambiguous 
   } finally { rmSync(item.root, { recursive: true, force: true }) }
 })
 
-test('the POSIX wrapper only selects a native service and leaves validation to it', () => {
-  const item = fixture('map-web-launcher-bad-json')
+test('the POSIX wrapper only selects a native service and leaves validation to it', (t) => {
+  const item = fixture(t, 'map-web-launcher-bad-json')
   writeFileSync(join(item.root, 'web-service-manifest.json'), '{broken\n')
   assert.equal(launch(item.root).status, 0)
 
-  const missing = fixture('map-web-launcher-missing-manifest')
+  const missing = fixture(t, 'map-web-launcher-missing-manifest')
   rmSync(join(missing.root, 'web-service-manifest.json'))
   assert.equal(launch(missing.root).status, 0)
 })
 
-test('the POSIX wrapper never invokes Python, including missing manifests', () => {
-  const item = fixture('map-web-launcher-no-python')
+test('the POSIX wrapper never invokes Python, including missing manifests', (t) => {
+  const item = fixture(t, 'map-web-launcher-no-python')
   rmSync(join(item.root, 'web-service-manifest.json'))
   writeFileSync(item.service, '#!/bin/sh\nprintf \'%s\\n\' "$@"\n')
   chmodSync(item.service, 0o755)
   assert.equal(launch(item.root, []).stdout.trim(), '--web-onboarding')
 })
 
-test('native verification rejects missing or malformed manifests', async () => {
-  const item = fixture('map-web-launcher-bad-json')
+test('native verification rejects missing or malformed manifests', async (t) => {
+  const item = fixture(t, 'map-web-launcher-bad-json')
   writeFileSync(join(item.root, 'web-service-manifest.json'), '{broken\n')
   await assert.rejects(() => verifyWebPackage(item.root), /invalid web-service manifest/u)
   rmSync(join(item.root, 'web-service-manifest.json'))
   await assert.rejects(() => verifyWebPackage(item.root), /No such file|invalid web-service manifest/u)
 })
 
-test('native verification rejects wrong targets, versions, files and digests', async () => {
-  const wrongTarget = fixture('map-web-launcher-target')
+test('native verification rejects wrong targets, versions, files and digests', async (t) => {
+  const wrongTarget = fixture(t, 'map-web-launcher-target')
   wrongTarget.writeManifest({ supportedTargets: ['win-x64'], unsupportedTargets: [] })
   await assert.rejects(() => verifyWebPackage(wrongTarget.root), /does not support mac-arm64/u)
-  const wrongVersion = fixture('map-web-launcher-version')
+  const wrongVersion = fixture(t, 'map-web-launcher-version')
   const record = JSON.parse(readFileSync(wrongVersion.buildRecordPath, 'utf8'))
   record.version = '0.1.12'
   writeFileSync(wrongVersion.buildRecordPath, JSON.stringify(record, null, 2) + '\n')
   await assert.rejects(() => verifyWebPackage(wrongVersion.root), /build record does not match/u)
-  const missing = fixture('map-web-launcher-missing-file')
+  const missing = fixture(t, 'map-web-launcher-missing-file')
   rmSync(missing.license)
   await assert.rejects(() => verifyWebPackage(missing.root), /missing package file/u)
-  const changed = fixture('map-web-launcher-changed')
+  const changed = fixture(t, 'map-web-launcher-changed')
   writeFileSync(changed.license, 'changed license\n')
   await assert.rejects(() => verifyWebPackage(changed.root), /verification failed for LICENSE/u)
 })
 
-test('native verification rejects duplicates, helpers and lost executable bits', async () => {
-  const duplicate = fixture('map-web-launcher-duplicate')
+test('native verification rejects duplicates, helpers and lost executable bits', async (t) => {
+  const duplicate = fixture(t, 'map-web-launcher-duplicate')
   duplicate.writeManifest({ files: [...duplicate.entries, duplicate.entries.find(row => row.role === 'service')] })
   await assert.rejects(() => verifyWebPackage(duplicate.root), /duplicate manifest file/u)
-  const helper = fixture('map-web-launcher-helper')
+  const helper = fixture(t, 'map-web-launcher-helper')
   const record = JSON.parse(readFileSync(helper.buildRecordPath, 'utf8'))
   record.resources.rg.sha256 = '0'.repeat(64)
   writeFileSync(helper.buildRecordPath, JSON.stringify(record, null, 2) + '\n')
   await assert.rejects(() => verifyWebPackage(helper.root), /build record does not match|helper rg does not match|verification failed/u)
-  const permission = fixture('map-web-launcher-permission')
+  const permission = fixture(t, 'map-web-launcher-permission')
   chmodSync(permission.helper, 0o644)
   await assert.rejects(() => verifyWebPackage(permission.root), /not executable/u)
 })
 
-test('the POSIX wrapper does not duplicate native validation', () => {
-  const wrongTarget = fixture('map-web-launcher-target')
+test('the POSIX wrapper does not duplicate native validation', (t) => {
+  const wrongTarget = fixture(t, 'map-web-launcher-target')
   wrongTarget.writeManifest({ supportedTargets: ['win-x64'], unsupportedTargets: [] })
   assert.equal(launch(wrongTarget.root).status, 0)
 
-  const wrongVersion = fixture('map-web-launcher-version')
+  const wrongVersion = fixture(t, 'map-web-launcher-version')
   const record = JSON.parse(readFileSync(wrongVersion.buildRecordPath, 'utf8'))
   record.version = '0.1.12'
   writeFileSync(wrongVersion.buildRecordPath, JSON.stringify(record, null, 2) + '\n')
   assert.equal(launch(wrongVersion.root).status, 0)
 
-  const missingFile = fixture('map-web-launcher-missing-file')
+  const missingFile = fixture(t, 'map-web-launcher-missing-file')
   rmSync(missingFile.license)
   assert.equal(launch(missingFile.root).status, 0)
 
-  const changed = fixture('map-web-launcher-changed')
+  const changed = fixture(t, 'map-web-launcher-changed')
   writeFileSync(changed.license, 'changed license\n')
   assert.equal(launch(changed.root).status, 0)
 })
 
-test('the POSIX wrapper leaves duplicate and helper checks to the native verifier', () => {
-  const duplicate = fixture('map-web-launcher-duplicate')
+test('the POSIX wrapper leaves duplicate and helper checks to the native verifier', (t) => {
+  const duplicate = fixture(t, 'map-web-launcher-duplicate')
   duplicate.writeManifest({ files: [...duplicate.entries, duplicate.entries.find(row => row.role === 'service')] })
   assert.equal(launch(duplicate.root).status, 0)
 
-  const helperMismatch = fixture('map-web-launcher-helper')
+  const helperMismatch = fixture(t, 'map-web-launcher-helper')
   const record = JSON.parse(readFileSync(helperMismatch.buildRecordPath, 'utf8'))
   record.resources.rg.sha256 = '0'.repeat(64)
   writeFileSync(helperMismatch.buildRecordPath, JSON.stringify(record, null, 2) + '\n')
   assert.equal(launch(helperMismatch.root).status, 0)
+})
+
+test('start-web.sh supports Linux:arm64 and resolves physical script directory via pwd -P', { skip: process.platform === 'win32' ? 'POSIX launcher execution' : false }, (t) => {
+  const item = fixture(t, 'map-web-launcher-arm64')
+  const linuxDir = join(item.root, 'linux-arm64')
+  mkdirSync(linuxDir, { recursive: true })
+  const svc = join(linuxDir, 'map-harness')
+  writeFileSync(svc, '#!/bin/sh\nprintf "linux-arm64:%s\\n" "$*"\n', { mode: 0o755 })
+  writeFileSync(join(linuxDir, 'map-harness.json'), '{}\n')
+
+  const linkDir = join(item.root, 'linked')
+  symlinkSync(item.root, linkDir, 'dir')
+  const binDir = join(item.root, 'fake-bin')
+  mkdirSync(binDir)
+  writeFileSync(join(binDir, 'uname'), '#!/bin/sh\nif [ "${1:-}" = "-s" ]; then echo Linux; else echo arm64; fi\n', { mode: 0o755 })
+
+  const result = spawnSync(join(linkDir, 'start-web.sh'), ['--no-open'], {
+    encoding: 'utf8',
+    env: { PATH: `${binDir}:/usr/bin:/bin` },
+    timeout: 30000,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout.trim(), 'linux-arm64:--web-onboarding --no-open')
 })
 
 test('Windows launchers use PowerShell and preserve CRLF or LF conventions', () => {

@@ -169,3 +169,80 @@ test('difference-in-differences recovers the hand-computed delta with the Welch 
   // Incomplete panel units are named, never silently filled.
   assert.equal(detail.unitsDropped, 0)
 })
+
+test('DiD drops NaN covariates, non-primitive units, duplicate panel rows, non-finite coords, and <2 treated units', async () => {
+  const rows = []
+  for (let unit = 0; unit < 8; unit++) {
+    const treated = unit < 4
+    rows.push({
+      id: `${unit}-pre`,
+      coordinates: [116 + unit * 0.01, 39],
+      values: { outcome: 100, income: unit % 2 },
+      marks: { policy: treated, period: 'pre', district: `d${unit}` },
+    })
+    rows.push({
+      id: `${unit}-post`,
+      coordinates: [116 + unit * 0.01, 39],
+      values: { outcome: treated ? 110 : 102, income: unit % 2 },
+      marks: { policy: treated, period: 'post', district: `d${unit}` },
+    })
+  }
+  // Add a NaN-covariate pre row, duplicate pre row for d0, non-primitive unit, and NaN coordinates.
+  rows.push(
+    { id: 'nan-cov-pre', coordinates: [116, 39], values: { outcome: 100, income: Number.NaN }, marks: { policy: true, period: 'pre', district: 'd-nan' } },
+    { id: 'nan-cov-post', coordinates: [116, 39], values: { outcome: 110, income: 0 }, marks: { policy: true, period: 'post', district: 'd-nan' } },
+    { id: 'dup-pre', coordinates: [116, 39], values: { outcome: 999, income: 99 }, marks: { policy: true, period: 'pre', district: 'd0' } },
+    { id: 'obj-unit', coordinates: [116, 39], values: { outcome: 100, income: 1 }, marks: { policy: true, period: 'pre', district: { bad: true } } },
+    { id: 'bad-coord', coordinates: [Number.NaN, 39], values: { outcome: 100, income: 1 }, marks: { policy: true, period: 'pre', district: 'd-bad' } },
+  )
+  const evidence = await computeEffect(rows, {
+    ...baseSpec,
+    design: 'difference-in-differences',
+    periodField: 'period',
+    preValue: 'pre',
+    postValue: 'post',
+    unitField: 'district',
+    interferenceBandMeters: 500,
+    intervalLevel: 0.9,
+  }, publish)
+  assert.equal(evidence.status, 'succeeded')
+  assert.equal(evidence.accounting.droppedByReason['duplicate-panel-row'], 1)
+  assert.equal(evidence.accounting.droppedByReason['invalid-coordinates'], 1)
+  assert.ok((evidence.accounting.droppedByReason['missing-fields'] ?? 0) >= 2)
+  // Duplicate d0 pre row must not overwrite d0's original outcome (100).
+  assert.equal(evidence.did?.treatedDeltaMean, 10)
+  // Zero variance yields finite df = nT + nC - 2 = 6 and collapsed interval.
+  assert.equal(evidence.interval?.df, 6)
+  assert.equal(evidence.interval?.low, evidence.interval?.estimate)
+  assert.equal(evidence.interval?.high, evidence.interval?.estimate)
+
+  // Only 1 treated unit out of 8 total -> too-few-valid-rows.
+  const oneTreated = []
+  for (let unit = 0; unit < 8; unit++) {
+    const treated = unit === 0
+    for (const period of ['pre', 'post']) {
+      oneTreated.push({
+        id: `ot-${unit}-${period}`,
+        coordinates: [116 + unit * 0.01, 39],
+        values: { outcome: 10, income: unit % 2 },
+        marks: { policy: treated, period, district: `ot${unit}` },
+      })
+    }
+  }
+  const refused = await computeEffect(oneTreated, {
+    ...baseSpec,
+    design: 'difference-in-differences',
+    periodField: 'period',
+    preValue: 'pre',
+    postValue: 'post',
+    unitField: 'district',
+  }, publish)
+  assert.equal(refused.status, 'not_applicable')
+  assert.equal(refused.notApplicableReason, 'too-few-valid-rows')
+
+  // Cross-sectional rejects non-finite coordinates.
+  const crossBad = adjustmentRows({})
+  crossBad[0] = { ...crossBad[0], coordinates: [Number.NaN, 39] }
+  const crossEv = await computeEffect(crossBad, { ...baseSpec, design: 'covariate-adjustment' }, publish)
+  assert.equal(crossEv.accounting.droppedByReason['invalid-coordinates'], 1)
+})

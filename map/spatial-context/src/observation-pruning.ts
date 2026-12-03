@@ -59,6 +59,7 @@ export interface ObservationPruningSummary {
 interface ObservationEntry {
   readonly seq: SessionSeq
   readonly observationId: string
+  readonly imageIndexes: readonly number[]
   offloaded?: boolean
 }
 
@@ -69,7 +70,13 @@ interface PruningCursor {
   activeComparisonIds: readonly [string, string] | undefined
 }
 
-const pruningCursors = new WeakMap<Session, PruningCursor>()
+/** Per-context incremental cursor tracker for {@link pruneSupersededObservationImages}. */
+export interface ObservationPruningTracker {
+  /** Advance cursors for one session and offload superseded observation images. */
+  prune(session: Session, config: ResolvedObservationPruningConfig): ObservationPruningSummary
+  /** Drop all retained per-session cursors when the owning plugin disposes. */
+  clear(): void
+}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -87,10 +94,10 @@ function collectUnOffloadedImageIndexes(content: readonly ContentBlock[]): numbe
   return indexes
 }
 
-function advanceCursor(session: Session): PruningCursor {
+function advanceCursor(cursors: WeakMap<Session, PruningCursor>, session: Session): PruningCursor {
   const surface = session.surface
   const generation = surface.contentGeneration
-  let cursor = pruningCursors.get(session)
+  let cursor = cursors.get(session)
   if (cursor === undefined || cursor.generation !== generation) {
     cursor = {
       generation,
@@ -98,20 +105,28 @@ function advanceCursor(session: Session): PruningCursor {
       observations: [],
       activeComparisonIds: undefined,
     }
-    pruningCursors.set(session, cursor)
+    cursors.set(session, cursor)
   }
 
   const nodes = surface.nodes
   for (; cursor.position < nodes.length; cursor.position += 1) {
     const seq = nodes[cursor.position]
     if (seq === undefined) continue
+    // Session exposes no non-deprecated surface visitor for tool/result metadata; cursor caches un-offloaded image indexes per seq.
     const event = session.eventAt(seq)
     if (event === undefined || event.type !== 'tool/result') continue
     const meta = event.data.meta
     if (!isPlainRecord(meta) || typeof meta.kind !== 'string' || !isPlainRecord(meta.record)) continue
 
     if (meta.kind === OBSERVATION_META_KIND && typeof meta.record.observationId === 'string') {
-      cursor.observations.push({ seq, observationId: meta.record.observationId })
+      const derived = session.deriveEventMessage(event)
+      const imageIndexes = derived == null ? [] : collectUnOffloadedImageIndexes(derived.content)
+      cursor.observations.push({
+        seq,
+        observationId: meta.record.observationId,
+        imageIndexes,
+        offloaded: imageIndexes.length === 0,
+      })
       continue
     }
 
@@ -127,40 +142,14 @@ function advanceCursor(session: Session): PruningCursor {
   return cursor
 }
 
-/**
- * Validate and resolve observation pruning configuration over defaults.
- * @param input - optional partial configuration.
- * @returns resolved configuration with defaults applied.
- * @throws {Error} when `maxRetainedObservations` is not a positive integer.
- */
-export function resolveObservationPruningConfig(
-  input: ObservationPruningConfig | undefined,
-): ResolvedObservationPruningConfig {
-  const enabled = input?.enabled ?? true
-  const maxRetainedObservations = input?.maxRetainedObservations ?? DEFAULT_MAX_RETAINED_OBSERVATIONS
-  if (!Number.isSafeInteger(maxRetainedObservations) || maxRetainedObservations < 1) {
-    throw new Error(`observationPruning.maxRetainedObservations must be a positive integer, received ${String(maxRetainedObservations)}`)
-  }
-  return { enabled, maxRetainedObservations }
-}
-
-/**
- * Deterministically offload superseded `map_observe` screenshots from the active
- * session surface while retaining the newest {@link ResolvedObservationPruningConfig.maxRetainedObservations}
- * observation(s) and any observations cited by the latest active `map_compare_views`
- * comparison. Uses a per-session incremental surface cursor and never modifies
- * `user/message` events.
- * @param session - active agent session.
- * @param config - resolved pruning configuration.
- * @returns counts of newly offloaded observation events and image blocks.
- */
-export function pruneSupersededObservationImages(
+function pruneWithCursors(
+  cursors: WeakMap<Session, PruningCursor>,
   session: Session,
   config: ResolvedObservationPruningConfig,
 ): ObservationPruningSummary {
   if (!config.enabled) return { offloadedObservations: 0, offloadedImages: 0 }
 
-  const cursor = advanceCursor(session)
+  const cursor = advanceCursor(cursors, session)
   if (cursor.observations.length <= config.maxRetainedObservations) {
     return { offloadedObservations: 0, offloadedImages: 0 }
   }
@@ -173,24 +162,72 @@ export function pruneSupersededObservationImages(
   for (let index = 0; index < keepFromIndex; index += 1) {
     const entry = cursor.observations[index]
     if (entry === undefined || entry.offloaded === true || protectedIds.has(entry.observationId)) continue
-    const event = session.eventAt(entry.seq)
-    if (event === undefined || event.type !== 'tool/result') {
-      entry.offloaded = true
-      continue
-    }
-    const derived = session.deriveEventMessage(event)
-    if (derived == null) {
-      entry.offloaded = true
-      continue
-    }
-    const imageIndexes = collectUnOffloadedImageIndexes(derived.content)
     entry.offloaded = true
-    if (imageIndexes.length === 0) continue
-    targets.push({ seq: entry.seq, imageIndexes })
-    offloadedImages += imageIndexes.length
+    if (entry.imageIndexes.length === 0) continue
+    targets.push({ seq: entry.seq, imageIndexes: [...entry.imageIndexes] })
+    offloadedImages += entry.imageIndexes.length
   }
 
   if (targets.length === 0) return { offloadedObservations: 0, offloadedImages: 0 }
   session.append('image/offload', { targets })
   return { offloadedObservations: targets.length, offloadedImages }
+}
+
+/**
+ * Create a per-context observation pruning tracker holding incremental session cursors.
+ * @returns a tracker isolated to the caller's lifetime.
+ */
+export function createObservationPruningTracker(): ObservationPruningTracker {
+  let cursors = new WeakMap<Session, PruningCursor>()
+  return {
+    prune(session: Session, config: ResolvedObservationPruningConfig): ObservationPruningSummary {
+      return pruneWithCursors(cursors, session, config)
+    },
+    clear(): void {
+      cursors = new WeakMap<Session, PruningCursor>()
+    },
+  }
+}
+
+/**
+ * Validate and resolve observation pruning configuration over defaults.
+ * @param input - optional partial configuration.
+ * @returns resolved configuration with defaults applied.
+ * @throws {Error} when `maxRetainedObservations` is not a positive integer.
+ */
+export function resolveObservationPruningConfig(
+  input: ObservationPruningConfig | undefined,
+): ResolvedObservationPruningConfig {
+  if (input !== undefined && (typeof input !== 'object' || input === null || Array.isArray(input))) {
+    throw new TypeError('observationPruning config must be a plain object')
+  }
+  const enabled = input?.enabled ?? true
+  if (typeof enabled !== 'boolean') {
+    throw new TypeError(`observationPruning.enabled must be a boolean, received ${String(enabled)}`)
+  }
+  const maxRetainedObservations = input?.maxRetainedObservations ?? DEFAULT_MAX_RETAINED_OBSERVATIONS
+  if (!Number.isSafeInteger(maxRetainedObservations) || maxRetainedObservations < 1) {
+    throw new Error(`observationPruning.maxRetainedObservations must be a positive integer, received ${String(maxRetainedObservations)}`)
+  }
+  return { enabled, maxRetainedObservations }
+}
+
+/**
+ * Deterministically offload superseded `map_observe` screenshots from the active
+ * session surface while retaining the newest {@link ResolvedObservationPruningConfig.maxRetainedObservations}
+ * observation(s) and any observations cited by the latest active `map_compare_views`
+ * comparison. Uses the supplied tracker's incremental surface cursor when provided
+ * and never modifies `user/message` events.
+ * @param session - active agent session.
+ * @param config - resolved pruning configuration.
+ * @param tracker - optional per-context tracker holding incremental session cursors.
+ * @returns counts of newly offloaded observation events and image blocks.
+ */
+export function pruneSupersededObservationImages(
+  session: Session,
+  config: ResolvedObservationPruningConfig,
+  tracker?: ObservationPruningTracker,
+): ObservationPruningSummary {
+  if (tracker !== undefined) return tracker.prune(session, config)
+  return pruneWithCursors(new WeakMap<Session, PruningCursor>(), session, config)
 }

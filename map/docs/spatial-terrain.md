@@ -105,5 +105,5 @@
 ## 边界与归属
 
 - 依赖方向：`map-tools → spatial-terrain`（纯库，零 map 内依赖）；`map-container` 只拥有 `MapLayerTerrain` 显示身份词表，不依赖 spatial-terrain。
-- 持久化：`terrain` 是图层上的可选序列化字段，携带它的 `map-change` meta 必须为 schema version ≥ 4，且图层 `resourceRef` 必须等于 `terrain.surfaceRef`；`MAP_PROJECTION_STATE_VERSION` 当前为 21，持久缓存携带旧形状时丢弃并从日志重放（不改写历史）。
+- 持久化：`terrain` 是图层上的可选序列化字段，携带它的 `map-change` meta 必须为 schema version ≥ 4，且图层 `resourceRef` 必须等于 `terrain.surfaceRef`；`MAP_PROJECTION_STATE_VERSION` 当前为 23，持久缓存携带旧形状时丢弃并从日志重放（不改写历史）。
 - 协同补丁不能写入 `terrain` 身份（collab 词表不携带该字段）；地形预览只经 `terrain_add_layer` 进入，补丁可以删除/重排它们。

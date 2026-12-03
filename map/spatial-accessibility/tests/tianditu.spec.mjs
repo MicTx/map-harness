@@ -271,6 +271,8 @@ test('the fixed XML schema parses kilometres, seconds, and the polyline, and ref
   assert.equal(parsed.seconds, 420)
   assert.deepEqual(parsed.polyline, [[116.305, 39.905], [116.33, 39.92]])
   assert.equal(parseDriveXml('<result><distance>1</distance><duration>2</duration><routelatlon><x>1</x></routelatlon></result>'), undefined)
+  assert.equal(parseDriveXml('not xml'), undefined)
+})
 
 test('the live driving-plan shape parses: attribute-carrying root and <key> echo are not refusals', () => {
   // Captured from the live service 2026-10-12: the root carries orig/dest
@@ -292,8 +294,6 @@ test('the live invalid-key form (http 400, vendor code 308011) classifies as a c
     provider.route([116.34, 39.92], [116.35, 39.93], { mode: 'drive', slice: 'morning-peak' }),
     (error) => error instanceof AccessibilityError && error.code === 'PERMISSION_DENIED' && !error.message.includes('fixture-only'),
   )
-})
-  assert.equal(parseDriveXml('not xml'), undefined)
 })
 
 test('declared shrinks fail loud exactly as declared', async () => {
@@ -383,4 +383,66 @@ test('serviceArea keeps the real cancellation checkpoint between vendor calls', 
   const after = calls
   await new Promise(resolve => setTimeout(resolve, 120))
   assert.equal(calls, after, 'no vendor call starts after the abort checkpoint')
+})
+
+test('serviceArea pacing sleep aborts promptly on signal without waiting full TIANDITU_SWEEP_PACE_MS', async () => {
+  const provider = createTiandituNetworkProvider({
+    apiKey: 'fixture-only-not-a-credential',
+    apiKeyEnv: 'TIANDITU_API_KEY',
+    bbox: [116.34, 39.9, 116.36, 39.92],
+    spacingDeg: 0.02,
+    fetchImpl: async () => ({ ok: true, status: 200, text: async () => sampleDriveXml(600, 5) }),
+  })
+  const controller = new AbortController()
+  const started = Date.now()
+  setTimeout(() => controller.abort(), 30)
+  await assert.rejects(
+    provider.serviceArea([116.34, 39.9], 15, { mode: 'drive', slice: 'midday', signal: controller.signal }),
+    (error) => error instanceof Error && error.name === 'AbortError',
+  )
+  assert.ok(Date.now() - started < 500, 'abort during pacing sleep must reject immediately')
+})
+
+test('tianditu scrubs apiKey when fetchImpl rejects with request URL or AbortError', async () => {
+  const secret = 'tianditu+secret/leak=777'
+  const encoded = encodeURIComponent(secret)
+  const transportReject = createTiandituNetworkProvider({
+    apiKey: secret,
+    apiKeyEnv: 'TIANDITU_API_KEY',
+    bbox: BBOX,
+    fetchImpl: async (url) => {
+      throw Object.assign(new Error(`connect ECONNREFUSED ${url}`), { cause: new Error(`cause ${url}`) })
+    },
+  })
+  await assert.rejects(
+    () => transportReject.route(BEIJING_A, BEIJING_B, { mode: 'drive', slice: 'midday' }),
+    (error) => error instanceof AccessibilityError
+      && error.code === 'TEMPORARILY_UNAVAILABLE'
+      && !error.message.includes(secret)
+      && !error.message.includes(encoded)
+      && !(error.stack ?? '').includes(secret)
+      && !(error.stack ?? '').includes(encoded)
+      && error.cause === undefined,
+  )
+
+  const controller = new AbortController()
+  const abortReject = createTiandituNetworkProvider({
+    apiKey: secret,
+    apiKeyEnv: 'TIANDITU_API_KEY',
+    bbox: BBOX,
+    fetchImpl: async (url) => {
+      controller.abort()
+      throw Object.assign(new Error(`Aborted ${url}`), { name: 'AbortError', cause: new Error(`cause ${url}`) })
+    },
+  })
+  await assert.rejects(
+    () => abortReject.route(BEIJING_A, BEIJING_B, { mode: 'drive', slice: 'midday', signal: controller.signal }),
+    (error) => error instanceof Error
+      && error.name === 'AbortError'
+      && !error.message.includes(secret)
+      && !error.message.includes(encoded)
+      && !(error.stack ?? '').includes(secret)
+      && !(error.stack ?? '').includes(encoded)
+      && error.cause === undefined,
+  )
 })

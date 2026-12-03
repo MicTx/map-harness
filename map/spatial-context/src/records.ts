@@ -6,8 +6,7 @@
  * bounded consumer-side readers for the `catalog-result` and
  * `analysis-result` records the map-tools producers write.
  *
- * Read contract (design §5.3, §6.3): only the exact supported schema
- * version/kind decodes; anything else — including newer versions — is
+ * Read contract: only the exact supported schema version/kind decodes; anything else — including newer versions — is
  * refused read-only and never silently defaulted. Failed results carry no
  * applicable domain record by producer discipline; the projection folds the
  * failure itself as a bounded `failed-tool` evidence entry instead.
@@ -104,7 +103,7 @@ export type DecisionUpdateRefusalCode = 'goal-revision-stale' | 'plan-revision-c
 export function buildDecisionChangeMeta(meta: Omit<DecisionChangeMeta, 'schemaVersion' | 'kind'>): DecisionChangeMeta {
   const record: DecisionChangeMeta = { ...meta, schemaVersion: DECISION_META_SCHEMA_VERSION, kind: DECISION_META_KIND }
   const serialized = JSON.stringify(record)
-  if (serialized.length > MAX_DECISION_META_BYTES) {
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_DECISION_META_BYTES) {
     throw new RangeError(`decision-change metadata exceeds the ${MAX_DECISION_META_BYTES} byte limit`)
   }
   return JSON.parse(serialized) as DecisionChangeMeta
@@ -135,7 +134,7 @@ export function decodeDecisionChangeMeta(meta: unknown): DecodedDecisionChangeMe
   if (record.kind !== DECISION_META_KIND) {
     return { status: 'refused', code: 'unknown-kind' }
   }
-  if (JSON.stringify(record).length > MAX_DECISION_META_BYTES) {
+  if (Buffer.byteLength(JSON.stringify(record) ?? '', 'utf8') > MAX_DECISION_META_BYTES) {
     return { status: 'refused', code: 'oversized-meta' }
   }
   const parsed = decisionChangeMetaSchema.safeParse(record)
@@ -231,12 +230,6 @@ const analysisInputSchema = z.union([
 ])
 
 /**
- * Consumer-side read schema for the analysis-result records the `geo_*`
- * tools produce. Version 1 (pre-P0b path inputs) and version 2 (versioned
- * ref identities) both decode; anything else is refused read-only. Pinned to
- * the producer's codec by a parity test.
- */
-/**
  * The `geo_*` tools whose results carry an `analysis-result` record. Pinned
  * to the map-tools geo roster by the reader parity test; the dependency
  * direction keeps this package from importing it.
@@ -254,6 +247,12 @@ export const ANALYSIS_RESULT_TOOLS = [
   'geo_contour',
 ] as const
 
+/**
+ * Consumer-side read schema for the analysis-result records the `geo_*`
+ * tools produce. Version 1 (pre-P0b path inputs) and version 2 (versioned
+ * ref identities) both decode; anything else is refused read-only. Pinned to
+ * the producer's codec by a parity test.
+ */
 const analysisResultReadSchema = z.object({
   schemaVersion: z.union([z.literal(1), z.literal(2)]),
   kind: z.literal('analysis-result'),
@@ -416,7 +415,11 @@ const scaleReadSchema = z.object({
   limitations: limitationsField,
 }).strip()
 
-/** Read one `spatial-stat` meta value into the bounded evidence fields. */
+/**
+ * Read one `spatial-stat` meta value into the bounded evidence fields.
+ * @param meta - the untrusted `tool/result.meta` value from the log.
+ * @returns the decoded family read, or `undefined` when invalid.
+ */
 export function readStatResult(meta: unknown): AnalysisFamilyRead | undefined {
   if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) return undefined
   const parsed = statReadSchema.safeParse(meta)
@@ -425,7 +428,11 @@ export function readStatResult(meta: unknown): AnalysisFamilyRead | undefined {
     : undefined
 }
 
-/** Read one `spatial-decision` meta value into the bounded evidence fields. */
+/**
+ * Read one `spatial-decision` meta value into the bounded evidence fields.
+ * @param meta - the untrusted `tool/result.meta` value from the log.
+ * @returns the decoded family read, or `undefined` when invalid.
+ */
 export function readDecisionModelResult(meta: unknown): AnalysisFamilyRead | undefined {
   if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) return undefined
   const parsed = decisionModelReadSchema.safeParse(meta)
@@ -441,14 +448,22 @@ export function readDecisionModelResult(meta: unknown): AnalysisFamilyRead | und
   }
 }
 
-/** Read one `viz-style` meta value into the bounded evidence fields. */
+/**
+ * Read one `viz-style` meta value into the bounded evidence fields.
+ * @param meta - the untrusted `tool/result.meta` value from the log.
+ * @returns the decoded family read, or `undefined` when invalid.
+ */
 export function readVizStyleResult(meta: unknown): AnalysisFamilyRead | undefined {
   if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) return undefined
   const parsed = vizStyleReadSchema.safeParse(meta)
   return parsed.success ? { ref: parsed.data.dataRef, artifactRefs: parsed.data.artifactRefs, limitations: parsed.data.limitations } : undefined
 }
 
-/** Read one `accessibility-run` meta value; non-terminal statuses stay pending. */
+/**
+ * Read one `accessibility-run` meta value; non-terminal statuses stay pending.
+ * @param meta - the untrusted `tool/result.meta` value from the log.
+ * @returns the decoded family read, or `undefined` when invalid.
+ */
 export function readRunResult(meta: unknown): AnalysisFamilyRead | undefined {
   if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) return undefined
   const parsed = runReadSchema.safeParse(meta)
@@ -467,6 +482,8 @@ function runStatusOf(status: string): 'succeeded' | 'partial' | 'unknown' | 'fai
  * Read one `spatial-terrain` meta value into the bounded evidence fields. An
  * `indeterminate` result is evidence that the question stayed open, so it
  * folds as `unknown`, never as success.
+ * @param meta - the untrusted `tool/result.meta` value from the log.
+ * @returns the decoded family read, or `undefined` when invalid.
  */
 export function readTerrainResult(meta: unknown): AnalysisFamilyRead | undefined {
   if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) return undefined
@@ -504,6 +521,8 @@ const terrainSlopeReadSchema = z.object({
  * Read one `terrain_slope` record into the bounded evidence fields: the mean
  * and maximum slope and the missing-cell count. A grid with no computable
  * cell is `indeterminate` and folds as `unknown`, never success.
+ * @param meta - the untrusted `tool/result.meta` value from the log.
+ * @returns the decoded family read, or `undefined` when invalid.
  */
 export function readTerrainSlopeResult(meta: unknown): AnalysisFamilyRead | undefined {
   if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) return undefined
@@ -523,7 +542,11 @@ export function readTerrainSlopeResult(meta: unknown): AnalysisFamilyRead | unde
   }
 }
 
-/** Read one `spatial-scale` meta value into the bounded evidence fields. */
+/**
+ * Read one `spatial-scale` meta value into the bounded evidence fields.
+ * @param meta - the untrusted `tool/result.meta` value from the log.
+ * @returns the decoded family read, or `undefined` when invalid.
+ */
 export function readScaleResult(meta: unknown): AnalysisFamilyRead | undefined {
   if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) return undefined
   const parsed = scaleReadSchema.safeParse(meta)

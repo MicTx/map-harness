@@ -20,12 +20,12 @@ import { resolve as resolvePath } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { credentialRef, isCredentialRefName, type CredentialProvider } from '@deepseek-ai/dsh-credentials'
-import { ACCESSIBILITY_METHOD_VERSION, type AccessibilitySpec } from './contract.ts'
+import { ACCESSIBILITY_METHOD_VERSION, validateAccessibilitySpec, type AccessibilitySpec } from './contract.ts'
 import { AccessibilityError } from './errors.ts'
 import { CONTROLLED_NETWORK_ID, createControlledNetworkProvider, type NetworkProvider } from './network.ts'
 import { AMAP_NETWORK_ID, DEFAULT_AMAP_API_KEY_ENV, createAmapNetworkProvider } from './amap.ts'
 import { DEFAULT_TIANDITU_API_KEY_ENV, TIANDITU_NETWORK_ID, createTiandituNetworkProvider } from './tianditu.ts'
-import { DEFAULT_TIANDITU_SDK_KEY_ENV, TIANDITU_SDK_NETWORK_ID, createTiandituSdkProvider } from './tianditu-sdk.ts'
+import { DEFAULT_TIANDITU_SDK_KEY_ENV, TIANDITU_SDK_NETWORK_ID, closeDefaultSdkSessions, createTiandituSdkProvider } from './tianditu-sdk.ts'
 import { DEFAULT_MAPBOX_ACCESS_TOKEN_ENV, MAPBOX_NETWORK_ID, createMapboxNetworkProvider } from './mapbox.ts'
 import { BAIDU_NETWORK_ID, DEFAULT_BAIDU_API_KEY_ENV, createBaiduNetworkProvider } from './baidu.ts'
 import { DEFAULT_TENCENT_API_KEY_ENV, TENCENT_NETWORK_ID, createTencentNetworkProvider } from './tencent.ts'
@@ -245,6 +245,7 @@ function readCredential(envName: string, env: Readonly<Record<string, string | u
  * @param config - validated plugin config.
  * @param env - the ambient environment the seam overlays.
  * @param credentials - optional credential seam.
+ * @param keyring - optional LBS keyring consumer face for pool-based selection.
  * @returns the env view the source resolution reads.
  */
 export async function resolveCredentialEnv(
@@ -368,11 +369,51 @@ export async function apply(ctx: Context, config: AccessibilityPluginConfig): Pr
   const projection = await ctx.sessionProjections.register(spatialAccessibilityProjectionDefinition)
   const store = openRunStore(resolvePath(config.root))
   const runService = new AccessibilityRunService(store)
+  let storeClosed = false
 
   const service: SpatialAccessibilityService = {
     runs: runService,
     async submit(input) {
+      const rawSpec = typeof input.spec === 'object' && input.spec !== null && !Array.isArray(input.spec)
+        ? input.spec as Record<string, unknown>
+        : undefined
+      if (rawSpec === undefined) {
+        throw new AccessibilityError('ACCESS_INVALID_INPUT', 'spec rejected: spec (spec-invalid)')
+      }
+      const { networkRef: rawNetworkRef, methodVersion: rawMethodVersion, ...restSpec } = rawSpec
+      const normalizedSpec = {
+        ...restSpec,
+        ...(rawNetworkRef !== undefined && rawNetworkRef !== '' ? { networkRef: rawNetworkRef } : {}),
+        methodVersion: rawMethodVersion ?? ACCESSIBILITY_METHOD_VERSION,
+      }
+      const issues = validateAccessibilitySpec(normalizedSpec)
+      if (issues.length > 0) {
+        throw new AccessibilityError('ACCESS_INVALID_INPUT', `spec rejected: ${issues.map(issue => `${issue.field} (${issue.code})`).join('; ')}`)
+      }
+      if (storeClosed || runService.isDisposed) {
+        throw new AccessibilityError('ACCESS_STATE', 'the run service is disposed')
+      }
+      const existing = runService.byOperationRef(input.operationRef)
+      if (existing !== undefined) {
+        const specForCompare: AccessibilitySpec = {
+          ...input.spec,
+          networkRef: typeof input.spec.networkRef === 'string' && input.spec.networkRef.length > 0
+            ? input.spec.networkRef
+            : existing.spec.networkRef,
+          methodVersion: ACCESSIBILITY_METHOD_VERSION,
+        } as AccessibilitySpec
+        return runService.submit({
+          operationRef: input.operationRef,
+          spec: specForCompare,
+          buildCompute: () => {
+            throw new AccessibilityError('ACCESS_STATE', 'unreachable buildCompute for existing operation')
+          },
+        })
+      }
       const source = await currentSource()
+      if (storeClosed || runService.isDisposed) {
+        throw new AccessibilityError('ACCESS_STATE', 'the run service is disposed')
+      }
       const networkRef = networkRefFor(input.spec, source)
       const spec: AccessibilitySpec = {
         ...input.spec,
@@ -387,12 +428,21 @@ export async function apply(ctx: Context, config: AccessibilityPluginConfig): Pr
       })
     },
     get(runId) {
+      if (storeClosed || runService.isDisposed) {
+        throw new AccessibilityError('ACCESS_STATE', 'the run service is disposed')
+      }
       return runService.get(runId)
     },
     cancel(runId) {
+      if (storeClosed || runService.isDisposed) {
+        throw new AccessibilityError('ACCESS_STATE', 'the run service is disposed')
+      }
       return runService.cancel(runId)
     },
     lookupByOperationRef(operationRef) {
+      if (storeClosed || runService.isDisposed) {
+        throw new AccessibilityError('ACCESS_STATE', 'the run service is disposed')
+      }
       return runService.byOperationRef(operationRef)
     },
     pendingRunCallOf(session, callId) {
@@ -404,19 +454,16 @@ export async function apply(ctx: Context, config: AccessibilityPluginConfig): Pr
     },
   }
 
-  ctx.effect(() => {
-    const unprovide = ctx.reflect.provide(SPATIAL_ACCESSIBILITY_SERVICE, service)
-    return () => {
-      void unprovide()
-    }
-  }, '@map-harness/spatial-accessibility: service')
-  ctx.effect(() => {
-    return async () => {
-      // Real quiescence first: no worker may still publish after the store closes.
-      await runService.quiesce()
+  ctx.effect(function* () {
+    yield async () => {
+      // Real quiescence first: withdraw service above (LIFO), drain & reject new runs, then close store & SDK browsers.
+      await runService.dispose()
+      storeClosed = true
       store.close()
+      await closeDefaultSdkSessions()
     }
-  }, '@map-harness/spatial-accessibility: store')
+    yield ctx.reflect.provide(SPATIAL_ACCESSIBILITY_SERVICE, service)
+  }, '@map-harness/spatial-accessibility: service')
 
   /** The network version identity for one spec under the configured source. */
   function networkRefFor(spec: RunSubmitSpecInput, source: NetworkSourcePlan): string {

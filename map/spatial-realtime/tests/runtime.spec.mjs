@@ -12,7 +12,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { REALTIME_METHOD_VERSION, WINDOW_EVENT_FIXTURES } from '../src/contract.ts'
-import { StreamRuntime } from '../src/runtime.ts'
+import { StreamRuntime, StreamRuntimeError } from '../src/runtime.ts'
 import { encodeCheckpoint, decodeCheckpoint, resumeCheckpoint } from '../src/checkpoint.ts'
 
 /** The shared 10 s-window / 5 s-lateness workbench over the canonical fixtures. */
@@ -404,4 +404,41 @@ test('live events survive a checkpoint round-trip in the buffer they already occ
   assert.equal(restored.status().admitted, statusBefore.admitted)
   const summary = restored.advance(2_000)
   assert.equal(summary.processed, 1, 'the restored buffer still folds the buffered live event')
+})
+
+test('O(1)-per-window gap counting completes 100-year 1ms gaps immediately, evicted windows reject late arrivals, and StreamRuntimeError sets name', () => {
+  const err = new StreamRuntimeError('spec-invalid', 'bad spec')
+  assert.equal(err.name, 'StreamRuntimeError')
+  assert.equal(err.code, 'spec-invalid')
+
+  const longGap = fixtureRuntime({ windowSizeMs: 1, allowedLatenessMs: 0 })
+  const gapRuntime = StreamRuntime.open(longGap.spec, {
+    batches: [{ events: [event('e1', 0, 1), event('e2', 3_153_600_000_000, 2)] }],
+  })
+  const summary = gapRuntime.advance(1_000)
+  assert.equal(summary.gapsClosed, 1024)
+  assert.ok(summary.pendingGapWindows > 3_153_000_000_000)
+  assert.ok(gapRuntime.status().pendingGapWindows > 3_153_000_000_000)
+
+  // Evicted closed window (t=0) must be dropped as too-late rather than resurrected.
+  const evicting = StreamRuntime.open({
+    methodVersion: REALTIME_METHOD_VERSION,
+    windowSizeMs: 1_000,
+    allowedLatenessMs: 0,
+    dedupCapacity: 128,
+    bufferCapacity: 128,
+    maxEventsPerAdvance: 128,
+    maxOpenWindows: 2,
+    maxRevisionsPerWindow: 4,
+  }, {
+    batches: [
+      { events: Array.from({ length: 70 }, (_, at) => event(`w${at}`, at * 1_000, at)) },
+      { events: [event('evicted-late', 500, 99)] },
+    ],
+  })
+  const first = evicting.advance(1_000)
+  assert.equal(first.evictedClosedWindows, 4)
+  const lateAfterEvict = evicting.advance(2_000)
+  assert.equal(lateAfterEvict.tooLateDropped, 1)
+  assert.equal(evicting.windowStates().find(w => w.startMs === 0), undefined)
 })

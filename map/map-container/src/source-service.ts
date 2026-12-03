@@ -148,10 +148,12 @@ export function createMapSourceService(
       : createSourceCache(catalog.networkConfig.cacheMaxEntries, catalog.networkConfig.cacheMaxBytes)
   const queued: QueueOperation[] = []
   const running = new Set<QueueOperation>()
+  const activeTasks = new Set<Promise<void>>()
   const waybackReads = new AbortController()
   const waybackSignal = (signal?: AbortSignal): AbortSignal => signal === undefined
     ? waybackReads.signal : AbortSignal.any([waybackReads.signal, signal])
   let disposed = false
+  let disposal: Promise<void> | undefined
 
   const settle = (operation: QueueOperation, result: QueueSettlement): void => {
     if (operation.settled) return
@@ -179,7 +181,7 @@ export function createMapSourceService(
       if (operation.settled) continue
       operation.running = true
       running.add(operation)
-      void operation.task(operation.controller.signal).then(
+      const taskDone = operation.task(operation.controller.signal).then(
         value => {
           if (operation.controller.signal.aborted) {
             settle(operation, { kind: 'reject', error: cancelled(operation.controller.signal.reason === 'deadline' ? 'deadline' : 'caller') })
@@ -194,8 +196,10 @@ export function createMapSourceService(
         },
       ).finally(() => {
         running.delete(operation)
+        activeTasks.delete(taskDone)
         pump()
       })
+      activeTasks.add(taskDone)
     }
   }
 
@@ -277,6 +281,36 @@ export function createMapSourceService(
     if (catalog.descriptorOf(BasemapSourceId(WAYBACK_SOURCE_ID)).availability.kind === 'unavailable') {
       throw new SourceCatalogError('SOURCE_UNAVAILABLE')
     }
+  }
+
+  const commitControlledBinding = (
+    source: BasemapSource,
+    native: ResolvedNativeSource,
+    ownedSignal: AbortSignal,
+    beforeInsert?: (key: string) => void,
+  ): SourceRuntimeBinding => {
+    ensureActive(ownedSignal)
+    const current = definitions.get(definitionKey(source))
+    if (current?.transport === 'controlled'
+      && nativeSourceFingerprint(current.native) === nativeSourceFingerprint(native)) {
+      return current
+    }
+    const nativeEpoch = epoch<NativeSourceEpoch>()
+    if (encodedNativeBytes(source, runtimeEpoch, nativeEpoch, native) > catalog.networkConfig.maxMetadataBytes) {
+      throw new SourceCatalogError('SOURCE_LIMIT_EXCEEDED')
+    }
+    const binding: ControlledSourceRuntimeBinding = deepFreeze({
+      transport: 'controlled',
+      runtimeEpoch,
+      nativeEpoch,
+      source,
+      native,
+    })
+    ensureActive(ownedSignal)
+    const key = definitionKey(source)
+    beforeInsert?.(key)
+    definitions.set(key, binding)
+    return binding
   }
 
   const prepare = (input: BasemapSource, signal?: AbortSignal): Promise<SourceRuntimeBinding> => {
@@ -362,26 +396,7 @@ export function createMapSourceService(
         throw error
       }
 
-      ensureActive(ownedSignal)
-      const current = definitions.get(definitionKey(source))
-      if (current?.transport === 'controlled'
-        && nativeSourceFingerprint(current.native) === nativeSourceFingerprint(native)) {
-        return current
-      }
-      const nativeEpoch = epoch<NativeSourceEpoch>()
-      if (encodedNativeBytes(source, runtimeEpoch, nativeEpoch, native) > catalog.networkConfig.maxMetadataBytes) {
-        throw new SourceCatalogError('SOURCE_LIMIT_EXCEEDED')
-      }
-      const binding: ControlledSourceRuntimeBinding = deepFreeze({
-        transport: 'controlled',
-        runtimeEpoch,
-        nativeEpoch,
-        source,
-        native,
-      })
-      ensureActive(ownedSignal)
-      definitions.set(definitionKey(source), binding)
-      return binding
+      return commitControlledBinding(source, native, ownedSignal)
     })
   }
 
@@ -424,22 +439,13 @@ export function createMapSourceService(
         }
         throw error
       }
-      ensureActive(ownedSignal)
-      const current = definitions.get(definitionKey(source))
-      if (current?.transport === 'controlled' && nativeSourceFingerprint(current.native) === nativeSourceFingerprint(native)) return current
-      const nativeEpoch = epoch<NativeSourceEpoch>()
-      if (encodedNativeBytes(source, runtimeEpoch, nativeEpoch, native) > catalog.networkConfig.maxMetadataBytes) {
-        throw new SourceCatalogError('SOURCE_LIMIT_EXCEEDED')
-      }
-      const binding: ControlledSourceRuntimeBinding = deepFreeze({ transport: 'controlled', runtimeEpoch, nativeEpoch, source, native })
-      const key = definitionKey(source)
-      if (waybackDefinitionKeys.length >= 256) {
-        const oldest = waybackDefinitionKeys.shift()
-        if (oldest !== undefined) definitions.delete(oldest)
-      }
-      definitions.set(key, binding)
-      waybackDefinitionKeys.push(key)
-      return binding
+      return commitControlledBinding(source, native, ownedSignal, key => {
+        if (waybackDefinitionKeys.length >= 256) {
+          const oldest = waybackDefinitionKeys.shift()
+          if (oldest !== undefined) definitions.delete(oldest)
+        }
+        waybackDefinitionKeys.push(key)
+      })
     })
   }
 
@@ -491,7 +497,15 @@ export function createMapSourceService(
         if (binding.native.adapter !== 'wmts') throw new SourceCatalogError('SOURCE_RESOURCE_DENIED')
         return { kind: 'wmts-metadata', metadata: binding.native.metadata, source }
       }
-      return readImage(source, binding, nativeEpoch, plan, ownedSignal, () => {})
+      let transportStarted = false
+      try {
+        return await readImage(source, binding, nativeEpoch, plan, ownedSignal, () => { transportStarted = true })
+      } catch (error) {
+        if (transportStarted && !ownedSignal.aborted && !disposed && transportHealthError(error)) {
+          recordHealth(source.id, { kind: 'failed', code: error.code })
+        }
+        throw error
+      }
     })
   }
 
@@ -662,8 +676,8 @@ export function createMapSourceService(
   const healthOf = (sourceId: BasemapSourceId): SourceTransportHealth =>
     disposed ? UNKNOWN_HEALTH : health.get(sourceId) ?? UNKNOWN_HEALTH
 
-  const dispose = async (): Promise<void> => {
-    if (disposed) return
+  const dispose = (): Promise<void> => {
+    if (disposal !== undefined) return disposal
     disposed = true
     waybackReads.abort()
     for (const operation of [...queued, ...running]) abortOperation(operation, 'dispose')
@@ -672,6 +686,8 @@ export function createMapSourceService(
     waybackDefinitionKeys.length = 0
     imageCache?.clear()
     health.clear()
+    disposal = Promise.allSettled([...activeTasks]).then(() => undefined)
+    return disposal
   }
 
   return Object.freeze({

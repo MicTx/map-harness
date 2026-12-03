@@ -126,6 +126,8 @@ export interface MapOccurrenceHooks {
   /** Receives one completed annotation geometry edit for the user write path. */
   readonly onAnnotationUpdate?: (featureId: string, geometry: AnnotationGeometry, expectedUpdatedAt: string) => Promise<void>
   readonly onControlError?: () => void
+  /** Notifies when combined basemap/tile source failure transitions between `null`, `'error'`, and `'retrying'`. */
+  readonly onSourceFailureChange?: (failure: 'error' | 'retrying' | null) => void
   readonly sourceRetryScheduler?: (callback: () => void, delayMs: number) => ReturnType<typeof setTimeout>
   /** Localized "+N" badge face and hover hint for one cluster of unplaced labels. */
   readonly labelClusterCopy?: (count: number) => ClusterCopy

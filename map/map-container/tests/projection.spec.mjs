@@ -21,6 +21,7 @@ import {
   decodeMapChangeMeta,
   initialMapProjectionState,
   settleMapResult,
+  stableDigestOf,
   validateMapChangeCandidate,
 } from '../src/protocol.ts'
 import { mapContainerProjectionDefinition } from '../src/projection.ts'
@@ -881,4 +882,27 @@ test('state v10: wire view carries latestObservation', () => {
   const wire = mapContainerProjectionDefinition.wire.view(state)
   assert.equal(wire.latestObservation.observationId, 'obs-1')
   assert.equal(mapContainerProjectionDefinition.wire.viewSchema.safeParse(wire).success, true)
+})
+
+test('stableDigestOf is canonical across nested key insertion order, undefined properties, and sparse array holes', () => {
+  const left = { a: 1, b: { y: 2, x: [3, { n: 4, m: 5 }, undefined] }, skip: undefined }
+  const right = { b: { x: [3, { m: 5, n: 4 }, null], y: 2 }, a: 1 }
+  assert.equal(stableDigestOf(left), stableDigestOf(right))
+  const sparse = [1]
+  sparse[2] = 2
+  assert.equal(1 in sparse, false)
+  assert.equal(stableDigestOf(sparse), stableDigestOf([1, undefined, 2]))
+  assert.equal(stableDigestOf(sparse), stableDigestOf([1, null, 2]))
+})
+
+test('decodeLegacyMapChangeMeta refuses schemaless meta on post-P0a tools without mutating state', () => {
+  let state = mapContainerProjectionDefinition.init()
+  state = mapContainerProjectionDefinition.apply(state, callEvent(1, 'c-legacy', 'layer_set_state', { states: [{ layerId: 'a', visible: false }] }))
+  const next = mapContainerProjectionDefinition.apply(state, resultEvent(2, 'c-legacy', {
+    meta: { layerId: 'a', visible: false },
+    citedSeq: 1,
+  }))
+  assert.equal(next.revision, 0)
+  assert.equal(next.layers.length, 0)
+  assert.equal(next.diagnostics.at(-1)?.code, 'unknown-schema-version')
 })

@@ -6,6 +6,7 @@
  * a {@link GeoJsonInputError} whose text starts with a stable
  * `SpatialErrorCode`, so model-facing error results stay machine-readable.
  */
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { constants as fsConstants, fstatSync, openSync, readSync, closeSync } from 'node:fs'
 import { isAbsolute, join as joinPath, relative, resolve as resolvePath, sep } from 'node:path'
 import { FileSystem, FsError } from '@deepseek-ai/dsh-fs'
@@ -70,7 +71,11 @@ export interface LoadedGeoData {
   readonly byteLength: number
 }
 
-/** The caller's session workspace root, or `undefined` for non-agent calls. */
+/**
+ * Resolve the caller's session workspace root.
+ * @param exec - tool execution metadata carrying the calling agent session.
+ * @returns the session workspace directory path, or `undefined` for non-agent calls.
+ */
 export function sessionCwdOf(exec: ToolExecution): string | undefined {
   return exec.agent?.session.header.cwd
 }
@@ -133,15 +138,15 @@ export function toWgs84(geometry: { type: string; coordinates?: unknown }, from:
   return { type: geometry.type, coordinates: project(geometry.coordinates) }
 }
 
-/** Optional deterministic point between path admission and descriptor open. */
-let beforeDescriptorOpen: (() => void | Promise<void>) | undefined
+/** Async-local point between path admission and descriptor open so concurrent tests stay isolated. */
+const beforeDescriptorOpenStore = new AsyncLocalStorage<(() => void | Promise<void>) | undefined>()
 
 /**
  * Install a test-only hook used to swap a checked path before descriptor open.
  * @param hook - callback, or undefined to remove it.
  */
 export function setGeoSourceTestHook(hook: (() => void | Promise<void>) | undefined): void {
-  beforeDescriptorOpen = hook
+  beforeDescriptorOpenStore.enterWith(hook)
 }
 
 /** Close one descriptor without masking the original failure. */
@@ -283,7 +288,7 @@ export async function readBoundedWorkspaceFile(source: GeoSource, exec: ToolExec
     if (relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) {
       throw new GeoJsonInputError('WORKSPACE_ESCAPE', 'GeoJSON file must stay within the session workspace')
     }
-    await beforeDescriptorOpen?.()
+    await beforeDescriptorOpenStore.getStore()?.()
     return readRootedNoFollow(resolvePath(cwd), relativePath, maxBytes)
   } catch (error: unknown) {
     if (error instanceof GeoJsonInputError) throw error
@@ -298,7 +303,8 @@ export async function readBoundedWorkspaceFile(source: GeoSource, exec: ToolExec
     if (exec.signal.aborted || (error instanceof FsError && error.code === 'FS_ABORTED')) {
       throw new GeoJsonInputError('CALL_CANCELED', 'GeoJSON file read was canceled')
     }
-    throw new GeoJsonInputError('SPATIAL_SERVICE_UNAVAILABLE', `GeoJSON file could not be read (${String(code ?? 'unknown')})`)
+    const codeLabel = typeof code === 'string' || typeof code === 'number' ? String(code) : 'unknown'
+    throw new GeoJsonInputError('SPATIAL_SERVICE_UNAVAILABLE', `GeoJSON file could not be read (${codeLabel})`)
   }
 }
 

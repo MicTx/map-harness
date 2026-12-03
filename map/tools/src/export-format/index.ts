@@ -22,6 +22,18 @@ export interface ExportPayload {
 }
 
 /**
+ * Return the output filename extension (without leading dot) for a `data_export` format.
+ * @param format - target export format.
+ * @returns filename extension string (`geojson`, `csv`, `kml`, or `zip`).
+ */
+export function exportExtensionOf(format: ExportFormat): string {
+  if (format === 'geojson') return 'geojson'
+  if (format === 'csv') return 'csv'
+  if (format === 'kml') return 'kml'
+  return 'zip'
+}
+
+/**
  * Serialize one canonical WGS84 collection into the requested format.
  * @param format - target format.
  * @param collection - canonical WGS84 FeatureCollection.
@@ -31,21 +43,22 @@ export interface ExportPayload {
  *   geometry- and width-contract refusals.
  */
 export function serializeExport(format: ExportFormat, collection: GeoJsonFeatureCollection, options: { readonly name: string }): ExportPayload {
+  const extension = exportExtensionOf(format)
   if (format === 'geojson') {
     return {
       bytes: Buffer.from(JSON.stringify(collection), 'utf8'),
       algorithm: 'data-export-geojson',
-      extension: 'geojson',
+      extension,
     }
   }
   if (format === 'csv') {
-    return { bytes: csvBytesOf(collection, options), algorithm: 'data-export-csv', extension: 'csv' }
+    return { bytes: csvBytesOf(collection, options), algorithm: 'data-export-csv', extension }
   }
   if (format === 'kml') {
     const { document } = kmlDocumentOf(collection, { name: options.name, mode: 'per-part', fallbackName: options.name })
-    return { bytes: Buffer.from(document, 'utf8'), algorithm: 'data-export-kml', extension: 'kml' }
+    return { bytes: Buffer.from(document, 'utf8'), algorithm: 'data-export-kml', extension }
   }
-  return { bytes: shapefileBytesOf(collection, options), algorithm: 'data-export-shapefile', extension: 'zip' }
+  return { bytes: shapefileBytesOf(collection, options), algorithm: 'data-export-shapefile', extension }
 }
 
 export { csvBytesOf } from './csv.ts'

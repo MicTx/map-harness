@@ -104,6 +104,23 @@ export async function stageApplication(stage, tracked, inputs) {
 }
 
 /**
+ * Finalize the application manifest with version, webService, and install descriptor on disk
+ * before auditing and SEA sealing.
+ * @param {string} stage - isolated staged runtime directory.
+ * @param {{version: string, webService: object, install: object}} details - manifest metadata fields.
+ * @returns {object} updated manifest written to `map-application.json`.
+ */
+export function finalizeApplicationManifest(stage, { version, webService, install }) {
+  const manifestPath = join(stage, 'map-application.json')
+  const manifest = JSON.parse(readFileSync(manifestPath))
+  manifest.version = version
+  manifest.webService = webService
+  manifest.install = install
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
+  return manifest
+}
+
+/**
  * Build and smoke one installed application. The output contains an executable, not a workspace distribution.
  * @param {string} out - directory receiving the host application and its acceptance manifest.
  * @param {boolean} skipBuild - reuse only a fresh verified community build.
@@ -137,10 +154,8 @@ export async function buildApplication(out, skipBuild = false, mode = 'web', def
   try {
     await stageApplication(stage, tracked, inputs)
     run(engine, [join(ROOT, 'map/bin/application-core.mjs'), stage])
-    const manifestPath = join(stage, 'map-application.json'), manifest = JSON.parse(readFileSync(manifestPath))
-    manifest.version = version
-    manifest.webService = webService
-    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
+    const install = createInstallDescriptor({ ...identity, dataCompatibility: await readDataCompatibility(ROOT) })
+    const manifest = finalizeApplicationManifest(stage, { version, webService, install })
     copyFileSync(join(engineRoot, 'LICENSE'), join(stage, 'NODE-LICENSE.txt'))
     const fileList = filesBelow(stage).filter(file => !file.startsWith('node_modules/.'))
     const notices = fileList.filter(file => /(?:^|\/)(?:LICENSE(?:[.-][^/]*)?|NOTICE(?:[.-][^/]*)?|COPYING(?:[.-][^/]*)?|MAP-BUNDLE-NOTICES\.txt|NODE-LICENSE\.txt)$/iu.test(file))
@@ -164,8 +179,6 @@ export async function buildApplication(out, skipBuild = false, mode = 'web', def
       chmodSync(join(out, item.file), 0o755)
       resources[role] = { file: item.file, sha256: hash(readFileSync(join(out, item.file))) }
     }
-    const install = createInstallDescriptor({ ...identity, dataCompatibility: await readDataCompatibility(ROOT) })
-    manifest.install = install
     await sealApplication(stage, fileList, 'application.mjs', engine, runtimeLock.nodeVersion, executable,
       identity.channel === 'preview' ? '.map-harness-preview' : '.map-harness')
     chmodSync(executable, 0o755)

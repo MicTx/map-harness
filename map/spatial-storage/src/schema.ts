@@ -409,7 +409,11 @@ export function createStoreRoot(root: string): void {
   }
 }
 
-/** Resolve the database file path inside one store root. */
+/**
+ * Resolve the database file path inside one store root.
+ * @param root - the store root directory.
+ * @returns absolute path to the SQLite database file.
+ */
 export function storeDbPath(root: string): string {
   return join(root, STORE_DB_NAME)
 }

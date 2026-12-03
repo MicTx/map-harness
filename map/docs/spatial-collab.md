@@ -1,6 +1,6 @@
 # 空间协同：串行提交、冲突差异与补偿撤销
 
-English page: see the slot row in [../README.md](../README.md). 本文是协同平面的契约文档。
+English summary lives in the slot row in [../README.md](../README.md); this page is the Chinese normative contract for the collaboration plane.
 
 ## 1. 模型选择：单服务器串行提交
 
@@ -49,8 +49,8 @@ English page: see the slot row in [../README.md](../README.md). 本文是协同�
 
 ## 5. 地图协议落点
 
-- `MAP_META_SCHEMA_VERSION` 为 8：meta 可携带可选 `operationId`/`undoOf`/`writerId`，变更词包含 `patch`、`reorder-layers` 与 `set-aoi`；v1–v7 记录照常解码，旧版本构建对 v8 记录只读拒绝。
-- `MAP_PROJECTION_STATE_VERSION` 为 21：状态包含 `aoi` 与 `operations` 账本，并携带显式 `basemap` 与受保护 `user-annotation` 层角色；旧缓存行弃用后从原始日志重放。
+- `MAP_META_SCHEMA_VERSION` 为 9：meta 可携带可选 `operationId`/`undoOf`/`writerId`，变更词包含 `patch`、`reorder-layers` 与 `set-aoi`（v9 新增 `dataRef` 外置图层）；v1–v8 记录照常解码，旧版本构建对新版记录只读拒绝。
+- `MAP_PROJECTION_STATE_VERSION` 为 23：状态包含 `aoi` 与 `operations` 账本，并携带显式 `basemap` 与受保护 `user-annotation` 层角色；旧缓存行弃用后从原始日志重放。
 - 协同文档携带 `protectedLayerIds`；任何 upsert/update/remove/reorder/style 命中 `user-annotations` 都以 `layer_protected` 拒绝，用户标记只能走已确认的用户变更路由。
 - 浏览器 occurrence 渲染 AOI 轮廓；Workbench 呈现操作历史（只读审计面）；`map_get_state` 输出 revision、逐层 digest、AOI 与最近操作（`expected_revision`/undo 目标的读取源）。
 

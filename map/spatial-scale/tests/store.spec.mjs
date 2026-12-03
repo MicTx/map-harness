@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -355,5 +355,36 @@ test('store failures report their code without host paths', () => {
     )
   } finally {
     rmSync(parent, { recursive: true, force: true })
+  }
+})
+
+test('schemaOf widens mixed property types to unknown, readManifestAt surfaces non-ENOENT IO errors, and nativeCrs is required', () => {
+  const env = storeFor('schema-and-io')
+  try {
+    const { store } = env
+    const mixed = store.ingest(ingestInput('mixed-types', [
+      { type: 'Feature', geometry: null, properties: { a: 'text', b: null, c: true } },
+      { type: 'Feature', geometry: null, properties: { a: 42, b: 99, c: 'yes' } },
+    ]))
+    const fieldTypes = new Map(mixed.manifest.schema.fields.map(field => [field.name, field.type]))
+    assert.equal(fieldTypes.get('a'), 'unknown')
+    assert.equal(fieldTypes.get('b'), 'unknown')
+    assert.equal(fieldTypes.get('c'), 'unknown')
+
+    assert.throws(
+      () => store.ingest(ingestInput('bad-crs', gridFeatures(2), { nativeCrs: '   ' })),
+      error => error instanceof ScaleStoreError && error.code === 'SCALE_INVALID_INPUT',
+    )
+
+    const version = store.ingest(ingestInput('eisdir', gridFeatures(2)))
+    const { dir } = store.readVersion(version.ref, 'local')
+    rmSync(join(dir, 'manifest.json'))
+    mkdirSync(join(dir, 'manifest.json'))
+    assert.throws(
+      () => store.readVersion(version.ref, 'local'),
+      error => error instanceof ScaleStoreError && error.code === 'SCALE_IO',
+    )
+  } finally {
+    env.dispose()
   }
 })

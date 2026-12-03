@@ -59,7 +59,9 @@ function release(value: unknown): WaybackRelease {
     return input
   }
   if (record.metadataStatus !== undefined
-    && !['known', 'unknown', 'unavailable', 'not-queried'].includes(String(record.metadataStatus))) throw new Error('invalid Wayback metadata status')
+    && (typeof record.metadataStatus !== 'string' || !['known', 'unknown', 'unavailable', 'not-queried'].includes(record.metadataStatus))) {
+    throw new Error('invalid Wayback metadata status')
+  }
   if (record.metadataStatus === 'known' && record.acquiredAt === null
     || record.metadataStatus !== undefined && record.metadataStatus !== 'known' && record.acquiredAt !== null) {
     throw new Error('invalid Wayback metadata status')
@@ -122,7 +124,14 @@ export async function admitWaybackRelease(sessionId: string, release: WaybackCat
   return { ok: true, source: parsed.value }
 }
 
-/** Read local releases and their independent metadata for a point and zoom. */
+/**
+ * Read local releases and their independent metadata for a point and zoom.
+ * @param sessionId - owning Session identity.
+ * @param point - WGS84 focus point.
+ * @param zoom - integer zoom level.
+ * @param signal - cancellation signal.
+ * @returns sampled local Wayback releases.
+ */
 export async function readWaybackLocal(sessionId: string, point: { readonly lon: number; readonly lat: number }, zoom: number, signal: AbortSignal): Promise<WaybackLocalPage> {
   const payload = object(await read(sessionId, new URLSearchParams({ operation: 'local', lon: String(point.lon), lat: String(point.lat), zoom: String(zoom) }), signal))
   const returnedPoint = object(payload.point)
@@ -136,7 +145,15 @@ export async function readWaybackLocal(sessionId: string, point: { readonly lon:
   return { coverage: 'sampled', point, zoom, releases }
 }
 
-/** Read acquisition evidence for one fixed release; absence remains null. */
+/**
+ * Read acquisition evidence for one fixed release; absence remains null.
+ * @param sessionId - owning Session identity.
+ * @param point - WGS84 focus point.
+ * @param zoom - zoom level.
+ * @param releaseId - fixed Wayback release number.
+ * @param signal - cancellation signal.
+ * @returns verified release evidence, or `null` when absent.
+ */
 export async function readWaybackMetadata(sessionId: string, point: { readonly lon: number; readonly lat: number }, zoom: number, releaseId: number, signal: AbortSignal): Promise<WaybackRelease | null> {
   const value = await read(sessionId, new URLSearchParams({ operation: 'metadata', lon: String(point.lon), lat: String(point.lat), zoom: String(zoom), releaseId: String(releaseId) }), signal)
   if (value === null) return null
@@ -149,7 +166,15 @@ export async function readWaybackMetadata(sessionId: string, point: { readonly l
   return entry
 }
 
-/** Read center and corner acquisition samples for the active fixed release. */
+/**
+ * Read center and corner acquisition samples for the active fixed release.
+ * @param sessionId - owning Session identity.
+ * @param viewport - display center, extent, and WKID.
+ * @param zoom - zoom level.
+ * @param releaseId - fixed Wayback release number.
+ * @param signal - cancellation signal.
+ * @returns sampled coverage verdict and 5-point evidence.
+ */
 export async function readWaybackCoverage(sessionId: string, viewport: WaybackViewport, zoom: number, releaseId: number, signal: AbortSignal): Promise<WaybackCoverage> {
   const [minX, minY, maxX, maxY] = viewport.extent
   const parameters = new URLSearchParams({

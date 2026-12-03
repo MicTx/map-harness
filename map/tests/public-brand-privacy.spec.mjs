@@ -143,6 +143,7 @@ function packerFixture(t) {
   }
   mkdirSync(join(root, 'map/bin'), { recursive: true })
   mkdirSync(join(root, 'map/fixtures'), { recursive: true })
+  symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'dir')
   writeFileSync(join(root, 'map/fixtures/说明.txt'), 'Unicode filename fixture\n')
   for (const name of ['pack-runtime.mjs', 'public-release-privacy.mjs', 'release-content.mjs']) {
     copyFileSync(join(repo, 'map/bin', name), join(root, 'map/bin', name))

@@ -13,6 +13,7 @@ export type SearchKeyOutcome = 'success' | 'rate-limited' | 'permission-denied' 
 
 /** An online search refusal with a machine-readable code. */
 export class SearchError extends Error {
+  /** Machine-readable search refusal code. */
   readonly code: SearchErrorCode
   /**
    * @param code - failure category.

@@ -6,6 +6,7 @@ import SessionStore, { SessionId } from '../../../packages/core/session/lib/inde
 import { imageOffloadProjection } from '../../../packages/compaction/compaction-image-offload/src/projection.ts'
 import { MAP_OBSERVATION_META_KIND, VISUAL_COMPARISON_META_KIND } from '../../map-container/src/index.ts'
 import {
+  createObservationPruningTracker,
   pruneSupersededObservationImages,
   resolveObservationPruningConfig,
 } from '../src/observation-pruning.ts'
@@ -131,4 +132,32 @@ test('resolveObservationPruningConfig validates bounds and enabled=false is a no
   assert.deepEqual(imageOffloadedStates(session, obs1.seq), [true])
   assert.deepEqual(imageOffloadedStates(session, obs2.seq), [false])
   assert.deepEqual(imageOffloadedStates(session, obs3.seq), [false])
+})
+
+test('createObservationPruningTracker isolates cursors across contexts and clears cleanly', async (t) => {
+  const { ctx, session } = await createSessionHarness()
+  t.after(() => ctx.fiber.dispose())
+
+  const trackerA = createObservationPruningTracker()
+  const trackerB = createObservationPruningTracker()
+  const obs1 = appendObserveResult(session, 'obs-1', 'obs-id-1', 1)
+  const obs2 = appendObserveResult(session, 'obs-2', 'obs-id-2', 2)
+  const obs3 = appendObserveResult(session, 'obs-3', 'obs-id-3', 3)
+
+  // Tracker A retains 2 (offloads obs1).
+  const passA = pruneSupersededObservationImages(session, resolveObservationPruningConfig({ maxRetainedObservations: 2 }), trackerA)
+  assert.deepEqual(passA, { offloadedObservations: 1, offloadedImages: 1 })
+  assert.deepEqual(imageOffloadedStates(session, obs1.seq), [true])
+  assert.deepEqual(imageOffloadedStates(session, obs2.seq), [false])
+
+  // Tracker B independently sees obs1 already offloaded and offloads obs2 when retaining 1.
+  const passB = pruneSupersededObservationImages(session, resolveObservationPruningConfig({ maxRetainedObservations: 1 }), trackerB)
+  assert.deepEqual(passB, { offloadedObservations: 1, offloadedImages: 1 })
+  assert.deepEqual(imageOffloadedStates(session, obs2.seq), [true])
+  assert.deepEqual(imageOffloadedStates(session, obs3.seq), [false])
+
+  trackerA.clear()
+  trackerB.clear()
+  const afterClear = pruneSupersededObservationImages(session, resolveObservationPruningConfig({ maxRetainedObservations: 1 }), trackerA)
+  assert.deepEqual(afterClear, { offloadedObservations: 0, offloadedImages: 0 })
 })

@@ -27,6 +27,7 @@ import {
   type VisualProposalRecord,
 } from '@map-harness/map-container'
 import { SpatialError } from './spatial-errors.ts'
+import { decodeJsonParam } from './json-param.ts'
 import { serviceOf } from './service-context.ts'
 import { sessionOf } from './catalog-tools.ts'
 import { renderJson } from './output.ts'
@@ -193,7 +194,7 @@ export const mapMarkup = defineTool({
       || (limitations !== undefined && (typeof limitations !== 'string' || limitations.length > 512))) {
       throw new SpatialError('INVALID_PROPOSAL', 'map_markup requires observation_id, purpose, and bounded items.')
     }
-    const parsed = parseVisualProposalItems(items)
+    const parsed = parseVisualProposalItems(decodeJsonParam(items, 'items'))
     if (parsed === undefined || parsed.some(item => item.kind !== purpose)) {
       throw new SpatialError('INVALID_PROPOSAL', 'Every candidate must use one bounded geometry, kind matching purpose, and a non-probability self-assessment.')
     }

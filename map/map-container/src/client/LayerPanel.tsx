@@ -59,10 +59,6 @@ export interface LayerPanelProps {
   readonly waybackCatalog?: WaybackCatalogOwner | undefined
 }
 
-function TableHeader({ t }: { readonly t: TranslateNS<'mapContainer'> }): ReactNode {
-  return <div role="rowgroup" data-map-panel-visually-hidden=""><div role="row"><span role="columnheader">{t('panel.table.name')}</span><span role="columnheader">{t('panel.table.actions')}</span></div></div>
-}
-
 /**
  * Render the resident map panel card: one title bar that collapses the card
  * and starts a pointer drag, and its three tabbed surfaces.
@@ -142,7 +138,7 @@ export function LayerPanel({ surface = 'all', open: openProp, onOpenChange, wire
   const setVisible = (layers: readonly PanelLayerFace[], visible: boolean): void => {
     const targets = layers.filter(layer => layer.visible !== visible)
     if (targets.length === 0) return
-    const names = targets.map(layer => layer.name).join('、')
+    const names = targets.map(layer => layer.name).join(t('panel.listSeparator'))
     write({ op: 'set-layer-state', states: targets.map(layer => ({ layerId: layer.id, visible })) }, t(visible ? 'panel.summary.show' : 'panel.summary.hide', { names }))
   }
 
@@ -271,13 +267,11 @@ export function LayerPanel({ surface = 'all', open: openProp, onOpenChange, wire
   const tabBody = (value: PanelTab, content: ReactNode): ReactNode => (
     <div data-map-panel-tab-body={value} role="tabpanel" id={`${panelId}:body:${value}`} aria-labelledby={`${panelId}:tab:${value}`} hidden={!open || activeTab !== value} tabIndex={0}>{content}</div>
   )
-  const tableHeader = <TableHeader t={t} />
-
   const annotationContent = annotationSurface ? (
     <AnnotationSection
       wire={wire} sessionId={sessionId} occurrenceKey={occurrenceKey} occurrence={occurrence} t={t}
       canWrite={canWrite} busy={busy} busyRef={busyRef} unifiedSurface={unifiedSurface} open={open} activeTab={activeTab}
-      panelSubmit={panelSubmit} changeSubmit={changeSubmit} tableHeader={tableHeader}
+      panelSubmit={panelSubmit} changeSubmit={changeSubmit}
       write={write} flash={flash} setBusy={setBusy}
     />
   ) : null
@@ -286,7 +280,7 @@ export function LayerPanel({ surface = 'all', open: openProp, onOpenChange, wire
     <LayerListSection
       wire={wire} t={t} faces={faces} allRows={allRows} pendingRows={pendingRows} rows={rows}
       search={search} onSearch={setSearch} canWrite={canWrite} canExport={panelSubmit !== undefined} busy={busy}
-      unifiedSurface={unifiedSurface} listRef={listRef} listOverflows={listOverflows} tableHeader={tableHeader}
+      unifiedSurface={unifiedSurface} listRef={listRef} listOverflows={listOverflows}
       dialogFor={dialogFor} setDialogFor={setDialogFor} tableFor={tableFor} setTableFor={setTableFor}
       attributePage={attributePage} setAttributePage={setAttributePage} occurrence={occurrence}
       write={write} setVisible={setVisible} setVisibleAll={setVisibleAll} clearAll={clearAll}
@@ -301,7 +295,7 @@ export function LayerPanel({ surface = 'all', open: openProp, onOpenChange, wire
       waybackCatalog={waybackCatalog} sourceStatus={sourceResource.status}
       sourceCanChange={sourcePage?.canChange ?? false} sources={sourcePage?.sources ?? []}
       changeSubmit={changeSubmit} revisionNow={revisionNow} acknowledgedRevision={acknowledgedRevision}
-      tableHeader={tableHeader} write={write} flash={flash} setBusy={setBusy} clearNotice={() => setNotice(null)}
+      write={write} flash={flash} setBusy={setBusy} clearNotice={() => setNotice(null)}
     />
   ) : null
 
@@ -373,22 +367,38 @@ export function LayerPanel({ surface = 'all', open: openProp, onOpenChange, wire
   )
 }
 
-/** User annotation tools and post-draw management as a standalone surface. */
+/**
+ * User annotation tools and post-draw management as a standalone surface.
+ * @param props - see {@link LayerPanelProps}.
+ * @returns standalone annotation panel card.
+ */
 export function UserAnnotationPanel(props: LayerPanelProps): ReactNode {
   return <LayerPanel {...props} surface="annotation" />
 }
 
-/** AI-produced data layers as a standalone surface. */
+/**
+ * AI-produced data layers as a standalone surface.
+ * @param props - see {@link LayerPanelProps}.
+ * @returns standalone AI data-layer panel card.
+ */
 export function AIDataLayerPanel(props: LayerPanelProps): ReactNode {
   return <LayerPanel {...props} surface="ai" />
 }
 
-/** Current and historical imagery resources as a standalone surface. */
+/**
+ * Current and historical imagery resources as a standalone surface.
+ * @param props - see {@link LayerPanelProps}.
+ * @returns standalone imagery resource panel card.
+ */
 export function ImageryResourcePanel(props: LayerPanelProps): ReactNode {
   return <LayerPanel {...props} surface="imagery" />
 }
 
-/** The single resident map panel card that hosts imagery, layers, and annotations. */
+/**
+ * The single resident map panel card that hosts imagery, layers, and annotations.
+ * @param props - see {@link LayerPanelProps}.
+ * @returns unified resident map panel card.
+ */
 export function UnifiedMapPanel(props: LayerPanelProps): ReactNode {
   return <LayerPanel {...props} surface="unified" />
 }

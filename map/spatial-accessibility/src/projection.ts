@@ -44,7 +44,10 @@ const stateSchema = z.object({
   }).strict()),
 }).strict()
 
-/** The initial plain-JSON state for a fresh session. */
+/**
+ * The initial plain-JSON state for a fresh session.
+ * @returns the initial spatial accessibility projection state.
+ */
 export function initialSpatialAccessibilityState(): SpatialAccessibilityProjectionState {
   return { stateVersion: SPATIAL_ACCESSIBILITY_STATE_VERSION, pendingCalls: [] }
 }

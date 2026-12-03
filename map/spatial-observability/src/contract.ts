@@ -86,8 +86,8 @@ export interface ObsCorrelation {
 export function operationRefOf(input: ObsCorrelationInput): string {
   assertComponent('domain', input.domain)
   assertComponent('sessionId', input.sessionId)
-  if (!Number.isInteger(input.sourceCallSeq) || input.sourceCallSeq < 0) {
-    throw new Error(`operationRef sourceCallSeq must be a nonnegative integer, got ${String(input.sourceCallSeq)}`)
+  if (!Number.isSafeInteger(input.sourceCallSeq) || input.sourceCallSeq < 0) {
+    throw new Error(`operationRef sourceCallSeq must be a safe nonnegative integer, got ${String(input.sourceCallSeq)}`)
   }
   return `op:${input.domain}:${input.sessionId}#${input.sourceCallSeq}`
 }
@@ -103,10 +103,21 @@ export function parseOperationRef(ref: string): { domain: string; sessionId: str
   if (match === null) {
     throw new Error(`operationRef "${truncateForMessage(ref)}" does not match the canonical op:<domain>:<sessionId>#<seq> grammar`)
   }
-  return { domain: match[1]!, sessionId: match[2]!, sourceCallSeq: Number(match[3]) }
+  const domain = match[1]!
+  const sessionId = match[2]!
+  assertComponent('domain', domain)
+  assertComponent('sessionId', sessionId)
+  const sourceCallSeq = Number(match[3])
+  if (!Number.isSafeInteger(sourceCallSeq) || sourceCallSeq < 0) {
+    throw new Error(`operationRef sourceCallSeq must be a safe nonnegative integer, got "${truncateForMessage(match[3]!)}"`)
+  }
+  return { domain, sessionId, sourceCallSeq }
 }
 
-/** Validate one correlation identity as a whole (fields present, bounded, well-formed). */
+/**
+ * Validate one correlation identity as a whole (fields present, bounded, well-formed).
+ * @param correlation - the correlation identity record to validate.
+ */
 export function validateCorrelation(correlation: ObsCorrelation): void {
   const parsed = parseOperationRef(correlation.operationRef)
   assertComponent('domain', parsed.domain)
@@ -180,7 +191,11 @@ export type ObsErrorCode = keyof typeof OBS_ERROR_CODES
 /** The closed code list (array form for membership checks). */
 export const OBS_ERROR_CODE_LIST = Object.keys(OBS_ERROR_CODES) as readonly ObsErrorCode[]
 
-/** The fixed meaning of one error code. */
+/**
+ * The fixed meaning of one error code.
+ * @param code - the closed observability error code.
+ * @returns the human-readable contract definition for `code`.
+ */
 export function errorCodeMeaning(code: ObsErrorCode): string {
   return OBS_ERROR_CODES[code]
 }
@@ -212,7 +227,7 @@ export const MAX_HEALTH_DETAIL_CHARS = 160
 // -- metrics vocabulary -------------------------------------------------------
 
 /**
- * The closed measurement segments (the design §13.3 runtime-metrics points).
+ * The closed measurement segments for latency, byte movement, and queue timing.
  * Latency, bytes, and queue observations all name one segment.
  */
 export const OBS_SEGMENTS = ['context', 'mcp', 'compute', 'commit', 'flush', 'render', 'scan', 'cancel'] as const
@@ -295,7 +310,11 @@ export const OBS_MAX_CARDINALITY_PER_METRIC = 64
 /** Maximum characters of one label value's derived string (closed vocabularies stay far below). */
 export const MAX_LABEL_VALUE_CHARS = 48
 
-/** The label keys each metric accepts, as a readonly map. */
+/**
+ * The label keys each metric accepts, as a readonly list.
+ * @param name - the closed metric name.
+ * @returns the required label keys for that metric.
+ */
 export function metricLabelKeys(name: ObsMetricName): readonly string[] {
   return OBS_METRICS[name]
 }
@@ -365,7 +384,13 @@ export const DEFAULT_OBS_CAPACITY = 1_024
 /** Default byte budget of the diagnostic export. */
 export const DEFAULT_MAX_EXPORT_BYTES = 64 * 1024
 
-/** Validate a closed-vocabulary membership; misuse is a code bug and refuses loudly. */
+/**
+ * Validate a closed-vocabulary membership; misuse is a code bug and refuses loudly.
+ * @param value - the candidate string value to validate.
+ * @param vocabulary - the closed list of allowed values.
+ * @param what - human-readable label for diagnostics on rejection.
+ * @returns narrows `value` to `T` when valid; throws otherwise.
+ */
 export function assertInVocabulary<T extends string>(value: string, vocabulary: readonly T[], what: string): asserts value is T {
   if (!(vocabulary as readonly string[]).includes(value)) {
     throw new Error(`${what} "${value}" is outside the closed vocabulary (${vocabulary.join(', ')})`)

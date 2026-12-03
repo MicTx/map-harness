@@ -217,3 +217,31 @@ test('caller abort reports aborted', async () => {
   assert.equal(report.outcome, 'aborted')
   assert.match(report.detail, /aborted/)
 })
+
+test('passes redirect=error and rejects oversized responses as protocol-violated', async () => {
+  let seenRedirect
+  let bodyCancelled = false
+  const { fetchImpl: oversizeHeaderFetch } = captureFetch(async ({ init }) => {
+    seenRedirect = init.redirect
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: name => (name === 'content-length' ? String(2 * 1024 * 1024) : null) },
+      body: { cancel: async () => { bodyCancelled = true } },
+      text: async () => { throw new Error('must not buffer oversized response') },
+    }
+  })
+  const headerReport = await verifyObjectStore(SPEC, CREDENTIALS, { fetchImpl: oversizeHeaderFetch, now: () => 0 })
+  assert.equal(seenRedirect, 'error')
+  assert.equal(bodyCancelled, true)
+  assert.equal(headerReport.outcome, 'protocol-violated')
+
+  const { fetchImpl: oversizeBodyFetch } = captureFetch(async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => null },
+    text: async () => 'x'.repeat(1024 * 1024 + 10),
+  }))
+  const bodyReport = await verifyObjectStore(SPEC, CREDENTIALS, { fetchImpl: oversizeBodyFetch, now: () => 0 })
+  assert.equal(bodyReport.outcome, 'protocol-violated')
+})

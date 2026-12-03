@@ -17,8 +17,15 @@ export type CompiledSchemaNode = {
   readonly items?: CompiledSchemaNode
   readonly properties?: Readonly<Record<string, CompiledSchemaNode>>
   readonly required?: readonly string[]
-  readonly additionalProperties?: boolean
+  readonly additionalProperties?: boolean | CompiledSchemaNode
   readonly oneOf?: readonly CompiledSchemaNode[]
+  readonly minimum?: number
+  readonly maximum?: number
+  readonly minLength?: number
+  readonly maxLength?: number
+  readonly pattern?: string
+  readonly minItems?: number
+  readonly maxItems?: number
 }
 
 function isSchemaNode(value: unknown): value is CompiledSchemaNode {
@@ -26,9 +33,14 @@ function isSchemaNode(value: unknown): value is CompiledSchemaNode {
 }
 
 function withDescription<T extends z.ZodTypeAny>(schema: T, node: CompiledSchemaNode): T {
-  return typeof node.description === 'string' && node.description.length > 0
-    ? schema.describe(node.description)
-    : schema
+  let result: z.ZodTypeAny = schema
+  if (typeof node.description === 'string' && node.description.length > 0) {
+    result = result.describe(node.description)
+  }
+  if (typeof node.title === 'string' && node.title.length > 0) {
+    result = result.meta({ title: node.title })
+  }
+  return result as T
 }
 
 function scalarLiteralsSchema(values: readonly (string | number | boolean | null)[]): z.ZodTypeAny {
@@ -62,21 +74,28 @@ export function jsonSchemaNodeToZod(node: CompiledSchemaNode): z.ZodTypeAny {
   }
 
   switch (node.type) {
-    case 'string':
-      return withDescription(
-        Array.isArray(node.enum) ? scalarLiteralsSchema(node.enum) : z.string(),
-        node,
-      )
-    case 'number':
-      return withDescription(
-        Array.isArray(node.enum) ? scalarLiteralsSchema(node.enum) : z.number(),
-        node,
-      )
-    case 'integer':
-      return withDescription(
-        Array.isArray(node.enum) ? scalarLiteralsSchema(node.enum) : z.number().int(),
-        node,
-      )
+    case 'string': {
+      if (Array.isArray(node.enum)) return withDescription(scalarLiteralsSchema(node.enum), node)
+      let str = z.string()
+      if (typeof node.minLength === 'number') str = str.min(node.minLength)
+      if (typeof node.maxLength === 'number') str = str.max(node.maxLength)
+      if (typeof node.pattern === 'string') str = str.regex(new RegExp(node.pattern))
+      return withDescription(str, node)
+    }
+    case 'number': {
+      if (Array.isArray(node.enum)) return withDescription(scalarLiteralsSchema(node.enum), node)
+      let num = z.number()
+      if (typeof node.minimum === 'number') num = num.min(node.minimum)
+      if (typeof node.maximum === 'number') num = num.max(node.maximum)
+      return withDescription(num, node)
+    }
+    case 'integer': {
+      if (Array.isArray(node.enum)) return withDescription(scalarLiteralsSchema(node.enum), node)
+      let int = z.number().int()
+      if (typeof node.minimum === 'number') int = int.min(node.minimum)
+      if (typeof node.maximum === 'number') int = int.max(node.maximum)
+      return withDescription(int, node)
+    }
     case 'boolean':
       return withDescription(
         Array.isArray(node.enum) ? scalarLiteralsSchema(node.enum) : z.boolean(),
@@ -86,7 +105,10 @@ export function jsonSchemaNodeToZod(node: CompiledSchemaNode): z.ZodTypeAny {
       return withDescription(z.null(), node)
     case 'array': {
       const itemSchema = isSchemaNode(node.items) ? jsonSchemaNodeToZod(node.items) : z.unknown()
-      return withDescription(z.array(itemSchema), node)
+      let arr = z.array(itemSchema)
+      if (typeof node.minItems === 'number') arr = arr.min(node.minItems)
+      if (typeof node.maxItems === 'number') arr = arr.max(node.maxItems)
+      return withDescription(arr, node)
     }
     case 'object': {
       if (isSchemaNode(node.properties)) {
@@ -99,12 +121,16 @@ export function jsonSchemaNodeToZod(node: CompiledSchemaNode): z.ZodTypeAny {
         }
         const objectSchema = node.additionalProperties === false
           ? z.object(shape).strict()
-          : z.looseObject(shape)
+          : isSchemaNode(node.additionalProperties)
+            ? z.object(shape).catchall(jsonSchemaNodeToZod(node.additionalProperties))
+            : z.looseObject(shape)
         return withDescription(objectSchema, node)
       }
       const fallback = node.additionalProperties === false
         ? z.strictObject({})
-        : z.record(z.string(), z.unknown())
+        : isSchemaNode(node.additionalProperties)
+          ? z.record(z.string(), jsonSchemaNodeToZod(node.additionalProperties))
+          : z.record(z.string(), z.unknown())
       return withDescription(fallback, node)
     }
     default:

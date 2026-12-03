@@ -16,6 +16,7 @@ import type { MapControlState } from '../face.ts'
 import type { ClusterBadge } from '../labeling.ts'
 import type { MapRenderFailure, MapRenderReceipt } from '../render-receipt.ts'
 import { basemapKindFor, explicitSpatialReferenceWkid, scaleFromZoom, viewEngineKey, zoomFromScale } from '../view-policy.ts'
+import { randomUuid } from '../uuid.ts'
 import type { OccurrenceSharedState, RenderLayerHandle } from './types.ts'
 
 /** Degrees added to each collapsed axis of a clicked cluster bbox; a camera fit pad, not the data bbox pad. */
@@ -46,6 +47,7 @@ export function scaleBarLabel(metersPerPixel: number): string | null {
 /**
  * Await one browser paint opportunity; abort releases the queued callback during teardown.
  * @param signal - cancellation signal.
+ * @returns promise settling on the next paint frame (or immediately outside a browser).
  */
 export function paintFrame(signal: AbortSignal): Promise<void> {
   if (typeof requestAnimationFrame === 'undefined') return Promise.resolve()
@@ -95,7 +97,29 @@ export function createViewBootstrap(deps: {
   readonly muteGestureAttribution: () => void
   readonly observe: (next: MapRenderReceipt, state: MapContainerState | undefined) => void
   readonly destroyViews: () => void
-}) {
+  readonly onControlStateChange?: () => void
+}): {
+  readonly ensureMap: (state: MapContainerState) => MapView | undefined
+  readonly ensureScene: (state: MapContainerState) => SceneView | undefined
+  readonly syncCamera: (view: MapView | SceneView, record: MapViewRecord) => Promise<void>
+  readonly enqueueCamera: (view: MapView | SceneView, operation: () => Promise<void>) => Promise<void>
+  readonly frameBbox: (view: MapView | SceneView, bbox: LonLatBbox) => Promise<void>
+  readonly zoomBy: (delta: number) => 'applied' | 'no-view'
+  readonly resetBearing: () => 'applied' | 'no-view'
+  readonly zoomToCluster: (badge: ClusterBadge) => void
+  readonly mapControlState: () => MapControlState | null
+  readonly finishRender: (
+    view: MapView | SceneView,
+    state: MapContainerState,
+    target: MapRenderReceipt,
+    layers: readonly RenderLayerHandle[],
+    cameraSettlement: Promise<void> | undefined,
+    signal: AbortSignal,
+  ) => Promise<void>
+  readonly getCameraSettlement: (view: MapView | SceneView) => Promise<void> | undefined
+  readonly hasProtectedCameraWrite: (view: MapView | SceneView) => boolean
+  readonly destroyViewEngines: () => Set<EsriMap>
+} {
   const { shared } = deps
   const cameraSettlements = new WeakMap<MapView | SceneView, Promise<void>>()
   const protectedCameraWrites = new WeakMap<MapView | SceneView, number>()
@@ -141,7 +165,7 @@ export function createViewBootstrap(deps: {
       shared.mapForMapView = map
       shared.mapEngineKey = engine
       shared.generation += 1
-      shared.viewId = crypto.randomUUID()
+      shared.viewId = randomUuid()
       deps.attachGestureView(built, 'map', () => built.viewpoint)
     }
     return shared.mapView
@@ -165,7 +189,7 @@ export function createViewBootstrap(deps: {
       shared.mapForSceneView = map
       shared.sceneEngineKey = engine
       shared.generation += 1
-      shared.viewId = crypto.randomUUID()
+      shared.viewId = randomUuid()
       deps.attachGestureView(built, 'scene', () => built.camera)
     }
     return shared.sceneView
@@ -234,6 +258,7 @@ export function createViewBootstrap(deps: {
     deps.muteGestureAttribution()
     active.zoom = zoom + step
     active.scale = scaleFromZoom(zoom + step)
+    deps.onControlStateChange?.()
     return 'applied'
   }
 
@@ -242,6 +267,7 @@ export function createViewBootstrap(deps: {
     if (shared.disposed || active === undefined || active.destroyed || !('rotation' in active)) return 'no-view'
     deps.muteGestureAttribution()
     active.rotation = 0
+    deps.onControlStateChange?.()
     return 'applied'
   }
 
@@ -252,7 +278,7 @@ export function createViewBootstrap(deps: {
     const { west, south, east, north } = badge.bbox
     const padLon = east - west < Number.EPSILON ? CLUSTER_FRAME_PAD_DEG : 0
     const padLat = north - south < Number.EPSILON ? CLUSTER_FRAME_PAD_DEG : 0
-    frameBbox(active, { west: west - padLon, south: south - padLat, east: east + padLon, north: north + padLat })
+    void frameBbox(active, { west: west - padLon, south: south - padLat, east: east + padLon, north: north + padLat })
   }
 
   function ownsRender(target: MapRenderReceipt, view: MapView | SceneView, signal: AbortSignal): boolean {

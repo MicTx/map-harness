@@ -15,6 +15,13 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { MessageId, UserMessage } from '@deepseek-ai/dsh-llm'
 import type { MapContainerService } from './service.ts'
 import {
+  cancelWireWait,
+  createPairingMaps,
+  exactKeys,
+  identityOk,
+  readBoundedJsonBody,
+} from './pairing-registry.ts'
+import {
   MAX_INTERACTION_PENDING,
   MAP_USE_REQUEST_TTL_MS,
   MAP_INTERACTION_NOTICE,
@@ -148,37 +155,9 @@ export function createMapInteractionService(
   now: () => number = () => Date.now(),
   mintToken: () => string = () => randomBytes(16).toString('hex'),
 ): MapInteractionService {
-  const pending = new Map<string, PendingWait>()
-  const claims = new Map<string, EarlyClaim>()
+  const maps = createPairingMaps<PendingWait, EarlyClaim, MapInteractionWaitOutcome, MapInteractionClaimOutcome>(now)
+  const { pending, claims, dropWait, dropClaim, sweep } = maps
   let disposed = false
-
-  const dropWait = (identity: string, outcome: MapInteractionWaitOutcome): void => {
-    const wait = pending.get(identity)
-    if (wait === undefined) return
-    pending.delete(identity)
-    if (wait.timer !== undefined) clearTimeout(wait.timer)
-    wait.abort()
-    wait.resolve(outcome)
-  }
-
-  const dropClaim = (identity: string, outcome: MapInteractionClaimOutcome): void => {
-    const claim = claims.get(identity)
-    if (claim === undefined) return
-    claims.delete(identity)
-    clearTimeout(claim.timer)
-    claim.abort()
-    claim.resolve(outcome)
-  }
-
-  const sweep = (): void => {
-    const current = now()
-    for (const [key, wait] of pending) {
-      if (wait.expiresAt <= current) dropWait(key, { status: 'timeout' })
-    }
-    for (const [key, claim] of claims) {
-      if (claim.expiresAt <= current) dropClaim(key, { status: 'timeout' })
-    }
-  }
 
   const service: MapInteractionService = {
     get pendingCount(): number {
@@ -312,15 +291,14 @@ export function createMapInteractionService(
     },
     cancelWire(cancel) {
       const identity = identityOf(cancel.sessionId, cancel.callId, cancel.requestSeq)
-      const wait = pending.get(identity)
-      if (wait === undefined) {
-        return { ok: false, code: 'no-pending-request', detail: 'no pending map-use request for this identity' }
-      }
-      if (wait.claimToken === undefined || wait.claimToken !== cancel.token) {
-        return { ok: false, code: 'wrong-token', detail: 'the cancellation does not carry this wait\'s claim token' }
-      }
-      dropWait(identity, { status: 'cancelled' })
-      return { ok: true }
+      return cancelWireWait(
+        maps,
+        identity,
+        cancel.token,
+        'no pending map-use request for this identity',
+        'the cancellation does not carry this wait\'s claim token',
+        { status: 'cancelled' },
+      )
     },
     cancel(cancel) {
       const identity = identityOf(cancel.sessionId, cancel.callId, cancel.requestSeq)
@@ -334,8 +312,7 @@ export function createMapInteractionService(
     },
     dispose() {
       disposed = true
-      for (const key of [...claims.keys()]) dropClaim(key, { status: 'cancelled' })
-      for (const key of [...pending.keys()]) dropWait(key, { status: 'cancelled' })
+      maps.disposeAll({ status: 'cancelled' }, { status: 'cancelled' })
     },
   }
   return service
@@ -353,67 +330,19 @@ interface ConnectionFetchSurface {
   }
 }
 
-/** Whether one unknown value is a nonnegative integer. */
-function nonnegativeInt(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
-
-/** Validate the identity triple. */
-function identityOk(fields: Record<string, unknown>): boolean {
-  return typeof fields.sessionId === 'string' && fields.sessionId.length > 0 && fields.sessionId.length <= 256
-    && typeof fields.callId === 'string' && fields.callId.length > 0 && fields.callId.length <= 256
-    && nonnegativeInt(fields.requestSeq)
-}
-
-/** Whether one JSON object contains only the fields an action accepts. */
-function exactKeys(fields: Record<string, unknown>, keys: readonly string[]): boolean {
-  return Object.keys(fields).every(key => keys.includes(key))
-}
-
-/** Serve one claim, cancel, or result on the interaction route. */
+/**
+ * Serve one claim, cancel, or result on the interaction route.
+ * @param request - incoming HTTP POST request.
+ * @param service - continuous interaction pairing service.
+ * @param stop - optional user-takeover stop handler for `action: 'stop'`.
+ * @returns HTTP JSON response reflecting admission, refusal, or timeout/overflow.
+ */
 export async function serveMapUseRequest(request: Request, service: MapInteractionService, stop?: (sessionId: string, turnStartSeq: number) => Promise<boolean>): Promise<Response> {
-  const bound = 256 * 1024
-  if (Number(request.headers.get('content-length')) > bound) {
-    await request.body?.cancel().catch((closedBody: unknown) => { void closedBody })
-    return Response.json({ ok: false, code: 'oversized' }, { status: 413 })
+  const parsedBody = await readBoundedJsonBody(request, 256 * 1024, { timeoutMs: MAP_USE_REQUEST_TTL_MS })
+  if (!parsedBody.ok) {
+    return Response.json({ ok: false, code: parsedBody.code }, { status: parsedBody.status })
   }
-  const reader = request.body?.getReader()
-  if (reader === undefined) return Response.json({ ok: false, code: 'malformed' }, { status: 400 })
-  const cancelBody = (): void => { void reader.cancel().catch((closedBody: unknown) => { void closedBody }) }
-  let timedOut = false
-  const timeout = setTimeout(() => { timedOut = true; cancelBody() }, MAP_USE_REQUEST_TTL_MS)
-  request.signal.addEventListener('abort', cancelBody, { once: true })
-  const chunks: Uint8Array[] = []
-  let size = 0
-  try {
-    if (request.signal.aborted) cancelBody()
-    while (true) {
-      const chunk = await reader.read()
-      if (chunk.done) break
-      size += chunk.value.byteLength
-      if (size > bound) { await reader.cancel(); return Response.json({ ok: false, code: 'oversized' }, { status: 413 }) }
-      chunks.push(chunk.value)
-    }
-  } catch (unreadableBody) {
-    void unreadableBody
-    return Response.json({ ok: false, code: request.signal.aborted ? 'cancelled' : 'malformed' }, { status: request.signal.aborted ? 408 : 400 })
-  } finally {
-    clearTimeout(timeout)
-    request.signal.removeEventListener('abort', cancelBody)
-    reader.releaseLock()
-  }
-  if (timedOut || request.signal.aborted) return Response.json({ ok: false, code: timedOut ? 'timeout' : 'cancelled' }, { status: 408 })
-  const raw = Buffer.concat(chunks).toString('utf8')
-  let body: unknown
-  try {
-    body = JSON.parse(raw)
-  } catch {
-    return Response.json({ ok: false, code: 'malformed' }, { status: 400 })
-  }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    return Response.json({ ok: false, code: 'malformed' }, { status: 400 })
-  }
-  const fields = body as Record<string, unknown>
+  const fields = parsedBody.fields
   const action = fields.action
   if (action === 'stop') {
     if (!exactKeys(fields, ['action', 'sessionId', 'turnStartSeq']) || typeof fields.sessionId !== 'string'

@@ -2,7 +2,7 @@
 // adjudication, orphan (staging) cleanup, and the publish race fixtures.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SCALE_BUDGETS, SCALE_METHOD_VERSION, SCALE_OPS } from '../src/contract.ts'
@@ -248,16 +248,74 @@ test('the worker predicate operator set is the contract set', () => {
 
 test('a worker that cannot start reports its code without host paths', async () => {
   const env = rig('spawn-failure', 16, 8)
-  const runner = env.runner()
-  const engine = process.execPath
-  process.execPath = join(env.root, 'missing-engine')
+  const runner = new ScaleJobRunner(join(env.root, 'staging'), env.budgets, { execPath: join(env.root, 'missing-engine') })
   try {
     const outcome = await runner.run(env.request)
     assert.equal(outcome.status, 'failed')
     assert.equal(outcome.code, 'spawn')
     assert.ok(!outcome.reason.includes(env.root), `the reason names no host path: ${outcome.reason}`)
+    assert.equal(readdirSync(join(env.root, 'staging')).length, 0, 'failed spawn cleans up its staging dir')
   } finally {
-    process.execPath = engine
+    await runner.dispose()
+    env.dispose()
+  }
+})
+
+test('rapid terminal protocol replies and immediate exits never settle as worker-crash', async () => {
+  const env = rig('rapid-terminal', 4, 4)
+  const runner = env.runner()
+  try {
+    for (let i = 0; i < 5; i += 1) {
+      const ok = await runner.run(env.request)
+      assert.equal(ok.status, 'succeeded')
+
+      const badVersion = await runner.run({ ...env.request, methodVersion: 'spatial-scale@0' })
+      assert.equal(badVersion.status, 'failed')
+      assert.equal(badVersion.code, 'method-version')
+
+      const badDigest = await runner.run({
+        ...env.request,
+        chunks: [{ ...env.chunks[0], digest: '0'.repeat(64) }],
+      })
+      assert.equal(badDigest.status, 'failed')
+      assert.equal(badDigest.code, 'digest-mismatch')
+    }
+  } finally {
+    await runner.dispose()
+    env.dispose()
+  }
+})
+
+test('dispose waits for staging removal and slot release before resolving', async () => {
+  const env = rig('dispose-quiescence', 16, 8)
+  const runner = env.runner()
+  try {
+    const pending = runner.run({ ...env.request, fault: { afterChunks: 1, kind: 'hang' } })
+    await waitFor(() => runner.stats().occupied === 1)
+    await runner.dispose()
+    // Immediately after dispose() resolves — BEFORE awaiting pending — staging and slots are clean.
+    assert.equal(runner.stats().occupied, 0)
+    assert.equal(readdirSync(join(env.root, 'staging')).length, 0)
+    const outcome = await pending
+    assert.equal(outcome.status, 'failed')
+  } finally {
+    env.dispose()
+  }
+})
+
+test('synchronous staging or write failures clean up and never leak directories', async () => {
+  const env = rig('sync-failure', 8, 8)
+  const blockedRoot = join(env.root, 'blocked-root')
+  mkdirSync(blockedRoot, { recursive: true })
+  const fileAsStaging = join(blockedRoot, 'not-a-dir')
+  writeFileSync(fileAsStaging, 'occupied')
+  const runner = new ScaleJobRunner(fileAsStaging, env.budgets)
+  try {
+    const outcome = await runner.run(env.request)
+    assert.equal(outcome.status, 'failed')
+    assert.equal(outcome.code, 'spawn')
+    assert.equal(runner.stats().occupied, 0)
+  } finally {
     await runner.dispose()
     env.dispose()
   }

@@ -697,3 +697,49 @@ test('capture and durable record share strict camera, affine, size, rectangle, a
     georeference: { kind: 'none', reason: 'not-2d' },
   }).success, false)
 })
+
+test('serveObservationRequest cancels streamed bodies exceeding bodyBound and returns 413', async () => {
+  const service = createMapObservationService()
+  const limits = { maxBytes: 1024 }
+  let chunkedCancelled = false
+  let chunkCount = 0
+  const chunkedStream = new ReadableStream({
+    pull(controller) {
+      chunkCount += 1
+      controller.enqueue(new Uint8Array(256 * 1024))
+    },
+    cancel() { chunkedCancelled = true },
+  })
+  const chunkedResponse = await serveObservationRequest(
+    new Request('http://local/api/map/observation', { method: 'POST', body: chunkedStream, duplex: 'half' }),
+    service,
+    limits,
+  )
+  assert.equal(chunkedResponse.status, 413)
+  assert.equal(chunkedCancelled, true)
+  assert.ok(chunkCount <= 3, 'stream must abort immediately upon crossing bodyBound')
+  assert.deepEqual(await chunkedResponse.json(), {
+    ok: false,
+    code: 'oversized',
+    detail: 'submission body exceeds the bound',
+  })
+
+  let lyingCancelled = false
+  const lyingStream = new ReadableStream({
+    pull(controller) { controller.enqueue(new Uint8Array(300 * 1024)) },
+    cancel() { lyingCancelled = true },
+  })
+  const lyingResponse = await serveObservationRequest(
+    new Request('http://local/api/map/observation', {
+      method: 'POST',
+      headers: { 'content-length': '128' },
+      body: lyingStream,
+      duplex: 'half',
+    }),
+    service,
+    limits,
+  )
+  assert.equal(lyingResponse.status, 413)
+  assert.equal(lyingCancelled, true)
+  service.dispose()
+})

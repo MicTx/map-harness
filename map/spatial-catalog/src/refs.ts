@@ -28,17 +28,27 @@ export type ResourceRef = Branded<'spatial.resource-ref'>
 /** Model-visible ref string for one exact artifact version (`art-…@vN`). */
 export type ArtifactRef = Branded<'spatial.artifact-ref'>
 
-/** Mint a fresh logical resource id for an unnamed register call. */
+/**
+ * Mint a fresh logical resource id for an unnamed register call.
+ * @returns newly generated branded resource id.
+ */
 export function newResourceId(): ResourceId {
   return brandString<ResourceId>(`res-${randomUUID()}`)
 }
 
-/** Mint a fresh artifact id for one publish operation. */
+/**
+ * Mint a fresh artifact id for one publish operation.
+ * @returns newly generated branded artifact id.
+ */
 export function newArtifactId(): ArtifactId {
   return brandString<ArtifactId>(`art-${randomUUID()}`)
 }
 
-/** Derive the logical resource id from an explicit registered name. */
+/**
+ * Derive the logical resource id from an explicit registered name.
+ * @param name - human-readable logical resource name.
+ * @returns deterministic branded resource id.
+ */
 export function resourceIdFromName(name: string): ResourceId {
   return brandString<ResourceId>(`res-${sha256Hex(name).slice(0, 24)}`)
 }
@@ -49,6 +59,11 @@ export function resourceIdFromName(name: string): ResourceId {
  * (for example a whole-map `data_export` publishing one artifact per layer);
  * slot 0 keeps the exact seed single-publication calls always used, so
  * persisted operation refs stay derivable across the change.
+ * @param kind - publication kind (`register` or `artifact`).
+ * @param sessionId - owning session identifier.
+ * @param sourceCallSeq - seq of the owning accepted `tool/call`.
+ * @param operationSlot - zero-based publication slot within the call.
+ * @returns deterministic branded operation ref.
  */
 export function operationRefOf(kind: 'register' | 'artifact', sessionId: string, sourceCallSeq: number, operationSlot = 0): OperationRef {
   const seed = operationSlot === 0
@@ -57,22 +72,40 @@ export function operationRefOf(kind: 'register' | 'artifact', sessionId: string,
   return brandString<OperationRef>(`op-${sha256Hex(seed).slice(0, 24)}`)
 }
 
-/** sha256 hex of one string. */
+/**
+ * Compute the UTF-8 sha256 hex digest of one string.
+ * @param text - input string to digest.
+ * @returns lowercase hexadecimal sha256 digest.
+ */
 export function sha256Hex(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
 }
 
-/** sha256 hex of one byte range. */
+/**
+ * Compute the sha256 hex digest of one byte range.
+ * @param bytes - input bytes to digest.
+ * @returns lowercase hexadecimal sha256 digest.
+ */
 export function sha256BytesHex(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex')
 }
 
-/** Format one exact resource-version ref string. */
+/**
+ * Format one exact resource-version ref string.
+ * @param resourceId - logical resource identifier.
+ * @param version - resource version number.
+ * @returns formatted branded resource ref (`<resourceId>@v<version>`).
+ */
 export function formatResourceRef(resourceId: ResourceId, version: number): ResourceRef {
   return brandString<ResourceRef>(`${resourceId}@v${version}`)
 }
 
-/** Format one exact artifact-version ref string. */
+/**
+ * Format one exact artifact-version ref string.
+ * @param artifactId - logical artifact identifier.
+ * @param version - artifact version number.
+ * @returns formatted branded artifact ref (`<artifactId>@v<version>`).
+ */
 export function formatArtifactRef(artifactId: ArtifactId, version: number): ArtifactRef {
   return brandString<ArtifactRef>(`${artifactId}@v${version}`)
 }

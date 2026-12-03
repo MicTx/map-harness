@@ -14,6 +14,7 @@ export interface MapUseStatusProps {
  * Render the current turn's action/observation counts and the one stop
  * entrance. Returns `null` before the first map action, so ordinary map use
  * carries no extra chrome.
+ * @returns the active map-use status bar, or `null` before any interaction activity.
  */
 export function MapUseStatus({ interaction, onStop, t }: MapUseStatusProps): ReactNode {
   if (!interaction.open || (interaction.actions === 0 && interaction.observations === 0)) return null

@@ -284,11 +284,13 @@ export function createVectorTileHeadlessAdapter(
           kind: null,
           lastError: null,
         }),
+        subscribeDrawingState: () => () => {},
         mapControlState: (): MapControlState => ({
           rotation: camera.rotation,
           scaleLabel: null,
           zoom: camera.zoom,
         }),
+        subscribeControlState: () => () => {},
         zoomBy(delta) {
           if (mountedHolder === undefined) return 'no-view'
           camera = { ...camera, zoom: Math.max(0, Math.min(22, camera.zoom + delta)) }

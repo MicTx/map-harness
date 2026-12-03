@@ -243,6 +243,18 @@ test('a CSV export of a line layer refuses; the model can pivot to geojson', asy
       dataExport.execute({ ref: imported.resource.ref, format: 'csv' }, chain.rig.exec(session, { callId: 'c-exp' })),
       /GEOMETRY_UNSUPPORTED: CSV export carries point data only/,
     )
+
+    for (const badRetry of [-1, 1.5]) {
+      chain.rig.call(session, `exp-retry-${String(badRetry)}`, 'data_export', { retry_of: badRetry })
+      await assert.rejects(
+        dataExport.execute({ retry_of: badRetry }, chain.rig.exec(session, { callId: `exp-retry-${String(badRetry)}` })),
+        error => error.name === 'SpatialError' && error.code === 'INVALID_ARGUMENT' && /retry_of/.test(error.message),
+      )
+    }
+    await assert.rejects(
+      dataExport.execute({ retry_of: '1' }, chain.rig.exec(session, { callId: 'exp-retry-str' })),
+      /"retry_of" must be a number/,
+    )
   } finally {
     await chain.dispose()
   }

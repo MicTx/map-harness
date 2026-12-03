@@ -215,9 +215,9 @@ async function runLocateVisibilityOnce(
     }
   }
   sampler.sample('render', { workload: 'locate-visibility', stage: 'display', unit: 'ms' }, () => port.displayView())
-  const repMs = Number(process.hrtime.bigint() - repStart) / 1e6
+  const repNs = process.hrtime.bigint() - repStart
   const folds = workload.locateLayerCount * 3
-  return { foldsPerSecond: round3((folds / repMs) * 1000) }
+  return { foldsPerSecond: round3(workloadRateOf(folds, repNs, 'locate-visibility')) }
 }
 
 /** The locate/visibility workload's deterministic aggregate shape. */
@@ -232,6 +232,13 @@ export interface LocateAggregate {
 /**
  * Run every repetition of the locate/visibility workload and check the final
  * state (every layer present, visible, folded through the real ladder).
+ * @param port - session projection port.
+ * @param sampler - segmented performance sampler.
+ * @param ledger - pre-commit budget ledger.
+ * @param workload - validated workload specification.
+ * @param fixtures - generated frozen fixtures.
+ * @param onRepetition - optional callback invoked at each repetition start.
+ * @returns raw workload measurement and deterministic aggregate.
  */
 export async function runLocateVisibilityWorkload(
   port: PerfSessionPort,
@@ -273,6 +280,15 @@ export async function runLocateVisibilityWorkload(
  * Run the parse/register workload: admit the frozen fixture (compute), then
  * publish it through the transactional registration ladder (commit), then
  * read the stored bytes back (scan).
+ * @param catalog - catalog port.
+ * @param sampler - segmented performance sampler.
+ * @param ledger - pre-commit budget ledger.
+ * @param workload - validated workload specification.
+ * @param fixtures - generated frozen fixtures.
+ * @param sessionId - session identifier attributed to catalog records.
+ * @param firstCallSeq - starting call sequence for registration passes.
+ * @param onRepetition - optional callback invoked at each repetition start.
+ * @returns raw workload measurement and deterministic aggregate.
  */
 export async function runParseRegisterWorkload(
   catalog: PerfCatalogPort,
@@ -307,14 +323,14 @@ export async function runParseRegisterWorkload(
         callSeq: firstCallSeq + repetition,
       })),
     )
-    const registerMs = Number(process.hrtime.bigint() - registerStart) / 1e6
+    const registerNs = process.hrtime.bigint() - registerStart
     const stored = sampler.sample('scan', { workload: 'parse-register', stage: 'read-back', unit: 'ms' }, () =>
       catalog.readBytes(registered.ref),
     )
     if (stored.byteLength !== fixtures.parse.bytes.byteLength) {
       throw new Error('parse fixture read-back length differs from the registered bytes')
     }
-    values.push(round3((admitted.featureCount / registerMs) * 1000))
+    values.push(round3(workloadRateOf(admitted.featureCount, registerNs, 'parse-register')))
   }
   return {
     workload: 'parse-register',
@@ -328,6 +344,13 @@ export async function runParseRegisterWorkload(
  * Run the spatial-op workload: per repetition, codec-encode the operation
  * request, run `spatialOpRepeats` buffer+area computations, codec-decode the
  * result shape.
+ * @param sampler - segmented performance sampler.
+ * @param ledger - pre-commit budget ledger.
+ * @param workload - validated workload specification.
+ * @param fixtures - generated frozen fixtures.
+ * @param bufferKilometers - buffer radius in kilometers.
+ * @param onRepetition - optional callback invoked at each repetition start.
+ * @returns raw workload measurement and deterministic aggregate.
  */
 export async function runSpatialOpWorkload(
   sampler: PerfSampler,
@@ -354,12 +377,13 @@ export async function runSpatialOpWorkload(
       })
       areaSum += areaKm2
     }
-    const computeMs = Number(process.hrtime.bigint() - computeStart) / 1e6
+    const computeNs = process.hrtime.bigint() - computeStart
+    const computeMs = Number(computeNs) / 1e6
     sampler.sample('mcp', { workload: 'spatial-op', stage: 'decode', unit: 'ms' }, () =>
       JSON.parse(JSON.stringify({ status: 'succeeded', repetition, areaSumKm2: round6(areaSum) })),
     )
     ledger.admitOrThrow({ timeMs: round3(computeMs), steps: workload.spatialOpRepeats })
-    values.push(round3((workload.spatialOpRepeats / computeMs) * 1000))
+    values.push(round3(workloadRateOf(workload.spatialOpRepeats, computeNs, 'spatial-op')))
   }
   return {
     workload: 'spatial-op',
@@ -374,6 +398,11 @@ export async function runSpatialOpWorkload(
  * accepted set-view mutations, flush to the durability barrier, then
  * cold-replay the recorded events and require the identical projection
  * state.
+ * @param port - session projection port.
+ * @param sampler - segmented performance sampler.
+ * @param ledger - pre-commit budget ledger.
+ * @param workload - validated workload specification.
+ * @returns raw workload measurement and deterministic aggregate.
  */
 export async function runRecoveryWorkload(
   port: PerfSessionPort,
@@ -424,6 +453,15 @@ export interface ChainAggregate {
  * SECOND point — selecting the first fails this workload's assertions),
  * buffer it, publish the artifact, fold the identified layer, flush, and
  * derive the display view.
+ * @param session - session projection port.
+ * @param catalog - catalog port.
+ * @param sampler - segmented performance sampler.
+ * @param ledger - pre-commit budget ledger.
+ * @param fixtures - generated frozen fixtures.
+ * @param sessionId - session identifier attributed to catalog records.
+ * @param callSeq - starting call sequence for catalog operations.
+ * @param bufferKilometers - buffer radius in kilometers.
+ * @returns measured wall time, deterministic aggregate, and published artifact ref.
  */
 export async function runTwoPointChainWorkload(
   session: PerfSessionPort,
@@ -559,7 +597,19 @@ export async function runTwoPointChainWorkload(
   }
 }
 
-/** Run one two-point chain pass and wrap it into the raw outcome shape. */
+/**
+ * Run one two-point chain pass and wrap it into the raw outcome shape.
+ * @param session - session projection port.
+ * @param catalog - catalog port.
+ * @param sampler - segmented performance sampler.
+ * @param ledger - pre-commit budget ledger.
+ * @param workload - validated workload specification.
+ * @param fixtures - generated frozen fixtures.
+ * @param sessionId - session identifier attributed to catalog records.
+ * @param callSeq - starting call sequence for catalog operations.
+ * @param bufferKilometers - buffer radius in kilometers.
+ * @returns raw workload measurement, deterministic aggregate, and identity record.
+ */
 export async function runTwoPointChain(
   session: PerfSessionPort,
   catalog: PerfCatalogPort,
@@ -582,6 +632,17 @@ export async function runTwoPointChain(
     identity: { artifactRef: once.artifactRef },
     summary: sampler.summary(),
   }
+}
+
+function workloadRateOf(units: number, elapsedNs: bigint, workload: PerfWorkloadId): number {
+  if (elapsedNs <= 0n) {
+    throw new RangeError(`${workload} batch duration must be positive; received ${elapsedNs}ns`)
+  }
+  const rate = units / (Number(elapsedNs) / 1e9)
+  if (!Number.isFinite(rate) || rate <= 0) {
+    throw new RangeError(`${workload} batch rate must be finite and positive; received ${rate}`)
+  }
+  return rate
 }
 
 function round3(value: number): number {

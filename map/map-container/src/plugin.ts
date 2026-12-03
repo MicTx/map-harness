@@ -256,6 +256,7 @@ export function sourceCredentialRefs(sources: MapSourceConfig | undefined): Set<
  * @param sources - the deployment source config.
  * @param env - the ambient environment the seam overlays.
  * @param credentials - the optional credential seam.
+ * @param keyring - optional LBS keyring consumer face.
  * @returns the env view `createMapSourceCatalog` reads.
  */
 export async function resolveSourceCredentialEnv(
@@ -282,6 +283,11 @@ export async function resolveSourceCredentialEnv(
   return overlay
 }
 
+/** Structural narrowing for the optional scoped tools guard service on vision child contexts. */
+interface ScopedToolsGuardService {
+  guard(predicate: () => string): () => void
+}
+
 /**
  * Register the authoritative map projection and source services. Only hosts with a
  * Harness home start the enabled Wayback catalog sync.
@@ -294,15 +300,6 @@ export async function apply(ctx: Context, config?: MapPluginConfig): Promise<voi
   const interactionConfig = resolveInteractionConfig(config)
   const credentials = ctx.get('credentials', false)
   const keyring: LbsKeyringConsumerFace | undefined = ctx.get(LBS_KEYRING_SERVICE, false)
-
-  const buildSourceServices = async (): Promise<{
-    catalog: ReturnType<typeof createMapSourceCatalog>
-    service: ReturnType<typeof createMapSourceService>
-  }> => {
-    const env = await resolveSourceCredentialEnv(config?.sources, process.env, credentials, keyring)
-    const catalog = createMapSourceCatalog(config?.sources, observationConfig.capturePolicy, env, wayback)
-    return { catalog, service: createMapSourceService(catalog, {}, wayback) }
-  }
 
   let officialTransport: WaybackOfficialTransport | undefined
   let networkConfig: ReturnType<typeof createMapSourceCatalog>['networkConfig'] | undefined
@@ -320,31 +317,117 @@ export async function apply(ctx: Context, config?: MapPluginConfig): Promise<voi
     },
     coreDispose: () => officialTransport?.dispose() ?? Promise.resolve(),
   })
-  const initialSources = await buildSourceServices()
+
+  const buildSourceServices = async (): Promise<{
+    catalog: ReturnType<typeof createMapSourceCatalog>
+    service: ReturnType<typeof createMapSourceService>
+  }> => {
+    const env = await resolveSourceCredentialEnv(config?.sources, process.env, credentials, keyring)
+    const catalog = createMapSourceCatalog(config?.sources, observationConfig.capturePolicy, env, wayback)
+    return { catalog, service: createMapSourceService(catalog, {}, wayback) }
+  }
+
+  let initialSources: Awaited<ReturnType<typeof buildSourceServices>>
+  try {
+    initialSources = await buildSourceServices()
+  } catch (error: unknown) {
+    await wayback.dispose()
+    throw error
+  }
+  if (ctx.fiber.uid === null) {
+    await initialSources.service.dispose()
+    await wayback.dispose()
+    return
+  }
+
+  const projection = await ctx.sessionProjections.register(mapContainerProjectionDefinition).catch(async (error: unknown) => {
+    await initialSources.service.dispose()
+    await wayback.dispose()
+    throw error
+  })
+  if (ctx.fiber.uid === null) {
+    await initialSources.service.dispose()
+    await wayback.dispose()
+    return
+  }
+
   let sourceCatalog = initialSources.catalog
   let sourceService = initialSources.service
   networkConfig = sourceCatalog.networkConfig
   let sourceRouteDispose: (() => Promise<void>) | undefined
   let disposingSources = false
-  ctx.effect(() => async () => {
-    disposingSources = true
+  let disposingRoutes = false
+  let sourceRefreshEpoch = 0
+  let pendingSourceInstallCount = 0
+  const inFlightRefreshes = new Set<Promise<void>>()
+  const pendingRouteDisposals = new Set<Promise<void>>()
+  let installQueue: Promise<void> = Promise.resolve()
+  let resolveRoutesSettled!: () => void
+  const routesSettled = new Promise<void>(resolve => { resolveRoutesSettled = resolve })
+  let hasRoutesEffect = false
+
+  const trackRouteDisposal = (dispose: (() => Promise<void>) | undefined): Promise<void> => {
+    if (dispose === undefined) return Promise.resolve()
+    let run: Promise<void>
     try {
-      await sourceService.dispose()
-    } finally {
-      await wayback.dispose()
+      run = Promise.resolve(dispose())
+    } catch (error: unknown) {
+      run = Promise.reject(error)
     }
-  }, '@map-harness/map-container: source service and Wayback sync')
-  const homePath: ((...segments: string[]) => string) | undefined = ctx.get('dshHomePath', false)
-  if (homePath !== undefined && sourceCatalog.descriptorOf(BasemapSourceId(WAYBACK_SOURCE_ID)).availability.kind === 'configured') {
-    wayback.startCatalogSync(homePath('cache', 'map', 'wayback-catalog.sqlite'), (stage, error) => {
-      const code = error instanceof SourceCatalogError ? error.code
-        : error instanceof Error && 'code' in error && typeof error.code === 'string' && /^[A-Z0-9_]+$/.test(error.code) ? error.code
-          : error instanceof SyntaxError ? 'INVALID_JSON' : 'INVALID_CATALOG_STORE'
-      process.stderr.write(`map-container: Wayback catalog ${stage} failed (${code})\n`)
+    const settled = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    pendingRouteDisposals.add(settled)
+    void settled.finally(() => {
+      pendingRouteDisposals.delete(settled)
+    })
+    return run
+  }
+
+  const replaceRoute = (
+    prev: (() => Promise<void>) | undefined,
+    assign: (next: (() => Promise<void>) | undefined) => void,
+    registerNext: () => (() => Promise<void>) | undefined,
+  ): void => {
+    assign(undefined)
+    void trackRouteDisposal(prev)
+    assign(registerNext())
+  }
+
+  const restoreSourceRoutes = (): void => {
+    if (disposingSources || disposingRoutes || sourceRouteDispose !== undefined) return
+    sourceRouteDispose = registerMapSourceRoutes(ctx, sourceService)
+  }
+
+  const rebindSourceRoutes = (): void => {
+    if (disposingSources || disposingRoutes) return
+    if (pendingSourceInstallCount === 0) {
+      replaceRoute(
+        sourceRouteDispose,
+        next => { sourceRouteDispose = next },
+        () => registerMapSourceRoutes(ctx, sourceService),
+      )
+      return
+    }
+    pendingSourceInstallCount += 1
+    const swap = installQueue.then(async () => {
+      try {
+        if (disposingSources || disposingRoutes) return
+        const prevRouteDispose = sourceRouteDispose
+        sourceRouteDispose = undefined
+        await trackRouteDisposal(prevRouteDispose)
+        if (disposingSources || disposingRoutes) return
+        sourceRouteDispose = registerMapSourceRoutes(ctx, sourceService)
+      } finally {
+        pendingSourceInstallCount -= 1
+      }
+    })
+    installQueue = swap.catch((swapError: unknown) => {
+      void swapError
+      // Route rebind failures leave sourceRouteDispose cleared; keep the serialization chain alive.
     })
   }
-  const disposeSourceServiceProvider = ctx.reflect.provide('mapSourceService', sourceService)
-  ctx.effect(() => () => { void disposeSourceServiceProvider() }, '@map-harness/map-container: source service provider')
 
   /**
    * Rebuild the source catalog and its service when a referenced credential
@@ -354,43 +437,68 @@ export async function apply(ctx: Context, config?: MapPluginConfig): Promise<voi
    * the next prepare/read lands on the rebuilt one.
    * @param ref - the reference the Host reports as changed.
    */
-  const refreshSourcesForCredential = async (ref: CredentialRef): Promise<void> => {
+  const refreshSourcesForCredential = (ref: CredentialRef): void => {
     const declared = sourceCredentialRefs(config?.sources)
     const vendorId = vendorForRef(ref)
     const slotChanged = keyring !== undefined && vendorId !== undefined
       && [...declared].some(name => vendorForRef(name) === vendorId)
-    if (!declared.has(ref) && !slotChanged) return
-    try {
-      const next = await buildSourceServices()
-      if (disposingSources) {
-        await next.service.dispose()
-        return
-      }
-      if (sourceRouteDispose !== undefined) void sourceRouteDispose()
-      let nextRoute: (() => Promise<void>) | undefined
+    if (disposingSources || (!declared.has(ref) && !slotChanged)) return
+    const generation = ++sourceRefreshEpoch
+    const task = (async () => {
       try {
-        nextRoute = registerMapSourceRoutes(ctx, next.service)
+        const next = await buildSourceServices()
+        if (disposingSources || generation !== sourceRefreshEpoch) {
+          await next.service.dispose()
+          return
+        }
+        pendingSourceInstallCount += 1
+        const install = installQueue.then(async () => {
+          try {
+            if (disposingSources || generation !== sourceRefreshEpoch) {
+              await next.service.dispose()
+              return
+            }
+            const prevRouteDispose = sourceRouteDispose
+            sourceRouteDispose = undefined
+            await trackRouteDisposal(prevRouteDispose)
+            if (disposingSources || generation !== sourceRefreshEpoch) {
+              await next.service.dispose()
+              restoreSourceRoutes()
+              return
+            }
+            let nextRoute: (() => Promise<void>) | undefined
+            try {
+              nextRoute = registerMapSourceRoutes(ctx, next.service)
+            } catch (error: unknown) {
+              await next.service.dispose()
+              restoreSourceRoutes()
+              throw error
+            }
+            const previous = sourceService
+            sourceCatalog = next.catalog
+            sourceService = next.service
+            networkConfig = next.catalog.networkConfig
+            sourceRouteDispose = nextRoute
+            ctx.reflect.set('mapSourceService', sourceService)
+            ctx.reflect.notify(['mapSourceService'])
+            await previous.dispose()
+          } finally {
+            pendingSourceInstallCount -= 1
+          }
+        })
+        installQueue = install.catch((installError: unknown) => {
+          void installError
+          // Outer refresh handler logs installation failures; keep the serialization chain alive.
+        })
+        await install
       } catch (error: unknown) {
-        void next.service.dispose()
-        sourceRouteDispose = registerMapSourceRoutes(ctx, sourceService)
-        throw error
+        ctx.logger.warn('map-container: credential refresh left the source catalog unchanged', error)
       }
-      const previous = sourceService
-      sourceCatalog = next.catalog
-      sourceService = next.service
-      networkConfig = next.catalog.networkConfig
-      sourceRouteDispose = nextRoute
-      ctx.reflect.set('mapSourceService', sourceService)
-      void previous.dispose()
-    } catch (error: unknown) {
-      ctx.logger.warn('map-container: credential refresh left the source catalog unchanged', error)
-    }
+    })()
+    inFlightRefreshes.add(task)
+    void task.finally(() => { inFlightRefreshes.delete(task) })
   }
-  ctx.effect(
-    () => ctx.on('credentials/reference-updated', (ref: CredentialRef) => { void refreshSourcesForCredential(ref) }),
-    '@map-harness/map-container: credential refresh',
-  )
-  const projection = await ctx.sessionProjections.register(mapContainerProjectionDefinition)
+
   const service: MapContainerService = {
     stateOf(session) {
       return projection.stateOf(session)
@@ -402,69 +510,90 @@ export async function apply(ctx: Context, config?: MapPluginConfig): Promise<voi
       return projection.stateOf(session).interaction
     },
   }
-  const dispose = ctx.reflect.provide(MAP_CONTAINER_SERVICE, service)
-  ctx.effect(() => () => { void dispose() }, '@map-harness/map-container: service')
-  // Visual observation: the claim/submit registry resolved from the plugin
-  // config, plus, when the host Connection is mounted, the client route.
   const observation = createMapObservationService(observationConfig)
-  ctx.effect(() => () => observation.dispose(), '@map-harness/map-container: observation registry')
-  const disposeObservation = ctx.reflect.provide(MAP_OBSERVATION_SERVICE, observation)
-  if (observationConfig.vision !== undefined) {
-    const route = observationConfig.vision
-    const reserved = new Map<string, string>()
-    const childGuards = new Set<() => void>()
-    ctx.on('agent/created', ({ agent }) => {
-      const parent = reserved.get(agent.id)
-      if (parent === undefined) return
-      if (agent.session.header.parentSession !== parent || agent.session.header.origin !== 'subagent') {
-        throw new Error('map vision child does not match its reserved parent')
-      }
-      const tools = agent.ctx.get('tools')
-      if (tools === undefined) throw new Error('map vision child requires a scoped tool guard')
-      const removeGuard = agent.ctx.effect(() => tools.guard(() => 'Map visual analysis does not execute tools.'), 'map vision child tool guard')
-      childGuards.add(removeGuard)
-      agent.ctx.effect(() => () => { childGuards.delete(removeGuard) }, 'map vision child guard owner')
-    })
-    // The projection state is schema-validated on apply; absence (null/undefined) means no authorized route.
-    const unprovide = ctx.reflect.provide('mapVisionAuthorization', {
-      allowed(session: import('@deepseek-ai/dsh-session').Session, provider: string, model: string): boolean {
-        const routes = ctx.sessionProjections.stateOf(session, 'subagentModelSelectionPolicy')
-        return provider === route.provider && model === route.model
-          && Array.isArray(routes) && routes.some(entry => entry.provider === provider && entry.model === model)
-      },
-      reserve(childId: string, parentId: string): () => void {
-        if (reserved.has(childId)) throw new Error('duplicate map vision child')
-        reserved.set(childId, parentId)
-        return () => { reserved.delete(childId) }
-      },
-    })
-    ctx.effect(() => () => {
-      for (const removeGuard of childGuards) removeGuard()
-      childGuards.clear()
-      reserved.clear()
-      void unprovide()
-    }, '@map-harness/map-container: vision authorization')
-  }
-  ctx.effect(() => () => { void disposeObservation() }, '@map-harness/map-container: observation service')
-  // Continuous map use: per-turn budget projection, fence registry, and route.
   const interaction = createMapInteractionService(interactionConfig)
-  ctx.effect(() => () => interaction.dispose(), '@map-harness/map-container: interaction registry')
-  const disposeInteraction = ctx.reflect.provide(MAP_INTERACTION_SERVICE, interaction)
-  ctx.effect(() => () => { void disposeInteraction() }, '@map-harness/map-container: interaction service')
-  const disposeInteractionConfig = ctx.reflect.provide('mapInteractionConfig', interactionConfig)
-  ctx.effect(() => () => { void disposeInteractionConfig() }, '@map-harness/map-container: interaction config')
-  const disposeObservationConfig = ctx.reflect.provide('mapObservationConfig', observationConfig)
-  ctx.effect(() => () => { void disposeObservationConfig() }, '@map-harness/map-container: observation config')
+  const viewport = createMapViewportService()
+
+  ctx.effect(function* () {
+    yield async () => {
+      try {
+        await sourceService.dispose()
+      } finally {
+        await wayback.dispose()
+      }
+    }
+    yield async () => {
+      disposingSources = true
+      await Promise.allSettled([...inFlightRefreshes])
+      await installQueue
+    }
+    const homePath: ((...segments: string[]) => string) | undefined = ctx.get('dshHomePath', false)
+    if (homePath !== undefined && sourceCatalog.descriptorOf(BasemapSourceId(WAYBACK_SOURCE_ID)).availability.kind === 'configured') {
+      wayback.startCatalogSync(homePath('cache', 'map', 'wayback-catalog.sqlite'), (stage, error) => {
+        const code = error instanceof SourceCatalogError ? error.code
+          : error instanceof Error && 'code' in error && typeof error.code === 'string' && /^[A-Z0-9_]+$/.test(error.code) ? error.code
+            : error instanceof SyntaxError ? 'INVALID_JSON' : 'INVALID_CATALOG_STORE'
+        process.stderr.write(`map-container: Wayback catalog ${stage} failed (${code})\n`)
+      })
+    }
+    yield ctx.reflect.provide('mapSourceService', sourceService)
+    yield ctx.on('credentials/reference-updated', (ref: CredentialRef) => { refreshSourcesForCredential(ref) })
+    yield ctx.reflect.provide(MAP_CONTAINER_SERVICE, service)
+    yield () => observation.dispose()
+    yield ctx.reflect.provide(MAP_OBSERVATION_SERVICE, observation)
+    if (observationConfig.vision !== undefined) {
+      const route = observationConfig.vision
+      const reserved = new Map<string, string>()
+      const childGuards = new Set<() => Promise<void>>()
+      yield ctx.on('agent/created', ({ agent }) => {
+        const parent = reserved.get(agent.id)
+        if (parent === undefined) return
+        if (agent.session.header.parentSession !== parent || agent.session.header.origin !== 'subagent') {
+          throw new Error('map vision child does not match its reserved parent')
+        }
+        const tools = agent.ctx.get('tools', false) as ScopedToolsGuardService | undefined
+        if (tools === undefined) throw new Error('map vision child requires a scoped tool guard')
+        const removeGuard = agent.ctx.effect(() => tools.guard(() => 'Map visual analysis does not execute tools.'), 'map vision child tool guard')
+        childGuards.add(removeGuard)
+        agent.ctx.effect(() => () => { childGuards.delete(removeGuard) }, 'map vision child guard owner')
+      })
+      // The projection state is schema-validated on apply; absence (null/undefined) means no authorized route.
+      yield ctx.reflect.provide('mapVisionAuthorization', {
+        allowed(session: import('@deepseek-ai/dsh-session').Session, provider: string, model: string): boolean {
+          const routes: unknown = ctx.sessionProjections.stateOf(session, 'subagentModelSelectionPolicy')
+          return provider === route.provider && model === route.model
+            && Array.isArray(routes)
+            && routes.some((entry: unknown) =>
+              typeof entry === 'object' && entry !== null
+              && (entry as { readonly provider?: unknown }).provider === provider
+              && (entry as { readonly model?: unknown }).model === model)
+        },
+        reserve(childId: string, parentId: string): () => void {
+          if (reserved.has(childId)) throw new Error('duplicate map vision child')
+          reserved.set(childId, parentId)
+          return () => { reserved.delete(childId) }
+        },
+      })
+      yield async () => {
+        await Promise.allSettled([...childGuards].map(removeGuard => removeGuard()))
+        childGuards.clear()
+        reserved.clear()
+      }
+    }
+    yield () => interaction.dispose()
+    yield ctx.reflect.provide(MAP_INTERACTION_SERVICE, interaction)
+    yield ctx.reflect.provide('mapInteractionConfig', interactionConfig)
+    yield ctx.reflect.provide('mapObservationConfig', observationConfig)
+    yield ctx.reflect.provide(MAP_VIEWPORT_SERVICE, viewport)
+    yield () => (hasRoutesEffect ? routesSettled : Promise.resolve())
+  }, '@map-harness/map-container: lifecycle')
+
   // The Connection service may mount or be REPLACED after this plugin (the
   // web host composes it late, and a replaced connection carries a fresh
   // route table). Re-register on every (re)mount: dispose the previous
   // registration first so exactly one live route exists at any time.
   let routeDispose = registerObservationRoute(ctx, observation, observationConfig)
   let interactionRouteDispose = registerInteractionRoute(ctx, interaction)
-  // Live viewport: what the user currently sees, read into the next request's context.
-  const viewport = createMapViewportService()
-  const disposeViewport = ctx.reflect.provide(MAP_VIEWPORT_SERVICE, viewport)
-  ctx.effect(() => () => { void disposeViewport() }, '@map-harness/map-container: viewport service')
   let viewportDispose = registerViewportRoute(ctx, viewport)
   // Artifact download: the catalog-backed GET route needs BOTH the Connection
   // (registered below) and the spatial catalog service; either may mount or be
@@ -533,67 +662,81 @@ export async function apply(ctx: Context, config?: MapPluginConfig): Promise<voi
   const tileCache = createTileRouteCache()
   let tileDispose = registerTileRoute(ctx, tileCache)
   const reportRenderHealth = (): void => {
+    const obs = ctx.get('spatialObservability', false) as {
+      reportPlane?: (plane: 'render', status: 'ready', options?: { readonly detail?: string }) => void
+    } | undefined
     try {
-      const obs = ctx.get('spatialObservability', false) as {
-        reportPlane?: (plane: 'render', status: 'ready', options?: { readonly detail?: string }) => void
-      } | undefined
       obs?.reportPlane?.('render', 'ready', { detail: 'map container mounted' })
-    } catch {
+    } catch (_telemetryError) {
       // Telemetry failures never interrupt plugin activation.
     }
   }
   reportRenderHealth()
   let healthDispose = registerHealthRoute(ctx, () => ({ renderReady: true }))
   const offListener = ctx.on('internal/service', (name: string, value: unknown) => {
-    if (value === undefined) return
+    if (disposingRoutes || value === undefined) return
     if (name === 'connection') {
-      if (routeDispose !== undefined) void routeDispose()
-      routeDispose = registerObservationRoute(ctx, observation, observationConfig)
-      if (interactionRouteDispose !== undefined) void interactionRouteDispose()
-      interactionRouteDispose = registerInteractionRoute(ctx, interaction)
-      if (viewportDispose !== undefined) void viewportDispose()
-      viewportDispose = registerViewportRoute(ctx, viewport)
-      if (artifactDispose !== undefined) void artifactDispose()
-      artifactDispose = registerArtifact()
-      if (changeDispose !== undefined) void changeDispose()
-      changeDispose = registerChange()
-      if (sourceRouteDispose !== undefined) void sourceRouteDispose()
-      sourceRouteDispose = registerMapSourceRoutes(ctx, sourceService)
-      if (tileDispose !== undefined) void tileDispose()
-      tileDispose = registerTileRoute(ctx, tileCache)
-      if (healthDispose !== undefined) void healthDispose()
-      healthDispose = registerHealthRoute(ctx, () => ({ renderReady: true }))
+      replaceRoute(routeDispose, next => { routeDispose = next }, () => registerObservationRoute(ctx, observation, observationConfig))
+      replaceRoute(interactionRouteDispose, next => { interactionRouteDispose = next }, () => registerInteractionRoute(ctx, interaction))
+      replaceRoute(viewportDispose, next => { viewportDispose = next }, () => registerViewportRoute(ctx, viewport))
+      replaceRoute(artifactDispose, next => { artifactDispose = next }, registerArtifact)
+      replaceRoute(changeDispose, next => { changeDispose = next }, registerChange)
+      rebindSourceRoutes()
+      replaceRoute(tileDispose, next => { tileDispose = next }, () => registerTileRoute(ctx, tileCache))
+      replaceRoute(healthDispose, next => { healthDispose = next }, () => registerHealthRoute(ctx, () => ({ renderReady: true })))
       return
     }
     if (name === 'sessionController') {
-      if (changeDispose !== undefined) void changeDispose()
-      changeDispose = registerChange()
-      if (sourceRouteDispose !== undefined) void sourceRouteDispose()
-      sourceRouteDispose = registerMapSourceRoutes(ctx, sourceService)
-      if (tileDispose !== undefined) void tileDispose()
-      tileDispose = registerTileRoute(ctx, tileCache)
+      replaceRoute(changeDispose, next => { changeDispose = next }, registerChange)
+      rebindSourceRoutes()
+      replaceRoute(tileDispose, next => { tileDispose = next }, () => registerTileRoute(ctx, tileCache))
       return
     }
     if (name === 'spatialCatalog') {
-      if (artifactDispose !== undefined) void artifactDispose()
-      artifactDispose = registerArtifact()
-      if (tileDispose !== undefined) void tileDispose()
-      tileDispose = registerTileRoute(ctx, tileCache)
+      replaceRoute(artifactDispose, next => { artifactDispose = next }, registerArtifact)
+      replaceRoute(tileDispose, next => { tileDispose = next }, () => registerTileRoute(ctx, tileCache))
       return
     }
     if (name === 'spatialObservability') {
       reportRenderHealth()
     }
   })
+  hasRoutesEffect = true
   ctx.effect(() => async () => {
+    disposingRoutes = true
+    disposingSources = true
     offListener()
-    if (routeDispose !== undefined) void routeDispose()
-    if (interactionRouteDispose !== undefined) await interactionRouteDispose()
-    if (viewportDispose !== undefined) void viewportDispose()
-    if (artifactDispose !== undefined) void artifactDispose()
-    if (changeDispose !== undefined) void changeDispose()
-    if (sourceRouteDispose !== undefined) void sourceRouteDispose()
-    if (tileDispose !== undefined) void tileDispose()
-    if (healthDispose !== undefined) void healthDispose()
-  }, '@map-harness/map-container: observation route')
+    const active = [
+      routeDispose,
+      interactionRouteDispose,
+      viewportDispose,
+      artifactDispose,
+      changeDispose,
+      sourceRouteDispose,
+      tileDispose,
+      healthDispose,
+    ].filter((disposeRoute): disposeRoute is () => Promise<void> => disposeRoute !== undefined)
+    routeDispose = undefined
+    interactionRouteDispose = undefined
+    viewportDispose = undefined
+    artifactDispose = undefined
+    changeDispose = undefined
+    sourceRouteDispose = undefined
+    tileDispose = undefined
+    healthDispose = undefined
+    try {
+      const inFlightPending = [...pendingRouteDisposals]
+      const activeRuns = active.map(disposeRoute => trackRouteDisposal(disposeRoute))
+      const [results] = await Promise.all([
+        Promise.allSettled(activeRuns),
+        Promise.allSettled(inFlightPending),
+      ])
+      const firstRejected = results.find(
+        (result): result is PromiseRejectedResult => result.status === 'rejected',
+      )
+      if (firstRejected !== undefined) throw firstRejected.reason
+    } finally {
+      resolveRoutesSettled()
+    }
+  }, '@map-harness/map-container: HTTP routes')
 }

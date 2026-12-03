@@ -64,16 +64,19 @@ export const MAX_CONNECTIONS = 16
 /** Default TCP port for PostgreSQL wire connections. */
 export const POSTGRES_DEFAULT_PORT = 5432
 
-/** Bounds for every connector's wall-clock deadline, in milliseconds. */
+/** Minimum wall-clock deadline, in milliseconds. */
 export const MIN_TIMEOUT_MS = 1000
+/** Maximum wall-clock deadline, in milliseconds. */
 export const MAX_TIMEOUT_MS = 60_000
+/** Default wall-clock deadline, in milliseconds. */
 export const DEFAULT_TIMEOUT_MS = 10_000
 
 /**
- * The COG read budget: at most three HTTP range requests (header, directory
- * count, directory entries) and at most this many bytes of directory payload.
+ * Maximum HTTP range requests issued during COG verification (header, directory
+ * count, directory entries).
  */
 export const COG_MAX_RANGE_REQUESTS = 3
+/** Maximum bytes of directory payload fetched during COG verification. */
 export const COG_MAX_DIRECTORY_BYTES = 16 * 1024
 
 /** At most this many IFD entries parsed from one directory; larger is invalid content. */
@@ -214,7 +217,11 @@ export interface ConnectionVerification {
 /** Endpoint validation: `http(s)://host[:port]` root with no trailing slash, path, query, fragment, or userinfo. */
 export const HTTP_ROOT_PATTERN = /^https?:\/\/(?![^/?#]*@)[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[1-9][0-9]{0,4})?$/i
 
-/** Validate a connection id shape; returns the failure text or `undefined` when valid. */
+/**
+ * Validate a connection id shape; returns the failure text or `undefined` when valid.
+ * @param id - candidate connection id.
+ * @returns failure description or `undefined` when valid.
+ */
 export function connectionIdProblem(id: string): string | undefined {
   if (!CONNECTION_ID_PATTERN.test(id)) {
     return `connection id "${bounded(id)}" must match ${CONNECTION_ID_PATTERN.source}`
@@ -222,7 +229,11 @@ export function connectionIdProblem(id: string): string | undefined {
   return undefined
 }
 
-/** Validate a host shape; returns the failure text or `undefined` when valid. */
+/**
+ * Validate a host shape; returns the failure text or `undefined` when valid.
+ * @param host - candidate hostname or IPv4 address.
+ * @returns failure description or `undefined` when valid.
+ */
 export function hostProblem(host: string): string | undefined {
   if (host.length === 0 || host.length > 253 || !HOST_PATTERN.test(host)) {
     return `host "${bounded(host)}" must be a lowercase hostname or IPv4 without scheme or userinfo`
@@ -230,7 +241,11 @@ export function hostProblem(host: string): string | undefined {
   return undefined
 }
 
-/** Validate a wall-clock timeout against the contract bounds. */
+/**
+ * Validate a wall-clock timeout against the contract bounds.
+ * @param timeoutMs - optional timeout in milliseconds.
+ * @returns failure description or `undefined` when valid.
+ */
 export function timeoutProblem(timeoutMs: number | undefined): string | undefined {
   if (timeoutMs === undefined) return undefined
   if (!Number.isInteger(timeoutMs) || timeoutMs < MIN_TIMEOUT_MS || timeoutMs > MAX_TIMEOUT_MS) {
@@ -239,7 +254,11 @@ export function timeoutProblem(timeoutMs: number | undefined): string | undefine
   return undefined
 }
 
-/** Validate a PostGIS connection spec; every field failure is collected, named, and bounded. */
+/**
+ * Validate a PostGIS connection spec; every field failure is collected, named, and bounded.
+ * @param spec - PostGIS connection specification.
+ * @returns failure description or `undefined` when valid.
+ */
 export function postgresSpecProblem(spec: PostgresConnectionSpec): string | undefined {
   const problems: string[] = []
   const idProblem = connectionIdProblem(spec.id)
@@ -266,7 +285,11 @@ export function postgresSpecProblem(spec: PostgresConnectionSpec): string | unde
   return problems.length === 0 ? undefined : problems.join('; ')
 }
 
-/** Validate an object-store connection spec; every field failure is collected, named, and bounded. */
+/**
+ * Validate an object-store connection spec; every field failure is collected, named, and bounded.
+ * @param spec - S3-compatible object-store connection specification.
+ * @returns failure description or `undefined` when valid.
+ */
 export function objectStoreSpecProblem(spec: ObjectStoreConnectionSpec): string | undefined {
   const problems: string[] = []
   const idProblem = connectionIdProblem(spec.id)
@@ -290,7 +313,11 @@ export function objectStoreSpecProblem(spec: ObjectStoreConnectionSpec): string 
   return problems.length === 0 ? undefined : problems.join('; ')
 }
 
-/** Validate a COG connection spec; every field failure is collected, named, and bounded. */
+/**
+ * Validate a COG connection spec; every field failure is collected, named, and bounded.
+ * @param spec - COG connection specification.
+ * @returns failure description or `undefined` when valid.
+ */
 export function cogSpecProblem(spec: CogConnectionSpec): string | undefined {
   const problems: string[] = []
   const idProblem = connectionIdProblem(spec.id)

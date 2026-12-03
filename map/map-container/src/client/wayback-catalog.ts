@@ -157,6 +157,7 @@ class BodyTooLargeError extends Error {
 /**
  * Create one catalog owner with its own request, cache, and listeners.
  * @param options - Storage, fetch, clock, and limits; every limit must be a positive integer.
+ * @returns plugin-owned Wayback catalog owner handle.
  * @throws TypeError when a limit is not a positive integer or storage is absent.
  */
 export function createWaybackCatalogOwner(options: WaybackCatalogOwnerOptions): WaybackCatalogOwner {
@@ -185,7 +186,7 @@ export function createWaybackCatalogOwner(options: WaybackCatalogOwnerOptions): 
         failure ??= error
       }
     }
-    if (failure !== undefined) queueMicrotask(() => { throw failure })
+    if (failure !== undefined) globalThis.console?.error(failure)
   }
 
   const request = async (signal: AbortSignal): Promise<WaybackCatalogSnapshot> => {
@@ -224,11 +225,17 @@ export function createWaybackCatalogOwner(options: WaybackCatalogOwnerOptions): 
     }
     if (inflight === undefined && (force || snapshot.fetchedAt === null || now() < snapshot.fetchedAt || now() - snapshot.fetchedAt >= options.ttlMs)) {
       const controller = new AbortController()
-      const promise = request(AbortSignal.any([controller.signal, AbortSignal.timeout(options.timeoutMs)])).then(settled => {
+      const timeoutController = new AbortController()
+      const timer = setTimeout(() => {
+        timeoutController.abort(new DOMException('Wayback catalog request timed out', 'TimeoutError'))
+      }, options.timeoutMs)
+      const promise = request(AbortSignal.any([controller.signal, timeoutController.signal])).then(settled => {
         inflight = undefined
         const outcome = disposed ? { ...snapshot, refreshing: false, reason: 'disposed' as const } : settled
         if (!disposed) publish(outcome)
         return outcome
+      }).finally(() => {
+        clearTimeout(timer)
       })
       inflight = { controller, promise }
     }

@@ -9,7 +9,7 @@
  * run in one synchronous segment of the owning service/fold), never a
  * distributed CAS or CRDT; undo produces a NEW compensating revision and
  * never promises to roll back external resources (files, published artifacts,
- * LBS jobs). See the design doc §11.3.
+ * LBS jobs).
  *
  * The vocabulary carries identity digests, not content: a patch op names the
  * layer digest it assumes, so a stale patch against a changed or deleted
@@ -79,6 +79,7 @@ export interface CollabAoi {
   readonly ring: readonly (readonly [number, number])[]
 }
 
+/** Zod schema validating one named WGS84 AOI ring. */
 export const collabAoiSchema = z.object({
   name: z.string().min(1).max(200).optional(),
   ring: z.array(z.tuple([z.number(), z.number()])).min(3).max(MAX_AOI_POINTS),
@@ -118,6 +119,7 @@ export interface CollabLayerInput {
   readonly artifactRef?: string
 }
 
+/** Zod schema validating one opaque layer input carried on a patch. */
 export const collabLayerInputSchema = z.object({
   id: collabIdSchema,
   name: z.string().min(1).max(200),
@@ -150,6 +152,7 @@ export interface CollabExpectation {
   readonly aoiDigest?: string | null
 }
 
+/** Zod schema validating per-op document expectations. */
 export const collabExpectationSchema = z.object({
   digest: collabDigestSchema.optional(),
   absent: z.literal(true).optional(),
@@ -170,6 +173,7 @@ export type CollabPatchOp =
   | { readonly kind: 'set-style'; readonly entries: readonly { readonly layerId: string; readonly style?: unknown; readonly expect?: CollabExpectation }[]; readonly expect?: CollabExpectation }
   | { readonly kind: 'set-aoi'; readonly aoi: CollabAoi | null; readonly expect?: CollabExpectation }
 
+/** Zod schema validating one conditional collaboration patch operation. */
 export const collabPatchOpSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('upsert-layer'),
@@ -231,6 +235,7 @@ export interface CollabPatch {
   readonly ops: readonly CollabPatchOp[]
 }
 
+/** Zod schema validating one submitted collaboration patch envelope. */
 export const collabPatchSchema = z.object({
   operationId: collabIdSchema.optional(),
   expectedRevision: z.number().int().nonnegative(),
@@ -333,7 +338,11 @@ export interface CollabOperationPost {
   readonly styleVersions?: readonly { readonly layerId: string; readonly styleVersion: string }[]
 }
 
-/** Validate one raw patch value; the message names every structural issue. */
+/**
+ * Validate one raw patch value; the message names every structural issue.
+ * @param value - untrusted patch candidate from a tool or wire caller.
+ * @returns either `{ status: 'ok', patch }` or `{ status: 'invalid', code, detail }`.
+ */
 export function parseCollabPatch(value: unknown): { status: 'ok'; patch: CollabPatch } | { status: 'invalid'; code: CollabPatchInvalidCode; detail: string } {
   const parsed = collabPatchSchema.safeParse(value)
   if (!parsed.success) {

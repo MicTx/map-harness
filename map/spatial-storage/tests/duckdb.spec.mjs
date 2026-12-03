@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DUCKDB_FILE_NAME } from '../src/index.ts'
+import { DUCKDB_FILE_NAME, StorageError } from '../src/index.ts'
 import { openSessionDuckDb } from '../src/duckdb.ts'
 
 function tempRoot(t) {
@@ -58,5 +58,14 @@ test('openSessionDuckDb rejects invalid session ids, missing readOnly databases,
   const sessionDir = join(root, 'sessions', 'sym-sess')
   mkdirSync(sessionDir, { recursive: true, mode: 0o700 })
   symlinkSync('/tmp/does-not-exist.duckdb', join(sessionDir, DUCKDB_FILE_NAME))
-  await assert.rejects(() => openSessionDuckDb(root, 'sym-sess'), err => err.code === 'duckdb-unsafe-path')
+  await assert.rejects(() => openSessionDuckDb(root, 'sym-sess'), err => err instanceof StorageError && err.code === 'duckdb-unsafe-path')
+
+  const realTargetDir = join(root, 'real-session-dir')
+  mkdirSync(realTargetDir, { recursive: true, mode: 0o700 })
+  symlinkSync(realTargetDir, join(root, 'sessions', 'sym-dir'))
+  await assert.rejects(() => openSessionDuckDb(root, 'sym-dir'), err => err instanceof StorageError && err.code === 'duckdb-unsafe-path')
+
+  const rootWithSymlinkSessions = tempRoot(t)
+  symlinkSync(realTargetDir, join(rootWithSymlinkSessions, 'sessions'))
+  await assert.rejects(() => openSessionDuckDb(rootWithSymlinkSessions, 'any-sess'), err => err instanceof StorageError && err.code === 'duckdb-unsafe-path')
 })

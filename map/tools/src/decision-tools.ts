@@ -33,7 +33,12 @@ import { serviceOf } from './service-context.ts'
 /** The tool session a decision tool requires (inferred; no extra package dep). */
 type ToolSession = NonNullable<ToolRunContext['agent']>['session']
 
-/** Resolve the spatial-context service from the executing agent's context. */
+/**
+ * Resolve the spatial-context service from the executing agent's context.
+ * @param exec - tool run context carrying the calling agent.
+ * @returns the active spatial context service.
+ * @throws {SpatialError} with `SPATIAL_SERVICE_UNAVAILABLE` when the service is absent.
+ */
 export function spatialContextOf(exec: ToolRunContext): SpatialContextService {
   const service = serviceOf<SpatialContextService>(exec, 'spatialContext')
   if (service === undefined) {

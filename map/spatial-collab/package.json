@@ -28,7 +28,7 @@
     "@deepseek-ai/cordis": "workspace:~"
   },
   "dependencies": {
-    "@map-harness/spatial-catalog": "workspace:^"
+    "@map-harness/spatial-catalog": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",

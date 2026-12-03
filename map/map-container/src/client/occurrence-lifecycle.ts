@@ -63,7 +63,10 @@ export function mountMapOccurrence(input: MapOccurrenceMount): () => void {
   void resolveAdapter().then(adapter => {
     if (cancelled) return
     occurrence = adapter.id === HEADLESS_VECTOR_ENGINE_ID
-      ? adapter.createOccurrence(input.getState, input.sessionId, input.occurrenceKey, input.options)
+      ? adapter.createOccurrence(input.getState, input.sessionId, input.occurrenceKey, {
+        ...(input.options?.onViewport === undefined ? {} : { onViewport: input.options.onViewport }),
+        ...(input.options?.onControlError === undefined ? {} : { onControlError: input.options.onControlError }),
+      })
       : adapter.createOccurrence(input.getState, input.sessionId, input.occurrenceKey, input.options)
     occurrence.mount(input.holder)
     input.onReady(occurrence)

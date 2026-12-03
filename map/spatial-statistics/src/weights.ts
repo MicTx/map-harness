@@ -247,7 +247,12 @@ export function buildWeightMatrix(coordinates: readonly LonLat[], spec: { weight
   return { n, neighbors, s0, s1, s2, islandIndexes }
 }
 
-/** Sparse dot product Σ_j w_ij v_j for one row of the matrix. */
+/**
+ * Sparse dot product Σ_j w_ij v_j for one row of the matrix.
+ * @param row - sparse weighted neighbor edges for one unit.
+ * @param v - vector aligned with unit indexes.
+ * @returns weighted sum over `row`.
+ */
 export function lagOf(row: readonly WeightEdge[], v: readonly number[]): number {
   let sum = 0
   for (const edge of row) sum += edge.w * (v[edge.j] ?? 0)

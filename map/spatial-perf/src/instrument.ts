@@ -204,7 +204,10 @@ export class PerfSampler {
     }
   }
 
-  /** Current process heap-used bytes (the caller marks before/after and diffs). */
+  /**
+   * Current process heap-used bytes (the caller marks before/after and diffs).
+   * @returns heap-used byte count from `process.memoryUsage()`.
+   */
   heapUsedBytes(): number {
     return process.memoryUsage().heapUsed
   }
@@ -274,7 +277,12 @@ export class PerfSampler {
 }
 
 /** One thrown error marked cancelled (the cancellation race's losing side labels itself). */
-export class PerfCancelledError extends Error {}
+export class PerfCancelledError extends Error {
+  constructor(message?: string) {
+    super(message)
+    this.name = 'PerfCancelledError'
+  }
+}
 
 /**
  * Wrap an error so a measured function reports outcome `cancelled` instead of

@@ -26,6 +26,6 @@
   "license": "PolyForm-Noncommercial-1.0.0",
   "dependencies": {
     "@deepseek-ai/dsh-brand": "workspace:*",
-    "@map-harness/spatial-viz": "workspace:^"
+    "@map-harness/spatial-viz": "workspace:*"
   }
 }

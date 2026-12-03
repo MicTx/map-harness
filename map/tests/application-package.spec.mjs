@@ -9,8 +9,9 @@ import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { unzipSync } from 'fflate'
-import { auditApplicationCore, auditApplicationSeal, compileApplicationCore, compileOnboarding } from '../bin/application-core.mjs'
+import { auditApplicationCore, auditApplicationSeal, compileApplicationCore, compileOnboarding, isBrowserClientAsset } from '../bin/application-core.mjs'
 import { APPLICATION_LAUNCH_HELPERS, stageApplicationHelpers } from '../bin/application-helpers.mjs'
+import { finalizeApplicationManifest } from '../bin/build-application.mjs'
 import { createInstallDescriptor, readDataCompatibility } from '../bin/install-manifest.mjs'
 import { prepareMapInstance, readMapInstance } from '../bin/instance-home.mjs'
 import { resolveMapEntry, mapEntryEnvironment } from '../bin/instance-preload.mjs'
@@ -538,8 +539,11 @@ test('native SEA executes compiled map exports and its fixed worker without exte
     encoding: 'utf8', timeout: 240000, env: fixtureEnvironment(user, data),
   })
   assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr)
-  const coreManifest = JSON.parse(readFileSync(join(root, 'map-application.json'), 'utf8'))
-  writeFileSync(join(root, 'map-application.json'), applicationRecord(coreManifest))
+  const coreManifest = finalizeApplicationManifest(root, {
+    version: FIXTURE_VERSION,
+    webService: { format: 1, mode: 'web', profile: 'map-web' },
+    install: installDescriptor,
+  })
   const walk = dir => readdirSync(join(root, dir), { withFileTypes: true }).flatMap(item => item.isDirectory() ? walk(join(dir, item.name)) : [join(dir, item.name)])
   const output = join(temporary, 'sealed', process.platform === 'win32' ? 'map-native.exe' : 'map-native')
   mkdirSync(dirname(output), { recursive: true })
@@ -588,4 +592,86 @@ test('a tilde MAPHARNESS_HOME is expanded before the runtime boots', async t => 
     }
   }
   assert.equal(existsSync(join(data, 'map-instance.json')), false, 'the overridden home wins over the ambient data root')
+})
+
+test('finalizeApplicationManifest persists manifest.install on disk before sealing', async t => {
+  const { root, user, data } = fixture(t)
+  const manifest = await compileApplicationCore(root)
+  stageBootstrap(root)
+  writeFileSync(join(root, 'map-application.json'), JSON.stringify(manifest, null, 2) + '\n')
+  const finalized = finalizeApplicationManifest(root, {
+    version: FIXTURE_VERSION,
+    webService: { format: 1, mode: 'web', profile: 'map-web' },
+    install: installDescriptor,
+  })
+  const persisted = JSON.parse(readFileSync(join(root, 'map-application.json'), 'utf8'))
+  assert.deepEqual(persisted.install, installDescriptor)
+  assert.deepEqual(finalized.install, installDescriptor)
+  assert.doesNotThrow(() => auditApplicationSeal(root, ['application.mjs', 'map-application.json'], finalized))
+  const help = execute(root, user, data, ['application.mjs', '--help'])
+  assert.equal(help.status, 0, help.stderr)
+  assert.match(help.stdout, new RegExp(`map-harness v${FIXTURE_VERSION.replaceAll('.', '\\.')}`, 'u'))
+  const onboarding = execute(root, user, data, ['application.mjs', '--web-onboarding', '--no-onboarding'])
+  assert.notEqual(onboarding.status, 0)
+  assert.match(onboarding.stderr, /web-service-manifest\.json/u)
+  assert.doesNotMatch(onboarding.stderr, /MAP_INSTALL_SCHEMA/u)
+})
+
+test('dsh.client browser entry, split chunks, and assets survive compile, core audit, and seal audit', async t => {
+  const { root } = fixture(t)
+  const pkgRoot = join(root, 'node_modules/@map-harness/map-container')
+  mkdirSync(join(pkgRoot, 'lib/assets'), { recursive: true })
+  const pkgManifest = {
+    name: '@map-harness/map-container',
+    type: 'module',
+    main: 'lib/index.js',
+    exports: { '.': './lib/index.js', './client': './lib/client.js' },
+    dsh: { client: { platform: 'web', inject: ['slots'] } },
+  }
+  writeFileSync(join(pkgRoot, 'package.json'), JSON.stringify(pkgManifest, null, 2) + '\n')
+  writeFileSync(join(pkgRoot, 'lib/index.js'), "export const name='@map-harness/map-container';export const inject=[];export function apply(){}\n")
+  writeFileSync(join(pkgRoot, 'lib/unreachable.js'), "export const dead=true;\n")
+  writeFileSync(join(pkgRoot, 'lib/client.js'), "window.__ModuleLoader__.load({id:'@map-harness/map-container',factory:()=>{}});\n")
+  writeFileSync(join(pkgRoot, 'lib/client.occurrence.js'), "window.__ModuleLoader__.load({id:'@map-harness/map-container',chunk:'client.occurrence.js',factory:()=>{}});\n")
+  writeFileSync(join(pkgRoot, 'lib/assets/style.css'), '.map{color:red}\n')
+
+  assert.equal(isBrowserClientAsset(pkgManifest, 'lib/client.js'), true)
+  assert.equal(isBrowserClientAsset(pkgManifest, 'lib/client.occurrence.js'), true)
+  assert.equal(isBrowserClientAsset(pkgManifest, 'lib/assets/style.css'), true)
+  assert.equal(isBrowserClientAsset(pkgManifest, 'lib/index.js'), false)
+  assert.equal(isBrowserClientAsset(pkgManifest, 'lib/unreachable.js'), false)
+
+  const manifest = await compileApplicationCore(root)
+  auditApplicationCore(root, manifest)
+  assert.equal(existsSync(join(pkgRoot, 'lib/client.js')), true)
+  assert.equal(existsSync(join(pkgRoot, 'lib/client.occurrence.js')), true)
+  assert.equal(existsSync(join(pkgRoot, 'lib/assets/style.css')), true)
+  assert.equal(existsSync(join(pkgRoot, 'lib/unreachable.js')), false)
+  assert.doesNotThrow(() => auditApplicationSeal(root, [
+    'application.mjs',
+    'node_modules/@map-harness/map-container/lib/index.js',
+    'node_modules/@map-harness/map-container/lib/client.js',
+    'node_modules/@map-harness/map-container/lib/client.occurrence.js',
+    'node_modules/@map-harness/map-container/lib/assets/style.css',
+  ], manifest))
+})
+
+test('application --prepare initializes the home and profile without importing the runtime bootstrap', async t => {
+  const { root, user, data } = fixture(t)
+  const manifest = await compileApplicationCore(root)
+  stageBootstrap(root)
+  writeFileSync(join(root, 'map-application.json'), applicationRecord(manifest))
+  writeFileSync(join(root, 'dsh-runtime-bootstrap.mjs'), "throw new Error('runtime bootstrap must not execute during --prepare');\n")
+  const prepared = execute(root, user, data, ['application.mjs', '--prepare'])
+  assert.equal(prepared.status, 0, prepared.stderr)
+  assert.equal(existsSync(join(data, 'map-instance.json')), true)
+  assert.equal(existsSync(join(data, 'profiles/map-web/package.json')), true)
+  assert.equal(existsSync(join(data, '.agent-presets/map-analyst/agent.cordis.yml')), true)
+  const record = JSON.parse(readFileSync(join(data, 'map-run/instance.json'), 'utf8'))
+  assert.equal(record.state, 'stopped')
+  for (const mixed of [['application.mjs', '--prepare', '--help'], ['application.mjs', '--web-onboarding', '--prepare']]) {
+    const rejected = execute(root, user, data, mixed)
+    assert.notEqual(rejected.status, 0)
+    assert.match(rejected.stderr, /MAP_ENTRY_ARGUMENT/u)
+  }
 })

@@ -326,3 +326,35 @@ test('explicit submit emits the current camera and reports a missing view', asyn
   assert.equal(globalThis.__mapHarness.get('s1:view:map').gesture.explicitEmitted, 1)
   occurrence.dispose()
 })
+
+test('first gesture at low monotonic timestamp is not deferred and invalid snapshots track refusedInvalid separately', () => {
+  const clock = manualClock(1000)
+  const emitted = []
+  const observer = gesture.createGestureObserver({
+    sessionId: 's1',
+    occurrenceKey: 'tab',
+    generationOf: () => 0,
+    clock,
+    emit: (text, observation) => emitted.push({ text, observation }),
+  })
+  const validSnapshot = {
+    center: [116.4, 39.9],
+    zoom: 9,
+    extent: [115, 39, 118, 41],
+    wkid: 3857,
+    mode: 'map',
+  }
+  observer.interaction()
+  observer.cameraChanged(validSnapshot)
+  clock.advance(gesture.GESTURE_SETTLE_MS + 1)
+  assert.equal(emitted.length, 1)
+  assert.equal(observer.metrics.deferredByRate, 0, 'the initial stable gesture at t=1000ms emits immediately without rate-limit deferral')
+
+  observer.interaction()
+  observer.cameraChanged({ ...validSnapshot, center: [Number.NaN, 39.9] })
+  clock.advance(gesture.GESTURE_SETTLE_MS + gesture.GESTURE_STEER_MIN_INTERVAL_MS + 1)
+  const metrics = observer.metrics
+  assert.equal(metrics.refusedInvalid, 1)
+  assert.equal(metrics.refusedOversized, 0, 'invalid geometry never inflates oversized refusal metrics')
+  observer.dispose()
+})

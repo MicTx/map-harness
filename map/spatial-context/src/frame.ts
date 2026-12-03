@@ -2,13 +2,13 @@
  * The DecisionFrame domain: the GoalContract / PlanState / EvidenceLedger
  * triple and the source-authority rules that keep them separate.
  *
- * Authority rules (design §3.3, audit D06): only an accepted real user
- * message — `source.kind === 'user'` — changes the GoalContract. Plugin
- * user-role context, model output, and tool results never do, no matter what
- * seqs they cite. The model's `decision_update` results write only the
- * PlanState, and only when they cite the current goal and plan revisions.
- * The EvidenceLedger folds settled tool results and machine-checkable
- * outcomes only; a model can never mark evidence complete by assertion.
+ * Authority rules: only an accepted real user message — `source.kind === 'user'` —
+ * changes the GoalContract. Plugin user-role context, model output, and tool
+ * results never do, no matter what seqs they cite. The model's `decision_update`
+ * results write only the PlanState, and only when they cite the current goal
+ * and plan revisions. The EvidenceLedger folds settled tool results and
+ * machine-checkable outcomes only; a model can never mark evidence complete by
+ * assertion.
  *
  * Every record is plain JSON and bounded; the projection state that carries
  * these records is the single authoritative fold of accepted session events.
@@ -21,7 +21,7 @@
  * cache row from another generation is discarded and the frame re-folds from
  * the Session log.
  */
-export const DECISION_FRAME_STATE_VERSION = 2
+export const DECISION_FRAME_STATE_VERSION = 3
 
 /** Maximum headline metrics one evidence entry keeps. */
 export const MAX_EVIDENCE_METRICS = 3
@@ -216,6 +216,8 @@ export interface DecisionFrame {
   readonly diagnostics: readonly FrameDiagnostic[]
   /** Every spatial tool name observed in accepted calls, in first-seen order. */
   readonly seenTools: readonly string[]
+  /** Whether `map_observe` has ever been observed in an accepted call, independent of the bounded `seenTools` window. */
+  readonly hasObservedMap: boolean
 }
 
 /**
@@ -223,12 +225,18 @@ export interface DecisionFrame {
  * Only the upstream real-user entry produces `kind: 'user'`; plugin context,
  * model output, and tool results never pass, whatever they cite.
  * @param source - the message source from an accepted `user/message`.
+ * @returns `true` when the message originated from a real user entry.
  */
 export function isUserAuthoritySource(source: { readonly kind: string }): boolean {
   return source.kind === 'user'
 }
 
-/** Drop the oldest entries beyond the bound (shared bounded-list helper). */
+/**
+ * Drop the oldest entries beyond the bound (shared bounded-list helper).
+ * @param entries - ordered entries with newest at the tail.
+ * @param max - maximum number of trailing entries to retain.
+ * @returns the bounded slice keeping the newest entries.
+ */
 export function bounded<T>(entries: readonly T[], max: number): readonly T[] {
   return entries.length <= max ? entries : entries.slice(entries.length - max)
 }
@@ -290,6 +298,7 @@ export function explainUnknownEvidenceRefs(frame: DecisionFrame, refs: readonly 
 /**
  * Derive the stable question identity for one authorizing message seq.
  * @param sourceSeq - seq of the accepted real `user/message`.
+ * @returns the question identifier string.
  */
 export function questionIdOf(sourceSeq: number): string {
   return `q-${sourceSeq}`
@@ -298,6 +307,7 @@ export function questionIdOf(sourceSeq: number): string {
 /**
  * Derive the stable evidence identity for one settled result seq.
  * @param seq - seq of the settled `tool/result`.
+ * @returns the evidence identifier string.
  */
 export function evidenceIdOf(seq: number): string {
   return `ev-${seq}`

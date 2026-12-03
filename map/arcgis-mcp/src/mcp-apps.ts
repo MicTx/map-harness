@@ -1,4 +1,5 @@
 /** Optional read-only external MCP Apps (SEP-1865 `ui://`) resource host and CSP-hardened HTTP route. */
+import { randomBytes } from 'node:crypto'
 import type { McpServer } from '@modelcontextprotocol/server'
 import {
   ARCGIS_MAP_TOOL_NAMES,
@@ -28,7 +29,27 @@ export const MAP_MCP_APPS_ROUTE = '/api/map/mcp-apps'
 
 /** Strict Content Security Policy blocking external scripts, network exfiltration, and form posts. */
 export const MCP_APP_CSP_HEADER =
-  "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+
+/**
+ * Build a per-render Content Security Policy header permitting only the inline viewer script carrying `nonce`.
+ * @param nonce - base64 CSPRNG nonce matching `<script nonce="...">`.
+ * @returns strict CSP header string without `'unsafe-inline'` in `script-src`.
+ */
+export function buildMcpAppCspHeader(nonce: string): string {
+  return `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`
+}
+
+/** Escape HTML special characters for safe attribute and text interpolation. */
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, ch => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[ch] ?? ch))
+}
 
 /** Strict allowlist of side-effect-free spatial tools callable through the read-only MCP App bridge. */
 export const READ_ONLY_MCP_APP_TOOLS: ReadonlySet<string> = new Set([
@@ -167,23 +188,23 @@ export function isReadOnlyMcpAppTool(toolName: string): boolean {
 /**
  * Render self-contained HTML5 markup for the SEP-1865 read-only map state viewer resource.
  * @param descriptor - descriptor metadata embedded into the viewer initialization banner.
+ * @param options - optional render options such as a pre-generated CSPRNG script `nonce`.
  * @returns HTML document string served under `text/html;profile=mcp-app`.
  */
 export function renderMapStateViewerHtml(
   descriptor: McpAppDescriptor = BUILT_IN_MCP_APPS[0]!,
+  options: { readonly nonce?: string } = {},
 ): string {
-  const escapedTitle = descriptor.title.replace(/[<>&"]/g, ch => ({
-    '<': '&lt;',
-    '>': '&gt;',
-    '&': '&amp;',
-    '"': '&quot;',
-  }[ch] ?? ch))
+  const nonce = options.nonce ?? randomBytes(16).toString('base64')
+  const cspHeader = buildMcpAppCspHeader(nonce)
+  const escapedTitle = escapeHtml(descriptor.title)
+  const escapedUri = escapeHtml(descriptor.uri)
   const allowedJson = JSON.stringify(descriptor.allowedTools)
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="${MCP_APP_CSP_HEADER}" />
+  <meta http-equiv="Content-Security-Policy" content="${escapeHtml(cspHeader)}" />
   <title>${escapedTitle}</title>
   <style>
     :root { color-scheme: light dark; font-family: system-ui, -apple-system, sans-serif; }
@@ -192,7 +213,7 @@ export function renderMapStateViewerHtml(
     pre { overflow: auto; padding: 12px; border-radius: 6px; border: 1px solid #8884; font-size: 12px; }
   </style>
 </head>
-<body data-mcp-app-uri="${descriptor.uri}" data-read-only="true">
+<body data-mcp-app-uri="${escapedUri}" data-read-only="true">
   <header>
     <h1>${escapedTitle}</h1>
     <span class="badge">SEP-1865 Read-Only Host</span>
@@ -201,12 +222,28 @@ export function renderMapStateViewerHtml(
     <p id="status">Waiting for host state snapshot...</p>
     <pre id="state-json">{}</pre>
   </section>
-  <script>
+  <script nonce="${escapeHtml(nonce)}">
     (function () {
       const ALLOWED_TOOLS = new Set(${allowedJson});
       const statusEl = document.getElementById('status');
       const stateEl = document.getElementById('state-json');
+      const expectedOrigin = (function () {
+        if (window.location.origin && window.location.origin !== 'null') {
+          return window.location.origin;
+        }
+        try {
+          if (document.referrer) {
+            const refOrigin = new URL(document.referrer).origin;
+            if (refOrigin && refOrigin !== 'null') return refOrigin;
+          }
+        } catch (_referrerError) {
+          return null;
+        }
+        return null;
+      })();
       window.addEventListener('message', function (event) {
+        if (event.source !== window.parent) return;
+        if (expectedOrigin !== null && event.origin !== expectedOrigin) return;
         const msg = event && event.data;
         if (!msg || typeof msg !== 'object') return;
         if (msg.method === 'ui/notifications/tool-input' || msg.method === 'ui/initialize') {
@@ -219,7 +256,8 @@ export function renderMapStateViewerHtml(
         isAllowedTool: function (name) { return ALLOWED_TOOLS.has(name); }
       });
       if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/initialize', params: { uri: ${JSON.stringify(descriptor.uri)}, readOnly: true } }, '*');
+        const targetOrigin = expectedOrigin ?? '*';
+        window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/initialize', params: { uri: ${JSON.stringify(descriptor.uri)}, readOnly: true } }, targetOrigin);
       }
     })();
   </script>
@@ -298,7 +336,7 @@ export function registerBuiltInMcpApps(
 }
 
 /**
- * Handle one HTTP request to `GET /api/map/mcp-apps`, serving the JSON catalog or viewer HTML with strict CSP.
+ * Handle one HTTP request to `GET/HEAD /api/map/mcp-apps`, serving the JSON catalog or viewer HTML with strict CSP.
  * @param request - incoming Fetch Request on the host Connection router.
  * @param options - enable/disable toggle (`true` by default).
  * @returns HTTP Response (`200`, `404`, `405`, or `503` when disabled).
@@ -316,8 +354,9 @@ export async function serveMcpAppsRequest(
       },
     })
   }
+  const isHead = request.method === 'HEAD'
   if (options.enabled === false) {
-    return new Response(JSON.stringify({ error: 'MCP_APP_DISABLED', apps: [] }), {
+    return new Response(isHead ? null : JSON.stringify({ error: 'MCP_APP_DISABLED', apps: [] }), {
       status: 503,
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
     })
@@ -325,32 +364,39 @@ export async function serveMcpAppsRequest(
   const url = new URL(request.url, 'http://localhost')
   const uri = url.searchParams.get('uri')
   if (uri === null || uri.length === 0) {
-    return new Response(JSON.stringify({
-      route: MAP_MCP_APPS_ROUTE,
-      mimeType: MCP_APP_MIME_TYPE,
-      csp: MCP_APP_CSP_HEADER,
-      readOnlyTools: [...READ_ONLY_MCP_APP_TOOLS],
-      apps: BUILT_IN_MCP_APPS,
-    }), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
+    return new Response(
+      isHead
+        ? null
+        : JSON.stringify({
+            route: MAP_MCP_APPS_ROUTE,
+            mimeType: MCP_APP_MIME_TYPE,
+            csp: MCP_APP_CSP_HEADER,
+            readOnlyTools: [...READ_ONLY_MCP_APP_TOOLS],
+            apps: BUILT_IN_MCP_APPS,
+          }),
+      {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        },
       },
-    })
+    )
   }
   const match = BUILT_IN_MCP_APPS.find(app => app.uri === uri)
   if (match === undefined) {
-    return new Response(JSON.stringify({ error: 'MCP_APP_NOT_FOUND', uri }), {
+    return new Response(isHead ? null : JSON.stringify({ error: 'MCP_APP_NOT_FOUND', uri }), {
       status: 404,
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
     })
   }
-  return new Response(request.method === 'HEAD' ? null : renderMapStateViewerHtml(match), {
+  const nonce = randomBytes(16).toString('base64')
+  const cspHeader = buildMcpAppCspHeader(nonce)
+  return new Response(isHead ? null : renderMapStateViewerHtml(match, { nonce }), {
     status: 200,
     headers: {
       'Content-Type': `${MCP_APP_MIME_TYPE}; charset=utf-8`,
-      'Content-Security-Policy': MCP_APP_CSP_HEADER,
+      'Content-Security-Policy': cspHeader,
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'no-store',
     },
@@ -358,7 +404,7 @@ export async function serveMcpAppsRequest(
 }
 
 /**
- * Mount `GET /api/map/mcp-apps` onto a Connection fetch host and return its cleanup disposer.
+ * Mount `GET/HEAD /api/map/mcp-apps` onto a Connection fetch host and return its cleanup disposer.
  * @param host - optional Connection host providing `fetch.register`.
  * @param options - enable/disable toggle (`true` by default).
  * @returns disposer function detaching the route.
@@ -370,7 +416,7 @@ export function registerMcpAppsRoute(
   if (host?.fetch === undefined) return () => {}
   return host.fetch.register({
     path: MAP_MCP_APPS_ROUTE,
-    methods: ['GET'],
+    methods: ['GET', 'HEAD'],
     requestBody: 'buffered',
     fetch: request => serveMcpAppsRequest(request, options),
   })

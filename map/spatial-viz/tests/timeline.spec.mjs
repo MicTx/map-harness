@@ -194,3 +194,109 @@ test('frame windows are exact: an observation on the last millisecond occupies i
   assert.equal(frames.slice(0, 5).concat(frames.slice(6)).some(frame => frame.occupied), false)
   assert.equal(frames[5].endMs - frames[5].startMs, DAY_MS)
 })
+
+test('TimelineError sets .name, empty createTimeAxis has empty visited, and axisGoto guards NaN/empty', () => {
+  const err = new TimelineError('invalid-window', 'bad')
+  assert.equal(err.name, 'TimelineError')
+
+  const empty = createTimeAxis([])
+  assert.deepEqual(empty.visited, [])
+  assert.equal(axisGoto(empty, 0), empty)
+
+  const frames = framesOf(utcWeekBinding(), [])
+  const axis = createTimeAxis(frames, 1)
+  assert.equal(axisGoto(axis, Number.NaN), axis)
+  assert.equal(axisGoto(axis, Number.POSITIVE_INFINITY), axis)
+})
+
+test('hour frames preserve both repeated hours across a DST fall-back fold', () => {
+  const binding = {
+    timeField: 't',
+    timezone: 'America/New_York',
+    granularity: 'hour',
+    window: { from: '2024-11-03T04:00:00Z', to: '2024-11-03T08:00:00Z' },
+  }
+  const frames = framesOf(binding, [Date.parse('2024-11-03T06:15:00Z')])
+  assert.equal(frames.length, 4)
+  assert.deepEqual(
+    frames.map(f => [f.startMs, f.endMs, f.occupied]),
+    [
+      [Date.parse('2024-11-03T04:00:00Z'), Date.parse('2024-11-03T05:00:00Z'), false],
+      [Date.parse('2024-11-03T05:00:00Z'), Date.parse('2024-11-03T06:00:00Z'), false],
+      [Date.parse('2024-11-03T06:00:00Z'), Date.parse('2024-11-03T07:00:00Z'), true],
+      [Date.parse('2024-11-03T07:00:00Z'), Date.parse('2024-11-03T08:00:00Z'), false],
+    ],
+  )
+
+  const secondFoldOnly = framesOf({
+    ...binding,
+    window: { from: '2024-11-03T06:30:00Z', to: '2024-11-03T08:00:00Z' },
+  }, [])
+  assert.equal(secondFoldOnly.length, 2)
+  assert.equal(secondFoldOnly[0].startMs, Date.parse('2024-11-03T06:00:00Z'))
+})
+
+test('framesOf advances cleanly across DST spring-forward transitions on hour, day, and month granularities', () => {
+  const nyBinding = {
+    timeField: 't',
+    timezone: 'America/New_York',
+    granularity: 'hour',
+    window: { from: '2024-03-10T05:00:00Z', to: '2024-03-10T09:00:00Z' },
+  }
+  const nyFrames = framesOf(nyBinding, [Date.parse('2024-03-10T07:30:00Z')])
+  assert.equal(nyFrames.length, 4)
+  assert.deepEqual(
+    nyFrames.map(f => [f.startMs, f.endMs, f.occupied]),
+    [
+      [Date.parse('2024-03-10T05:00:00Z'), Date.parse('2024-03-10T06:00:00Z'), false],
+      [Date.parse('2024-03-10T06:00:00Z'), Date.parse('2024-03-10T07:00:00Z'), false],
+      [Date.parse('2024-03-10T07:00:00Z'), Date.parse('2024-03-10T08:00:00Z'), true],
+      [Date.parse('2024-03-10T08:00:00Z'), Date.parse('2024-03-10T09:00:00Z'), false],
+    ],
+  )
+  assert.deepEqual(
+    nyFrames.map(f => formatFrameLabel(f, 'America/New_York', 'hour')),
+    ['2024-03-10 00:00', '2024-03-10 01:00', '2024-03-10 03:00', '2024-03-10 04:00'],
+  )
+
+  const nearSpring = framesOf({
+    ...nyBinding,
+    window: { from: '2024-03-10T06:30:00Z', to: '2024-03-10T09:00:00Z' },
+  }, [])
+  assert.equal(nearSpring.length, 3)
+  assert.equal(nearSpring[0].startMs, Date.parse('2024-03-10T06:00:00Z'))
+
+  const atSpring = framesOf({
+    ...nyBinding,
+    window: { from: '2024-03-10T07:00:00Z', to: '2024-03-10T09:00:00Z' },
+  }, [])
+  assert.equal(atSpring.length, 2)
+  assert.equal(atSpring[0].startMs, Date.parse('2024-03-10T07:00:00Z'))
+
+  const havanaDay = framesOf({
+    timeField: 't',
+    timezone: 'America/Havana',
+    granularity: 'day',
+    window: { from: '2024-03-09T05:00:00Z', to: '2024-03-12T04:00:00Z' },
+  }, [])
+  assert.equal(havanaDay.length, 3)
+  assert.deepEqual(havanaDay.map(f => formatFrameLabel(f, 'America/Havana', 'day')), ['2024-03-09', '2024-03-10', '2024-03-11'])
+  assert.equal(havanaDay[1].startMs, Date.parse('2024-03-10T05:00:00Z'))
+
+  const havanaFromSpringDay = framesOf({
+    timeField: 't',
+    timezone: 'America/Havana',
+    granularity: 'day',
+    window: { from: '2024-03-10T06:00:00Z', to: '2024-03-12T04:00:00Z' },
+  }, [])
+  assert.equal(havanaFromSpringDay.length, 2)
+  assert.deepEqual(havanaFromSpringDay.map(f => formatFrameLabel(f, 'America/Havana', 'day')), ['2024-03-10', '2024-03-11'])
+
+  const havanaMonth = framesOf({
+    timeField: 't',
+    timezone: 'America/Havana',
+    granularity: 'month',
+    window: { from: '2012-03-01T05:00:00Z', to: '2012-05-01T04:00:00Z' },
+  }, [])
+  assert.deepEqual(havanaMonth.map(f => formatFrameLabel(f, 'America/Havana', 'month')), ['2012-03', '2012-04'])
+})

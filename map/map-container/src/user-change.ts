@@ -125,6 +125,13 @@ const imageryDisplay = z.custom<ImageryDisplayState>(value => {
   return !record.earlyVisible || record.earlySource !== null
 })
 
+const candidateDecisionAcceptFields = {
+  expectedRevision: z.number().int().nonnegative(),
+  name: annotationName.optional(),
+  description: annotationDescription.optional(),
+  geometry: annotationGeometry.optional(),
+} as const
+
 const userChangeSchema = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('set-layer-state'),
@@ -187,10 +194,7 @@ const userChangeSchema = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('visual-proposal-accept'),
     proposalId: z.string().regex(/^vprop-[0-9a-f]{24}$/u),
-    expectedRevision: z.number().int().nonnegative(),
-    name: annotationName.optional(),
-    description: annotationDescription.optional(),
-    geometry: annotationGeometry.optional(),
+    ...candidateDecisionAcceptFields,
   }).strict(),
   z.object({
     op: z.literal('visual-proposal-reject'),
@@ -200,10 +204,7 @@ const userChangeSchema = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('visual-change-accept'),
     changeId: z.string().regex(/^vchange-[0-9a-f]{24}$/u),
-    expectedRevision: z.number().int().nonnegative(),
-    name: annotationName.optional(),
-    description: annotationDescription.optional(),
-    geometry: annotationGeometry.optional(),
+    ...candidateDecisionAcceptFields,
   }).strict(),
   z.object({
     op: z.literal('visual-change-reject'),
@@ -281,6 +282,22 @@ export function lowerUserChange(change: MapUserChange, resolvePreset: PresetReso
   }
 }
 
+function probeUserSettle(
+  state: MapProjectionState,
+  record: MapUserChangeRecord,
+  lowered: MapProjectionUserChange,
+): MapProjectionState {
+  return settleUserChange(state, {
+    seq: Number.MAX_SAFE_INTEGER,
+    operationId: record.operationId,
+    targetRevision: record.targetRevision,
+    change: lowered,
+    ...(record.sessionId === undefined ? {} : { sessionId: record.sessionId }),
+    ...(record.at === undefined ? {} : { at: record.at }),
+    ...(record.featureId === undefined ? {} : { featureId: record.featureId }),
+  })
+}
+
 /**
  * Check one record against the accepted state: revision, then the shared
  * candidate validation every model change passes.
@@ -300,15 +317,7 @@ export function admitUserChange(state: MapProjectionState, record: MapUserChange
   const lowered = lowerUserChange(record.change, resolvePreset)
   if (lowered === 'preset-unknown') return { ok: false, code: 'preset-unknown' }
   if (isVisualProposalChange(lowered as MapUserChange) || isVisualChangeDecision(lowered as MapUserChange)) {
-    const probed = settleUserChange(state, {
-      seq: Number.MAX_SAFE_INTEGER,
-      operationId: record.operationId,
-      targetRevision: record.targetRevision,
-      change: lowered,
-      ...(record.sessionId === undefined ? {} : { sessionId: record.sessionId }),
-      ...(record.at === undefined ? {} : { at: record.at }),
-      ...(record.featureId === undefined ? {} : { featureId: record.featureId }),
-    })
+    const probed = probeUserSettle(state, record, lowered)
     return probed.revision === state.revision
       ? { ok: false, code: probed.diagnostics.at(-1)?.code === 'stale-revision' ? 'stale-revision'
         : isVisualChangeDecision(lowered as MapUserChange) ? 'visual-change-unknown' : 'visual-proposal-unknown' }
@@ -316,15 +325,7 @@ export function admitUserChange(state: MapProjectionState, record: MapUserChange
   }
   if (lowered.op === 'annotation-create' || lowered.op === 'annotation-update'
     || lowered.op === 'annotation-delete' || lowered.op === 'annotation-undo') {
-    const probed = settleUserChange(state, {
-      seq: Number.MAX_SAFE_INTEGER,
-      operationId: record.operationId,
-      targetRevision: record.targetRevision,
-      change: lowered,
-      ...(record.sessionId === undefined ? {} : { sessionId: record.sessionId }),
-      ...(record.at === undefined ? {} : { at: record.at }),
-      ...(record.featureId === undefined ? {} : { featureId: record.featureId }),
-    })
+    const probed = probeUserSettle(state, record, lowered)
     if (probed.revision === state.revision) {
       const code = probed.diagnostics.at(-1)?.code
       return {

@@ -1,0 +1,10 @@
+.name {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.edition {
+  font-size: 0.75em;
+  opacity: 0.7;
+}

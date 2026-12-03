@@ -9,7 +9,7 @@
  * @module @map-harness/lbs-keyring/contract
  */
 
-// Type-only: makes the `/** Profile entry id that owns the pool document in the settings namespace. */
+/** Profile entry id that owns the pool document in the settings namespace. */
 export const LBS_KEYRING_NS = 'map-lbs-keyring'
 
 /** Stable vendor ids, in settings display order. */
@@ -122,7 +122,10 @@ export interface LbsVendorStatus {
   readonly activeRef: string | undefined
 }
 
-/** Empty health record for a newly created slot. */
+/**
+ * Empty health record for a newly created slot.
+ * @returns a zeroed health record with no prior outcome or cooldown.
+ */
 export function emptyHealth(): LbsKeyHealth {
   return { lastOutcome: undefined, cooldownUntil: undefined, useCount: 0, lastUsedAt: undefined }
 }
@@ -191,6 +194,8 @@ function normalizeVendorPool(vendorId: LbsVendorId, raw: unknown): LbsVendorPool
   if (slots.length > LBS_MAX_KEYS_PER_VENDOR) throw new TypeError('LBS pool exceeds the per-vendor slot bound')
   const refs = new Set(slots.map(slot => slot.ref))
   if (refs.size !== slots.length) throw new TypeError('LBS pool has duplicate credential references')
+  const ids = new Set(slots.map(slot => slot.id))
+  if (ids.size !== slots.length) throw new TypeError('LBS pool has duplicate slot ids')
   const cursor = typeof value.cursor === 'number' && Number.isInteger(value.cursor) && value.cursor >= 0
     ? value.cursor % Math.max(slots.length, 1) : 0
   const health = normalizeHealth(value.health, slots)

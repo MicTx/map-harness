@@ -4,15 +4,14 @@
  * (ground targets at height zero), and honest per-target statuses with
  * tallies. The LOS core is reused, never reimplemented — sampling limits,
  * curvature/refraction correction, the indeterminate band, and the refusal
- * family are the single sightline's semantics applied across the area
- * (design §12: the sampling and error budget the answer holds for stay
- * declared, not implied).
+ * family are the single sightline's semantics applied across the area with
+ * declared sampling and error budgets.
  *
  * @module @map-harness/spatial-terrain/viewshed
  */
 import { computeLineOfSight, type CurvatureRecord, type LosRefusal } from './los.ts'
 import type { LosEndpoint, TerrainSpec } from './contract.ts'
-import { fromPlane, planeAt, toPlane, type TerrainObstacles, type TerrainSurface } from './surface.ts'
+import { checkControlPoints, elevationAt, fromPlane, planeAt, toPlane, type TerrainObstacles, type TerrainSurface } from './surface.ts'
 import { TERRAIN_METHOD_VERSION } from './contract.ts'
 
 /** The observer-to-target radius cap, meters; viewsheds answer locally. */
@@ -33,7 +32,7 @@ export interface ViewshedTarget {
   readonly status: 'visible' | 'blocked' | 'indeterminate' | 'outside'
   /** The LOS refusal code for `outside` targets. */
   readonly outsideCode?: ViewshedOutsideCode
-  /** The tightest effective clearance along the sightline, meters. */
+  /** The tightest effective clearance along the sightline, meters (`Number.NaN` for `outside` targets). */
   readonly minClearanceM: number
 }
 
@@ -72,6 +71,7 @@ export interface ViewshedRefusal {
   readonly message: string
 }
 
+/** Outcome returned by {@link computeViewshed}: computed result or refusal. */
 export type ViewshedOutcome = { readonly status: 'computed'; readonly result: ViewshedResult } | ViewshedRefusal
 
 /** The fixed limitations every viewshed declares (the LOS core's own limits apply per target). */
@@ -84,10 +84,11 @@ export const VIEWSHED_LIMITATIONS: readonly string[] = [
 /**
  * Compute the area viewshed: one exact LOS run per lattice target. The
  * lattice is a square grid at `radius / ceil(sqrt(maxTargets))` spacing,
- * row-major over the circle, observer excluded. Ground targets sit at
- * height zero; refusals that mean "not answerable here" (outside the
- * surface or the tangent plane) tally as `outside`, anything else as
- * `refused` — nothing is dropped silently.
+ * ordered nearest-first over the circle (breaking distance ties by `dyM`,
+ * then `dxM`), observer excluded. Ground targets sit at height zero;
+ * refusals that mean "not answerable here" (outside the surface or the
+ * tangent plane) tally as `outside`, anything else as `refused` — nothing
+ * is dropped silently.
  * @param spec - the resolved, validated TerrainSpec.
  * @param surface - the built surface grid.
  * @param obstacles - the built obstacle model.
@@ -113,6 +114,23 @@ export function computeViewshed(
   }
   if (!Number.isInteger(maxTargets) || maxTargets < 1 || maxTargets > MAX_VIEWSHED_TARGETS) {
     return { status: 'refused', code: 'invalid-radius', message: `max_targets must be an integer in [1, ${String(MAX_VIEWSHED_TARGETS)}], got ${String(maxTargets)}` }
+  }
+  if (!Number.isFinite(observer.lon) || !Number.isFinite(observer.lat) || !Number.isFinite(observer.elevationM ?? observer.heightM)) {
+    return { status: 'refused', code: 'degenerate-path', message: 'observer coordinates and elevation/height must be finite numbers' }
+  }
+  if (observer.elevationM === undefined && elevationAt(surface, observer.lon, observer.lat) === undefined) {
+    return { status: 'refused', code: 'observer-outside-surface', message: 'the observer lies outside the surface grid hull; endpoint ground elevation is unknowable' }
+  }
+  if (spec.controlPoints !== undefined && spec.controlToleranceM !== undefined) {
+    const check = checkControlPoints(surface, spec.controlPoints)
+    if (!check.ok) {
+      return { status: 'refused', code: 'control-point-mismatch', message: check.issues[0]?.message ?? 'control points are uncheckable against this surface' }
+    }
+    if (!check.withinTolerance(spec.controlToleranceM)) {
+      const worst = check.deltas.reduce((worstSoFar, delta) =>
+        Math.abs(delta.deltaM) > Math.abs(worstSoFar.deltaM) ? delta : worstSoFar)
+      return { status: 'refused', code: 'control-point-mismatch', message: `the surface fails its control points: ${worst.id} deviates by ${worst.deltaM.toFixed(3)} m against a ${spec.controlToleranceM} m tolerance` }
+    }
   }
   const divisions = Math.ceil(Math.sqrt(maxTargets))
   const stepM = radiusM / divisions
@@ -141,6 +159,7 @@ export function computeViewshed(
   let specDigest: string | undefined
   let curvature: CurvatureRecord | undefined
   let sampling: { intervalMeters: number; sampleCountPerTarget: number } | undefined
+  let firstRefusal: LosRefusal | undefined
   for (const point of lattice) {
     if (targets.length >= maxTargets) break
     // Local tangent plane at the observer: the same anchoring the LOS core
@@ -154,6 +173,7 @@ export function computeViewshed(
         targets.push({ lon: lonLat[0], lat: lonLat[1], distanceM: point.distanceM, status: 'outside', outsideCode: run.code, minClearanceM: Number.NaN })
       } else {
         tallies.refused += 1
+        if (firstRefusal === undefined) firstRefusal = run
       }
       continue
     }
@@ -168,6 +188,9 @@ export function computeViewshed(
     })
   }
   if (specDigest === undefined || curvature === undefined || sampling === undefined) {
+    if (tallies.refused > 0 && firstRefusal !== undefined) {
+      return firstRefusal
+    }
     return { status: 'refused', code: 'observer-outside-surface', message: 'every lattice target refused; the observer is likely outside the registered surface' }
   }
   return {

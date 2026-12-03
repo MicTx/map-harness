@@ -11,7 +11,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { REALTIME_METHOD_VERSION, WINDOW_EVENT_FIXTURES } from '../src/contract.ts'
-import { StreamRuntime } from '../src/runtime.ts'
+import { StreamRuntime, StreamRuntimeError } from '../src/runtime.ts'
 import {
   STREAM_CHECKPOINT_KIND,
   STREAM_CHECKPOINT_SCHEMA_VERSION,
@@ -185,4 +185,46 @@ test('the checkpoint round trip carries the recorded materializations for idempo
 test('the checkpoint constants stay wired (kind and version pin the wire format)', () => {
   assert.equal(STREAM_CHECKPOINT_KIND, 'spatial-realtime-checkpoint')
   assert.equal(STREAM_CHECKPOINT_SCHEMA_VERSION, 1)
+})
+
+test('oversized checkpoint throws StreamRuntimeError and decodeCheckpoint validates cursor, dedupIds, times, eviction count, and materialized entries', () => {
+  const runtime = openFixtureRuntime()
+  runtime.advance(1_000)
+  runtime.advance(2_000)
+  const exp = buildMaterializedExport(runtime, 2_000)
+  assert.equal(exp.status, 'ok')
+  if (exp.status === 'ok') {
+    runtime.recordMaterialization({ exportDigest: exp.export.exportDigest, artifactRef: 'art-ok@v1', processMs: 2_000 })
+  }
+  const checkpoint = encodeCheckpoint(runtime)
+  assert.equal(decodeCheckpoint(checkpoint).status, 'ok')
+
+  // Invalid cursor.admittedInBatch when batchIndex === batches.length.
+  assert.equal(decodeCheckpoint({ ...checkpoint, cursor: { batchIndex: checkpoint.scenario.batches.length, admittedInBatch: 1 } }).code, 'invalid-checkpoint')
+  // Invalid dedupIds.
+  assert.equal(decodeCheckpoint({ ...checkpoint, dedupIds: [''] }).code, 'invalid-checkpoint')
+  // Invalid time field.
+  assert.equal(decodeCheckpoint({ ...checkpoint, maxEventTimeMs: 'bad' }).code, 'invalid-checkpoint')
+  // Negative evictedClosedWindows.
+  assert.equal(decodeCheckpoint({ ...checkpoint, evictedClosedWindows: -1 }).code, 'invalid-checkpoint')
+  // Tampered materialized digest.
+  assert.equal(decodeCheckpoint({ ...checkpoint, materialized: [{ exportDigest: 'short', artifactRef: 'art@v1', processMs: 1 }] }).code, 'invalid-checkpoint')
+
+  // Multi-byte UTF-8 checkpoint cap throws StreamRuntimeError('oversized-checkpoint').
+  const cjkSpec = fixtureSpec({ dedupCapacity: 65_536, bufferCapacity: 65_536, maxEventsPerAdvance: 65_536, maxOpenWindows: 4_096 })
+  const cjkBatches = Array.from({ length: 16 }, (_, b) => ({
+    events: Array.from({ length: 256 }, (_, i) => ({
+      eventId: `事件-${b}-${i}-${'中'.repeat(110)}`,
+      eventTimeMs: (b * 256 + i) * 100,
+      lon: 116.4,
+      lat: 39.9,
+      value: 1,
+    })),
+  }))
+  const cjkRuntime = StreamRuntime.open(cjkSpec, { batches: cjkBatches })
+  for (let s = 0; s < 16; s += 1) cjkRuntime.advance(s + 1)
+  assert.throws(
+    () => encodeCheckpoint(cjkRuntime),
+    (err) => err instanceof StreamRuntimeError && err.code === 'oversized-checkpoint',
+  )
 })

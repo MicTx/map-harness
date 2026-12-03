@@ -1,11 +1,11 @@
 /** Managed installation transactions: verified staging, dual slots, receipts, and maintenance. */
 import { createHash, randomUUID } from 'node:crypto'
 import {
-  chmodSync, closeSync, constants, copyFileSync, createReadStream, fsyncSync, lstatSync, mkdirSync,
-  openSync, readFileSync, readdirSync, renameSync, rmSync, statfsSync, unlinkSync, writeFileSync,
+  chmodSync, closeSync, constants, copyFileSync, createReadStream, fstatSync, fsyncSync, lstatSync, mkdirSync,
+  openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statfsSync, unlinkSync, writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { INSTALL_MANIFEST_FILE, MapInstallError, validateInstallManifest } from './install-manifest.mjs'
 import { readMapInstance, resolveMapInstance } from './instance-home.mjs'
@@ -411,34 +411,104 @@ export function readInstallReceipt(installRoot, operationId) {
   return parseJson(readChecked(installRoot, name), name)
 }
 
+function loadMaintenanceWin32(koffiModule) {
+  const koffi = koffiModule?.default ?? koffiModule
+  const library = koffi.load('kernel32.dll')
+  try {
+    return {
+      library,
+      createSemaphore: library.func('__stdcall', 'CreateSemaphoreW', 'intptr', ['void*', 'int', 'int', 'str16']),
+      wait: library.func('__stdcall', 'WaitForSingleObject', 'uint', ['intptr', 'uint']),
+      release: library.func('__stdcall', 'ReleaseSemaphore', 'int', ['intptr', 'int', 'void*']),
+      close: library.func('__stdcall', 'CloseHandle', 'int', ['intptr']),
+      getLastError: library.func('__stdcall', 'GetLastError', 'uint', []),
+    }
+  } catch (error) {
+    library.unload()
+    throw error
+  }
+}
+
+function assertRegularMaintenanceEntry(path) {
+  const entry = lstatSync(path, { bigint: true, throwIfNoEntry: false })
+  if (entry !== undefined && (entry.isSymbolicLink() || !entry.isFile() || entry.nlink !== 1n)) {
+    fail('MAP_INSTALL_IO', 'The maintenance lock must be a regular local file without links.', { path })
+  }
+  return entry
+}
+
+function openMaintenanceLockFile(path) {
+  const noFollow = constants.O_NOFOLLOW ?? 0
+  const flags = constants.O_RDWR | noFollow
+  let fd
+  const existing = assertRegularMaintenanceEntry(path)
+  if (existing !== undefined) {
+    fd = openSync(path, flags)
+  } else {
+    try {
+      fd = openSync(path, flags | constants.O_CREAT | constants.O_EXCL, 0o600)
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+      assertRegularMaintenanceEntry(path)
+      fd = openSync(path, flags)
+    }
+  }
+  try {
+    const opened = fstatSync(fd, { bigint: true })
+    const disk = assertRegularMaintenanceEntry(path)
+    if (disk === undefined || !opened.isFile() || opened.nlink !== 1n || opened.dev !== disk.dev || opened.ino !== disk.ino) {
+      fail('MAP_INSTALL_IO', 'The maintenance lock descriptor does not match a regular local file.', { path })
+    }
+    return fd
+  } catch (error) {
+    try { closeSync(fd) } catch (_closeFailed) { /* surface the descriptor validation error */ }
+    throw error
+  }
+}
+
 /**
  * Hold the kernel-owned maintenance lease while committing one program-root transaction.
  * POSIX uses the repository's native nonblocking flock; Windows uses a named kernel
  * semaphore. Closing the descriptor or semaphore handle releases the lock if this process
  * dies; no age, PID, or record decides whether an interrupted lock is stale.
  * @param {string} installRoot real program root
+ * @param {object} [deps] optional platform and native-binding overrides for tests
  * @returns {Promise<() => Promise<void>>} idempotent release callback
  * @throws {MapInstallError} MAP_INSTALL_BUSY on contention; MAP_INSTALL_IO on native/path failure
  */
-export async function withMaintenanceLease(installRoot) {
+export async function withMaintenanceLease(installRoot, deps = {}) {
+  if (typeof installRoot !== 'string' || !isAbsolute(installRoot)) {
+    fail('MAP_INSTALL_INPUT', 'Supply the absolute managed installation root.')
+  }
+  const rootEntry = lstatSync(installRoot, { bigint: true, throwIfNoEntry: false })
+  if (rootEntry === undefined || rootEntry.isSymbolicLink() || !rootEntry.isDirectory()) {
+    fail('MAP_INSTALL_IO', 'The installation root must be a real directory without links.', { path: installRoot })
+  }
   const path = join(installRoot, MAINTENANCE_LOCK)
   let fd
   let handle
+  let winApi
+  let held = false
   try {
-    fd = openSync(path, 'a+', 0o600)
-    if (process.platform === 'win32') {
-      const koffi = require('koffi').default
-      const kernel = koffi.load('kernel32.dll')
-      const create = kernel.func('__stdcall', 'CreateSemaphoreW', 'intptr', ['void*', 'int', 'int', 'str16'])
-      const wait = kernel.func('__stdcall', 'WaitForSingleObject', 'uint', ['intptr', 'uint'])
-      const key = `Local\\map-harness-maintenance-${sha256(Buffer.from(path.toLowerCase())).slice(0, 32)}`
-      handle = create(null, 1, 1, key)
-      if (handle === 0 || wait(handle, 0) !== 0) {
-        const held = handle !== 0 ? handle : undefined
-        handle = undefined
-        if (held !== undefined) kernel.func('__stdcall', 'CloseHandle', 'int')(held)
+    fd = openMaintenanceLockFile(path)
+    if ((deps.platform ?? process.platform) === 'win32') {
+      winApi = loadMaintenanceWin32(deps.koffi ?? require('koffi'))
+      const canonicalLock = realpathSync.native(path)
+      const key = `Local\\map-harness-maintenance-${sha256(Buffer.from(canonicalLock.toLowerCase())).slice(0, 32)}`
+      handle = winApi.createSemaphore(null, 1, 1, key)
+      if (handle === 0) {
+        const win32Code = winApi.getLastError()
+        fail('MAP_INSTALL_IO', 'The maintenance lock semaphore could not be created.', { path, syscall: 'CreateSemaphoreW', win32Code })
+      }
+      const status = winApi.wait(handle, 0)
+      if (status === 0x102) {
         fail('MAP_INSTALL_BUSY', 'Another maintenance operation owns this installation; wait for it to finish.')
       }
+      if (status !== 0) {
+        const win32Code = winApi.getLastError()
+        fail('MAP_INSTALL_IO', 'The maintenance lock semaphore wait failed.', { path, syscall: 'WaitForSingleObject', status, win32Code })
+      }
+      held = true
     } else {
       const { pathToFileURL } = await import('node:url')
       const { tryLockExclusive } = await import(pathToFileURL(nativeRequire.resolve('@deepseek-ai/node-addon-system/flock')).href)
@@ -448,14 +518,21 @@ export async function withMaintenanceLease(installRoot) {
     const busy = error.code === 'EAGAIN' || error.code === 'EWOULDBLOCK' || error.code === 'EBUSY'
     let cleanupError
     try {
-      if (handle !== undefined) {
-        const koffi = require('koffi').default
-        koffi.load('kernel32.dll').func('__stdcall', 'CloseHandle', 'int')(handle)
+      if (handle !== undefined && winApi !== undefined) {
+        const current = handle
+        handle = undefined
+        if (held && winApi.release(current, 1, null) === 0) {
+          cleanupError = new Error(`ReleaseSemaphore failed (${winApi.getLastError()})`)
+        }
+        if (winApi.close(current) === 0 && cleanupError === undefined) {
+          cleanupError = new Error(`CloseHandle failed (${winApi.getLastError()})`)
+        }
       }
-      if (fd !== undefined) closeSync(fd)
-    } catch (closeFailure) { cleanupError = closeFailure }
-    if (error instanceof MapInstallError) throw error
-    if (busy) fail('MAP_INSTALL_BUSY', 'Another maintenance operation owns this installation; wait for it to finish.')
+      if (fd !== undefined) { closeSync(fd); fd = undefined }
+      if (winApi !== undefined) { winApi.library.unload(); winApi = undefined }
+    } catch (closeFailure) { cleanupError ??= closeFailure }
+    if (error instanceof MapInstallError && cleanupError === undefined) throw error
+    if (busy && cleanupError === undefined) fail('MAP_INSTALL_BUSY', 'Another maintenance operation owns this installation; wait for it to finish.')
     fail('MAP_INSTALL_IO', 'The maintenance lock is unavailable; no files were changed.',
       { path, reason: error.code ?? error.name, cleanupPending: cleanupError !== undefined }, { cause: error })
   }
@@ -464,16 +541,23 @@ export async function withMaintenanceLease(installRoot) {
     if (released) return
     released = true
     const errors = []
-    try {
-      if (handle !== undefined) {
-        const koffi = require('koffi').default
-        const kernel = koffi.load('kernel32.dll')
-        kernel.func('__stdcall', 'ReleaseSemaphore', 'int', ['intptr', 'int', 'void*'])(handle, 1, null)
-        kernel.func('__stdcall', 'CloseHandle', 'int')(handle)
-        handle = undefined
+    if (handle !== undefined && winApi !== undefined) {
+      const current = handle
+      handle = undefined
+      if (held) {
+        try {
+          if (winApi.release(current, 1, null) === 0) errors.push(new Error(`ReleaseSemaphore failed (${winApi.getLastError()})`))
+        } catch (error) { errors.push(error) }
       }
-    } catch (error) { errors.push(error) }
+      try {
+        if (winApi.close(current) === 0) errors.push(new Error(`CloseHandle failed (${winApi.getLastError()})`))
+      } catch (error) { errors.push(error) }
+    }
     try { if (fd !== undefined) { closeSync(fd); fd = undefined } } catch (error) { errors.push(error) }
+    if (winApi !== undefined) {
+      try { winApi.library.unload() } catch (error) { errors.push(error) }
+      winApi = undefined
+    }
     if (errors.length > 0) {
       fail('MAP_INSTALL_STATE', 'Maintenance lock cleanup failed; exclusion persists until process exit.',
         { errors: errors.map(error => error.code ?? error.name) })
@@ -817,10 +901,18 @@ async function switchTransaction(request, deps, operation, candidate) {
  */
 async function delegateWindowsTransaction(operation, request, deps) {
   if ((deps.platform ?? process.platform) !== 'win32' || deps.inPlace === true) return null
+  if (!isAbsolute(request?.installRoot ?? '')) {
+    fail('MAP_INSTALL_INPUT', 'Supply the absolute managed installation root.')
+  }
+  const workerExecutable = deps.workerExecutable ?? process.execPath
+  if (pathsOverlap(request.installRoot, workerExecutable)) {
+    fail('MAP_INSTALL_REFUSED', 'The Windows transaction worker executable must live outside the installation root.',
+      { installRoot: request.installRoot, workerExecutable })
+  }
   const { buildWindowsTransactionRequest, runWindowsTransactionWorker } = await import('./windows-transaction.mjs')
   const envelope = buildWindowsTransactionRequest({ operation, installRoot: request.installRoot, request })
   if (typeof deps.worker === 'function') return deps.worker(envelope)
-  const result = await runWindowsTransactionWorker({ executable: deps.workerExecutable ?? process.execPath, envelope }, deps.workerDeps ?? {})
+  const result = await runWindowsTransactionWorker({ executable: workerExecutable, envelope }, deps.workerDeps ?? {})
   return result.receipt
 }
 

@@ -17,23 +17,43 @@ export interface TileCoord {
   readonly y: number
 }
 
-/** Convert a WGS84 longitude to a fractional XYZ tile x coordinate. */
+/**
+ * Convert a WGS84 longitude to a fractional XYZ tile x coordinate.
+ * @param longitude - WGS84 longitude in degrees.
+ * @param z - Web Mercator zoom level.
+ * @returns fractional tile x coordinate.
+ */
 export function tileXOf(longitude: number, z: number): number {
   return (longitude + 180) / 360 * 2 ** z
 }
 
-/** Convert a WGS84 latitude to a fractional XYZ tile y coordinate. */
+/**
+ * Convert a WGS84 latitude to a fractional XYZ tile y coordinate.
+ * @param latitude - WGS84 latitude in degrees.
+ * @param z - Web Mercator zoom level.
+ * @returns fractional tile y coordinate.
+ */
 export function tileYOf(latitude: number, z: number): number {
   const radians = latitude * PI / 180
   return (1 - Math.asinh(Math.tan(radians)) / PI) / 2 * 2 ** z
 }
 
-/** Convert a fractional XYZ tile coordinate to WGS84 longitude. */
+/**
+ * Convert a fractional XYZ tile coordinate to WGS84 longitude.
+ * @param x - fractional tile x coordinate.
+ * @param z - Web Mercator zoom level.
+ * @returns WGS84 longitude in degrees.
+ */
 export function tileLongitudeOf(x: number, z: number): number {
   return x / 2 ** z * 360 - 180
 }
 
-/** Convert a fractional XYZ tile coordinate to WGS84 latitude. */
+/**
+ * Convert a fractional XYZ tile coordinate to WGS84 latitude.
+ * @param y - fractional tile y coordinate.
+ * @param z - Web Mercator zoom level.
+ * @returns WGS84 latitude in degrees.
+ */
 export function tileLatitudeOf(y: number, z: number): number {
   return Math.atan(Math.sinh(PI * (1 - 2 * y / 2 ** z))) * 180 / PI
 }
@@ -58,6 +78,9 @@ function transformChinaLongitude(x: number, y: number): number {
  * Convert WGS84 coordinates to GCJ-02 coordinates. Locations outside the
  * China offset region are returned unchanged, matching the raster source
  * behavior used by the annotation tile service.
+ * @param longitude - WGS84 longitude in degrees.
+ * @param latitude - WGS84 latitude in degrees.
+ * @returns `[longitude, latitude]` pair in GCJ-02 (or unchanged outside China).
  */
 export function wgs84ToGcj02(longitude: number, latitude: number): readonly [number, number] {
   if (longitude < 72.004 || longitude > 137.8347 || latitude < 0.8293 || latitude > 55.8271) {
@@ -76,7 +99,13 @@ export function wgs84ToGcj02(longitude: number, latitude: number): readonly [num
   return [longitude + longitudeDelta, latitude + latitudeDelta]
 }
 
-/** The source tiles required to resample one destination tile. */
+/**
+ * The source tiles required to resample one destination tile.
+ * @param z - Web Mercator zoom level.
+ * @param row - destination tile row.
+ * @param col - destination tile column.
+ * @returns inclusive minimum and maximum source tile coordinates.
+ */
 export function sourceTileRange(z: number, row: number, col: number): { readonly min: TileCoord; readonly max: TileCoord } {
   if (!Number.isInteger(z) || z < 0 || !Number.isInteger(row) || row < 0 || row >= 2 ** z
     || !Number.isInteger(col) || col < 0 || col >= 2 ** z) {
@@ -102,7 +131,15 @@ export function sourceTileRange(z: number, row: number, col: number): { readonly
   }
 }
 
-/** The GCJ-02 source coordinate for one destination tile pixel. */
+/**
+ * The GCJ-02 source coordinate for one destination tile pixel.
+ * @param level - Web Mercator zoom level.
+ * @param row - destination tile row.
+ * @param col - destination tile column.
+ * @param pixelX - pixel x offset within the 256px tile.
+ * @param pixelY - pixel y offset within the 256px tile.
+ * @returns `[sourceX, sourceY]` pixel coordinates in global tile-pixel space.
+ */
 export function sourcePixelOf(level: number, row: number, col: number, pixelX: number, pixelY: number): readonly [number, number] {
   if (!Number.isInteger(level) || level < 0 || !Number.isInteger(row) || row < 0 || row >= 2 ** level
     || !Number.isInteger(col) || col < 0 || col >= 2 ** level
@@ -116,7 +153,7 @@ export function sourcePixelOf(level: number, row: number, col: number, pixelX: n
   return [tileXOf(longitude, level) * TILE_SIZE, tileYOf(latitude, level) * TILE_SIZE]
 }
 
-async function fetchImage(url: string, signal: AbortSignal | undefined): Promise<CanvasImageSource> {
+async function fetchImage(url: string, signal: AbortSignal | undefined): Promise<ImageBitmap> {
   const response = await fetch(url, signal === undefined ? undefined : { signal })
   if (!response.ok) throw new Error(`tile-http-${response.status}`)
   const bitmap = await createImageBitmap(await response.blob())
@@ -125,6 +162,7 @@ async function fetchImage(url: string, signal: AbortSignal | undefined): Promise
 
 /** A Web Mercator XYZ layer that resamples GCJ-02 source tiles into WGS84 tiles. */
 export class Gcj02XYZTileLayer extends BaseTileLayer {
+  /** Source XYZ URL template containing `{z}`, `{x}`, and `{y}` placeholders. */
   readonly urlTemplate: string
 
   constructor(options: { readonly urlTemplate: string; readonly title: string; readonly copyright: string }) {
@@ -146,7 +184,11 @@ export class Gcj02XYZTileLayer extends BaseTileLayer {
     for (let sourceY = range.min.y; sourceY <= range.max.y; sourceY += 1) {
       for (let sourceX = range.min.x; sourceX <= range.max.x; sourceX += 1) {
         const image = await fetchImage(this.getTileUrl(level, sourceY, sourceX), options?.signal)
-        sourceContext.drawImage(image, (sourceX - range.min.x) * TILE_SIZE, (sourceY - range.min.y) * TILE_SIZE)
+        try {
+          sourceContext.drawImage(image, (sourceX - range.min.x) * TILE_SIZE, (sourceY - range.min.y) * TILE_SIZE)
+        } finally {
+          image.close()
+        }
       }
     }
     const destination = document.createElement('canvas')

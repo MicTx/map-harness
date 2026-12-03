@@ -115,8 +115,12 @@ export interface MapOccurrence {
   cancelAnnotationDrawing(): boolean
   /** Read the live drawing lifecycle state. */
   annotationDrawingState(): AnnotationDrawingState
+  /** Subscribe to live annotation drawing lifecycle changes. */
+  subscribeDrawingState?(listener: (state: AnnotationDrawingState) => void): () => void
   /** Read the live rotation, zoom, and scale-bar label; null without a mounted view. */
   mapControlState(): MapControlState | null
+  /** Subscribe to live rotation, zoom, and scale-bar updates. */
+  subscribeControlState?(listener: (state: MapControlState | null) => void): () => void
   /** Zoom the live view by a signed step, clamped to ±4; reports no-view without a live view. */
   zoomBy(delta: number): 'applied' | 'no-view'
   /** Reset the live view rotation to north; reports no-view without a rotatable view. */

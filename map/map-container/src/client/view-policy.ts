@@ -27,6 +27,7 @@ export const KEY_FREE_BASEMAP: KeyFreeBasemapPolicy = Object.freeze({
  * Geographic (4326) and Web Mercator (3857) share the same engine and tiles;
  * other projected WKIDs cannot host 3857 raster tiles.
  * @param wkid - display WKID from the session map record.
+ * @returns `true` when cached Web Mercator XYZ tiles are supported.
  */
 export function rasterBasemapEnabled(wkid: number): boolean {
   return viewEngineKey(wkid) === 3857
@@ -36,6 +37,7 @@ export function rasterBasemapEnabled(wkid: number): boolean {
  * Basemap source kind for a display record: cached XYZ tiles on the Web
  * Mercator engine, server-side reprojected dynamic export elsewhere.
  * @param wkid - display WKID from the session map record.
+ * @returns `'cached-xyz'` or `'dynamic-export'`.
  */
 export function basemapKindFor(wkid: number): 'cached-xyz' | 'dynamic-export' {
   return rasterBasemapEnabled(wkid) ? 'cached-xyz' : 'dynamic-export'
@@ -54,6 +56,7 @@ export interface ViewCameraRecord {
  * Compare two camera records by lon/lat/zoom/wkid values.
  * @param left - previously applied camera.
  * @param right - next camera from the projection.
+ * @returns `true` when both camera records represent identical view parameters.
  */
 export function viewCameraEquals(left: ViewCameraRecord, right: ViewCameraRecord): boolean {
   return left.wkid === right.wkid

@@ -41,32 +41,39 @@ export const SCALE_METHOD_VERSION = 'spatial-scale@1'
 
 // -- budget bounds -----------------------------------------------------------
 
-/** Chunk size (rows per chunk) bounds at ingest. */
+/** Minimum chunk size (rows per chunk) at ingest. */
 export const MIN_CHUNK_ROWS = 1
+/** Maximum chunk size (rows per chunk) at ingest. */
 export const MAX_CHUNK_ROWS = 65_536
 
-/** Rows one bounded read may return to its caller. */
+/** Minimum rows one bounded read may return to its caller. */
 export const MIN_ROWS_PER_READ = 1
+/** Maximum rows one bounded read may return to its caller. */
 export const MAX_ROWS_PER_READ = 65_536
 
-/** Bytes one bounded read may pull from the provider. */
+/** Minimum bytes one bounded read may pull from the provider. */
 export const MIN_BYTES_PER_READ = 1
+/** Maximum bytes one bounded read may pull from the provider. */
 export const MAX_BYTES_PER_READ = 64 * 1024 * 1024
 
-/** Structural scan-memory bound: the coordinating process retains at most this many sampled rows per scan. */
+/** Minimum sampled rows retained per scan. */
 export const MIN_SCAN_SAMPLE_ROWS = 1
+/** Maximum sampled rows retained by the coordinating process per scan. */
 export const MAX_SCAN_SAMPLE_ROWS = 65_536
 
-/** Worker job slots (true concurrency) bounds. */
+/** Minimum worker job slots (true concurrency). */
 export const MIN_JOB_SLOTS = 1
+/** Maximum worker job slots (true concurrency). */
 export const MAX_JOB_SLOTS = 16
 
-/** Bounded job queue depth beyond the occupied slots. */
+/** Minimum bounded job queue depth beyond the occupied slots. */
 export const MIN_QUEUE_DEPTH = 0
+/** Maximum bounded job queue depth beyond the occupied slots. */
 export const MAX_QUEUE_DEPTH = 256
 
-/** Job timeout, milliseconds; a timed-out job is `failed`, never silently terminated. */
+/** Minimum job timeout, milliseconds. */
 export const MIN_JOB_TIMEOUT_MS = 1
+/** Maximum job timeout, milliseconds; a timed-out job is `failed`, never silently terminated. */
 export const MAX_JOB_TIMEOUT_MS = 10 * 60_000
 
 /** One ingest carries at most this many rows (the channel's per-call bound). */
@@ -538,7 +545,11 @@ export function scaleDigestOf(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value), 'utf8').digest('hex')
 }
 
-/** Render one issue list the way every refusal message names its reasons. */
+/**
+ * Render one issue list the way every refusal message names its reasons.
+ * @param issues - validation issues to format.
+ * @returns semicolon-delimited issue summary.
+ */
 export function renderScaleIssues(issues: readonly ScaleIssue[]): string {
   return issues.map(issue => `${issue.field} (${issue.code})`).join('; ')
 }

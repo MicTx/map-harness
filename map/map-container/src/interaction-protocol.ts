@@ -113,7 +113,10 @@ export interface MapInteractionState {
   readonly request: MapUseClientRequest | null
 }
 
-/** The initial state for a session with no turn yet. */
+/**
+ * The initial state for a session with no turn yet.
+ * @returns initial {@link MapInteractionState} with zeroed counters and no active turn.
+ */
 export function initialMapInteractionState(): MapInteractionState {
   return {
     stateVersion: MAP_INTERACTION_STATE_VERSION,
@@ -168,7 +171,11 @@ export const mapInteractionStateSchema: z.ZodType<MapInteractionState> = z.lazy(
 /** Client-visible wire value of the projection. */
 export type MapInteractionWire = MapInteractionState
 
-/** Resolve one validated budget over the defaults. */
+/**
+ * Resolve one validated budget over the defaults.
+ * @param overrides - optional per-turn limits overriding the unbounded defaults.
+ * @returns validated {@link MapUseBudget}.
+ */
 export function resolveMapUseBudget(overrides: Partial<MapUseBudget> | undefined): MapUseBudget {
   const budget = { ...DEFAULT_MAP_USE_BUDGET, ...overrides }
   for (const [key, value] of Object.entries(budget)) {
@@ -210,7 +217,13 @@ export interface MapUseBudgetSnapshot {
   readonly elapsedRemainingMs: number | null
 }
 
-/** Build the bounded budget snapshot for one result. */
+/**
+ * Build the bounded budget snapshot for one result.
+ * @param state - the folded interaction state.
+ * @param budget - the resolved per-turn budget.
+ * @param nowMs - current wall time in epoch milliseconds.
+ * @returns bounded usage and remaining counters for tool results.
+ */
 export function mapUseBudgetSnapshotOf(
   state: MapInteractionState,
   budget: MapUseBudget,
@@ -350,7 +363,12 @@ export type MapUseReceipt = z.infer<typeof mapUseReceiptSchema>
 /** Accepted map-use metadata; old map-change readers do not interpret it. */
 export const mapUseMetaSchema = z.object({ kind: z.literal('map-use'), schemaVersion: z.literal(1), record: mapUseReceiptSchema }).strict()
 
-/** Close one turn's map controller without discarding accepted map state. */
+/**
+ * Close one turn's map controller without discarding accepted map state.
+ * @param state - current interaction state.
+ * @param reason - terminal reason closing the turn.
+ * @returns updated state with `stopped` set, `controlEpoch` incremented, and `request` cleared.
+ */
 export function stopMapInteraction(state: MapInteractionState, reason: MapInteractionStop): MapInteractionState {
   return !state.open || state.stopped !== null ? state : {
     ...state, stopped: reason, controlEpoch: state.controlEpoch + 1, request: null,

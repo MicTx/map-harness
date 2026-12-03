@@ -9,8 +9,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   ACCESSIBILITY_METHOD_VERSION,
+  AccessibilityError,
   BOUNDARY_RULE,
   MAX_CANDIDATES,
+  newRunId,
   specDigestOf,
   straightLineExploration,
   usableAsNetworkEvidence,
@@ -150,4 +152,15 @@ test('a straight-line exploration is permanently marked and refused as network e
   assert.ok(exploration.limitations[0].includes('not walk/bike/drive accessibility evidence'))
   assert.equal(usableAsNetworkEvidence(exploration), false, 'the exploration cannot be cited as walk evidence')
   assert.equal(usableAsNetworkEvidence({ kind: 'network-coverage' }), true)
+})
+
+test('newRunId uses UUIDs and AccessibilityError keeps typed name and code', () => {
+  const idA = newRunId()
+  const idB = newRunId()
+  assert.notEqual(idA, idB)
+  assert.match(idA, /^run-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+  const err = new AccessibilityError('ACCESS_INVALID_INPUT', 'bad spec')
+  assert.equal(err.name, 'AccessibilityError')
+  assert.equal(err.code, 'ACCESS_INVALID_INPUT')
+  assert.ok(err instanceof Error)
 })

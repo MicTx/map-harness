@@ -19,6 +19,7 @@ import {
   scaleRefOf,
   type ScaleResourceManifest,
 } from './contract.ts'
+import { ScaleStoreError } from './store.ts'
 
 /** The maximum serialized bytes of one bounded model summary. */
 export const MAX_SCALE_SUMMARY_BYTES = 8 * 1024
@@ -140,7 +141,7 @@ export function buildScanRecord(inputs: ScaleScanRecordInputs): { record: ScaleS
 export function rebuildScanRecord(inputs: ScaleScanRecordInputs, pinnedDigest: string): { record: ScaleScanRecord; digest: string } {
   const rebuilt = buildScanRecord(inputs)
   if (rebuilt.digest !== pinnedDigest) {
-    throw new Error(`RECORD_MISMATCH: the rebuilt record digests ${rebuilt.digest.slice(0, 12)}, not the pinned ${pinnedDigest.slice(0, 12)}`)
+    throw new ScaleStoreError('SCALE_CONFLICT', `RECORD_MISMATCH: the rebuilt record digests ${rebuilt.digest.slice(0, 12)}, not the pinned ${pinnedDigest.slice(0, 12)}`)
   }
   return rebuilt
 }
@@ -191,8 +192,8 @@ export function boundedSummaryOf(
     limitations: [...limitations],
   }
   const serialized = JSON.stringify(summary)
-  if (serialized.length > MAX_SCALE_SUMMARY_BYTES) {
-    throw new Error(`RESOURCE_TOO_LARGE: the scan summary exceeds ${MAX_SCALE_SUMMARY_BYTES} bytes`)
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_SCALE_SUMMARY_BYTES) {
+    throw new ScaleStoreError('SCALE_TOO_LARGE', `RESOURCE_TOO_LARGE: the scan summary exceeds ${MAX_SCALE_SUMMARY_BYTES} bytes`)
   }
   return summary
 }

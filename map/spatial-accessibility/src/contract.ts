@@ -11,7 +11,7 @@
  *
  * @module @map-harness/spatial-accessibility/contract
  */
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
 
 /** One durable accessibility run identity. */
@@ -20,17 +20,29 @@ export type RunId = Branded<'spatial.run-id'>
 /** One submit operation identity derived from the owning session call. */
 export type RunOperationRef = Branded<'spatial.run-operation-ref'>
 
-/** Mint a fresh run id for one submitted spec. */
+/**
+ * Mint a fresh run id for one submitted spec.
+ * @returns the new run id.
+ */
 export function newRunId(): RunId {
-  return brandString<RunId>(`run-${crypto.randomUUID()}`)
+  return brandString<RunId>(`run-${randomUUID()}`)
 }
 
-/** Derive one run submit operation's identity from its owning session call. */
+/**
+ * Derive one run submit operation's identity from its owning session call.
+ * @param sessionId - the owning session id.
+ * @param sourceCallSeq - the originating tool-call sequence number.
+ * @returns the deterministic operation ref.
+ */
 export function runOperationRefOf(sessionId: string, sourceCallSeq: number): RunOperationRef {
   return brandString<RunOperationRef>(`op-${sha256Hex(`run:${sessionId}:${sourceCallSeq}`).slice(0, 24)}`)
 }
 
-/** sha256 hex of one string (shared digest helper for specs and networks). */
+/**
+ * Compute the sha256 hex digest of one UTF-8 string.
+ * @param text - the input text to hash.
+ * @returns the 64-character lowercase hex digest.
+ */
 export function sha256Hex(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
 }

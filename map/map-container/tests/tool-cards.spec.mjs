@@ -1,7 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { JSDOM } from 'jsdom'
+import React from 'react'
+import { tsImport } from 'tsx/esm/api'
 import { MAX_CARD_LINES, TOOL_CARD_DICTIONARY, cardLinesOf, cardTitleOf, errorLinesOf, toolCardEntryOf } from '../src/tool-cards/index.ts'
 import { toolCardModelOf } from '../src/client/tool-card-model.ts'
+
+const { createElement, act } = React
+globalThis.React = React
+const uiPrimitivesRequire = createRequire(new URL('../../../packages/client/ui-primitives/package.json', import.meta.url))
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+let createRootFn
+const createRoot = (...args) => (createRootFn ??= uiPrimitivesRequire('react-dom/client').createRoot)(...args)
+const importClient = specifier => tsImport(specifier, { parentURL: import.meta.url, tsconfig: new URL('../tsconfig.json', import.meta.url).pathname })
+const { MapToolCard } = await importClient('../src/client/MapToolCard.tsx')
+const { en } = await importClient('../src/client/locales.ts')
 
 const KINDS = new Set(['read', 'edit', 'delete', 'move', 'search', 'execute', 'fetch', 'other'])
 const D = TOOL_CARD_DICTIONARY
@@ -107,4 +121,37 @@ test('catalog_register and catalog_merge cards summarize stitched coverage and m
     '已去重:5 个',
     '状态:succeeded',
   ])
+})
+
+test('MapToolCard renders localized card.observe.error.storage copy for STORAGE_FAILED', tContext => {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true })
+  const saved = new Map()
+  for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLButtonElement', 'Element', 'Node', 'Text', 'Comment', 'DocumentFragment', 'Document', 'Event', 'MouseEvent', 'getComputedStyle']) {
+    saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: dom.window[name] })
+  }
+  tContext.after(() => {
+    for (const [name, descriptor] of saved) {
+      if (descriptor === undefined) delete globalThis[name]
+      else Object.defineProperty(globalThis, name, descriptor)
+    }
+    dom.window.close()
+  })
+  const container = dom.window.document.createElement('div')
+  dom.window.document.body.append(container)
+  const root = createRoot(container)
+  const t = key => en[key] ?? key
+  const block = {
+    kind: 'tool_result',
+    callId: 'c-obs-1',
+    call: { argsRaw: '{}' },
+    content: [{ type: 'text', text: 'STORAGE_FAILED: disk full' }],
+    isError: true,
+    error: { code: 'STORAGE_FAILED', name: 'Error', reason: 'disk full' },
+  }
+  act(() => {
+    root.render(createElement(MapToolCard, { toolName: 'map_observe', phase: 'result', block, t }))
+  })
+  assert.ok(container.textContent.includes(en['card.observe.error.storage']))
+  act(() => root.unmount())
 })

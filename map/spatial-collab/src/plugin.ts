@@ -22,10 +22,10 @@ export const inject: string[] = []
  */
 export function apply(ctx: Context): void {
   const service: SpatialCollabService = createSpatialCollabService()
-  const dispose = ctx.reflect.provide(SPATIAL_COLLAB_SERVICE, service)
-  ctx.effect(() => async () => {
-    // Real quiescence first: no writer may still commit after the service closes.
-    await service.quiesce()
-    void dispose()
+  ctx.effect(function* () {
+    // LIFO order: unprovide removes the service first, then dispose rejects
+    // new work and awaits in-flight commit gates to quiesce.
+    yield () => service.dispose()
+    yield ctx.reflect.provide(SPATIAL_COLLAB_SERVICE, service)
   }, '@map-harness/spatial-collab: service')
 }

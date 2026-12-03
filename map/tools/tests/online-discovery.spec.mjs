@@ -123,7 +123,7 @@ test('deadlines, cancellation, disposal and concurrency settle owned requests wi
   await rejected
   await assert.rejects(service.search({ kind: 'geocode', query: 'c' }), /SEARCH_TIMEOUT/)
   const parked = service.search({ kind: 'geocode', query: 'd' })
-  const disposed = assert.rejects(parked, /SEARCH_CANCELLED/)
+  const disposed = assert.rejects(parked, /SEARCH_DISPOSED/)
   await service.close()
   await disposed
   await assert.rejects(service.search({ kind: 'geocode', query: 'e' }), /SEARCH_DISPOSED/)

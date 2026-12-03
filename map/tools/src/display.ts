@@ -18,7 +18,12 @@ export const DEFAULT_SYMBOL: Readonly<{ color: string; outline: string }> = {
   outline: '#14405e',
 }
 
-/** The deterministic auto-palette pair a layer id derives (map-layers `autoColorOf`). */
+/**
+ * Compute the deterministic auto-palette legend pair derived by a layer id (`map-layers` `autoColorOf`).
+ * @param layerId - projected layer identifier used to seed the palette.
+ * @param title - human-readable legend title.
+ * @returns map layer legend carrying title and derived symbol colors.
+ */
 export function legendForLayer(layerId: string, title: string): MapLayerLegend {
   const { color, outline } = autoColorOf(layerId)
   return { title, symbol: { color, outline } }
@@ -64,7 +69,11 @@ export function buildDisplayCopy(bytes: Uint8Array, nativeCrs: string): { data: 
   return { data: parsed, displayDigest: displayDigestOf(parsed) }
 }
 
-/** Minimal legend one versioned layer carries. */
+/**
+ * Build a minimal legend entry for one versioned layer.
+ * @param title - human-readable legend title.
+ * @returns map layer legend using {@link DEFAULT_SYMBOL}.
+ */
 export function legendOf(title: string): MapLayerLegend {
   return { title, symbol: { ...DEFAULT_SYMBOL } }
 }

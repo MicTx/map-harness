@@ -11,7 +11,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync } from 'node:f
 import { join } from 'node:path'
 import { blobValue, DuckDBInstance, type DuckDBAppender, type DuckDBValue } from '@duckdb/node-api'
 import { StorageError } from './errors.ts'
-import { assertValidSessionId, sessionStoreRoot } from './sessions.ts'
+import { assertValidSessionId, SESSIONS_DIR_NAME, sessionStoreRoot } from './sessions.ts'
 import { DUCKDB_EXTENSION_DIR_ENV, DUCKDB_FILE_NAME } from './duckdb-constants.ts'
 
 export { DUCKDB_EXTENSION_DIR_ENV, DUCKDB_FILE_NAME }
@@ -126,8 +126,13 @@ export async function openSessionDuckDb(
   options: OpenSessionDuckDbOptions = {},
 ): Promise<SessionDuckDbHandle> {
   assertValidSessionId(sessionId)
+  const sessionsDir = join(root, SESSIONS_DIR_NAME)
   const sessionDir = sessionStoreRoot(root, sessionId)
+  assertRegularNonSymlink(sessionsDir, 'directory')
+  assertRegularNonSymlink(sessionDir, 'directory')
   mkdirSync(sessionDir, { recursive: true, mode: 0o700 })
+  assertRegularNonSymlink(sessionsDir, 'directory')
+  assertRegularNonSymlink(sessionDir, 'directory')
   const dbPath = join(sessionDir, DUCKDB_FILE_NAME)
   const readOnly = options.readOnly === true
   assertRegularNonSymlink(dbPath, 'file')
@@ -136,30 +141,19 @@ export async function openSessionDuckDb(
   }
 
   const instance = await DuckDBInstance.create(dbPath, readOnly ? { access_mode: 'READ_ONLY' } : undefined)
-  if (!readOnly && existsSync(dbPath)) {
-    chmodSync(dbPath, 0o600)
-  }
-  const connection = await instance.connect()
+  let connection: Awaited<ReturnType<DuckDBInstance['connect']>> | undefined
   let closed = false
   let closing = false
   let closePromise: Promise<void> | null = null
   const inFlight = new Set<Promise<unknown>>()
-
-  const track = <T>(work: () => Promise<T>): Promise<T> => {
-    if (closing || closed) {
-      return Promise.reject(new StorageError('duckdb-closed', `DuckDB handle for session "${sessionId}" is closed`))
-    }
-    const promise = work()
-    inFlight.add(promise)
-    promise.then(
-      () => inFlight.delete(promise),
-      () => inFlight.delete(promise),
-    )
-    return promise
-  }
-
   let hasSpatialExtension = false
+
   try {
+    assertRegularNonSymlink(dbPath, 'file')
+    if (!readOnly && existsSync(dbPath)) {
+      chmodSync(dbPath, 0o600)
+    }
+    connection = await instance.connect()
     await connection.run('SET autoinstall_known_extensions = false; SET autoload_known_extensions = false;')
     const rawExtDir = options.extensionDirectory ?? process.env[DUCKDB_EXTENSION_DIR_ENV]
     if (typeof rawExtDir === 'string' && rawExtDir.length > 0 && existsSync(rawExtDir)) {
@@ -176,9 +170,23 @@ export async function openSessionDuckDb(
       }
     }
   } catch (setupError: unknown) {
-    connection.closeSync()
+    connection?.closeSync()
     instance.closeSync()
     throw setupError
+  }
+
+  const activeConnection = connection
+  const track = <T>(work: () => Promise<T>): Promise<T> => {
+    if (closing || closed) {
+      return Promise.reject(new StorageError('duckdb-closed', `DuckDB handle for session "${sessionId}" is closed`))
+    }
+    const promise = work()
+    inFlight.add(promise)
+    promise.then(
+      () => inFlight.delete(promise),
+      () => inFlight.delete(promise),
+    )
+    return promise
   }
 
   return {
@@ -187,14 +195,14 @@ export async function openSessionDuckDb(
     readOnly,
     hasSpatialExtension,
     run: (sql, params) => track(async () => {
-      await connection.run(sql, toDuckDbValues(params))
+      await activeConnection.run(sql, toDuckDbValues(params))
     }),
     all: (sql, params) => track(async () => {
-      const reader = await connection.runAndReadAll(sql, toDuckDbValues(params))
+      const reader = await activeConnection.runAndReadAll(sql, toDuckDbValues(params))
       return reader.getRowObjectsJson() as Record<string, unknown>[] as never
     }),
     appendRows: (table, rows) => track(async () => {
-      const appender = await connection.createAppender(table)
+      const appender = await activeConnection.createAppender(table)
       try {
         for (const row of rows) {
           for (const value of row) appendValue(appender, value)
@@ -214,7 +222,7 @@ export async function openSessionDuckDb(
         }
         if (!closed) {
           closed = true
-          connection.closeSync()
+          activeConnection.closeSync()
           instance.closeSync()
         }
       })()

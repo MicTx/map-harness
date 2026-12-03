@@ -61,17 +61,19 @@ function parseFlags(argv, spec) {
       continue
     }
     if (!token.startsWith('--')) fail('MAP_INSTALL_INPUT', `Unexpected argument: ${token}`)
-    const name = token.slice(2)
+    const eq = token.indexOf('=')
+    const name = eq === -1 ? token.slice(2) : token.slice(2, eq)
     if (!Object.hasOwn(spec, name)) fail('MAP_INSTALL_INPUT', `Unknown option: ${token}`)
-    if (Object.hasOwn(values, name)) fail('MAP_INSTALL_INPUT', `Option ${token} may occur only once.`)
+    if (Object.hasOwn(values, name)) fail('MAP_INSTALL_INPUT', `Option --${name} may occur only once.`)
     if (spec[name] === 'boolean') {
+      if (eq !== -1) fail('MAP_INSTALL_INPUT', `Option --${name} does not accept a value.`)
       values[name] = true
       continue
     }
-    const value = argv[index + 1]
-    if (value === undefined || value.startsWith('--')) fail('MAP_INSTALL_INPUT', `Option ${token} needs a value.`)
+    const value = eq === -1 ? argv[index + 1] : token.slice(eq + 1)
+    if (value === undefined || value === '' || value.startsWith('--')) fail('MAP_INSTALL_INPUT', `Option --${name} needs a value.`)
     values[name] = value
-    index += 1
+    if (eq === -1) index += 1
   }
   return { values, json }
 }
@@ -127,8 +129,8 @@ function statusOutput(summary) {
  * Results carry a stable exit code plus machine-readable `json` and a one-line `output`;
  * the native dispatcher prints whichever representation it owns and forwards `exitCode`.
  * `install` requires an independently selected release identity; the package's own manifest
- * is never treated as trusted identity input. `update`, `rollback`, and `uninstall` belong
- * to the managed-maintenance build and report `MAP_OPERATION_UNKNOWN` until they land.
+ * is never treated as trusted identity input. `update`, `rollback`, `uninstall`, and the
+ * out-of-tree `transaction-worker` execute receipt-bound dual-slot maintenance transactions.
  * @param {string[]} argv command followed by its flags
  * @param {object} [context] environment, cwd, homedir, and injected filesystem/clock seams
  * @returns {Promise<{exitCode: number, json: object, output: string}>} structured result

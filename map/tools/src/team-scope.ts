@@ -8,6 +8,7 @@ import type { SubagentRuntime } from '@deepseek-ai/dsh-subagent'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { serviceOf } from './service-context.ts'
 import { isLeadOnlyMapTool } from './spatial-catalog.ts'
+import { SpatialError } from './spatial-errors.ts'
 
 function unwrapProxyTargetName(name: string, rawArguments: unknown): string {
   if (name !== 'spatial_tool_call') return name
@@ -56,13 +57,13 @@ export function isSubagentCaller(exec: Pick<ToolExecution, 'agent'>): boolean {
  * absent); root callers use their own session.
  * @param exec - tool execution carrying the calling agent.
  * @returns the readable session whose map projection should be queried.
- * @throws {Error} when no valid agent session caller is present.
+ * @throws {SpatialError} when no valid agent session caller is present.
  */
 export function resolveMapReadSession(exec: Pick<ToolExecution, 'agent'>): MapToolSession {
   const agent = exec.agent
   const session = agent?.session
   if (agent === undefined || session === undefined || typeof session.id !== 'string') {
-    throw new Error('map tools require an agent session caller')
+    throw new SpatialError('INVALID_ARGUMENT', 'map tools require an agent session caller')
   }
   if (!isSubagentCaller(exec)) return session
   const subagents = serviceOf<Pick<SubagentRuntime, 'rootOf'>>(exec, 'subagents')

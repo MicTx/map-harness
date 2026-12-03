@@ -21,6 +21,7 @@ export {
   MCP_APP_MIME_TYPE,
   McpAppError,
   READ_ONLY_MCP_APP_TOOLS,
+  buildMcpAppCspHeader,
   createReadOnlyMcpAppHost,
   isReadOnlyMcpAppTool,
   registerBuiltInMcpApps,

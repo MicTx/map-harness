@@ -134,3 +134,12 @@ test('historical absolute throughput is advisory and tied to one environment rec
     assert.equal(band.environment, PERF_THRESHOLD_ENVIRONMENT)
   }
 })
+
+test('validatePerfWorkload/Budgets reject arrays and perfDigestOf canonicalizes nested keys', () => {
+  assert.deepEqual(validatePerfWorkload([]), [{ field: 'workload', code: 'workload-required', message: 'the workload must be an object' }])
+  assert.deepEqual(validatePerfBudgets([]), [{ field: 'budgets', code: 'budgets-required', message: 'the budgets must be an object' }])
+
+  const first = perfDigestOf({ b: 2, a: { y: 1, x: [3, { d: 4, c: 5 }] } })
+  const second = perfDigestOf({ a: { x: [3, { c: 5, d: 4 }], y: 1 }, b: 2 })
+  assert.equal(first, second, 'nested object key order does not alter perfDigestOf')
+})

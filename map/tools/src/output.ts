@@ -45,7 +45,11 @@ export function bboxOf(data: { features: Array<{ geometry: { coordinates?: unkno
   return [minLon, minLat, maxLon, maxLat]
 }
 
-/** Round coordinates to six decimals for stable, readable tool output. */
+/**
+ * Round coordinates to six decimals for stable, readable tool output.
+ * @param value - raw numeric coordinate or scalar value.
+ * @returns value rounded to six decimal places.
+ */
 export function round6(value: number): number {
   return Math.round(value * 1e6) / 1e6
 }

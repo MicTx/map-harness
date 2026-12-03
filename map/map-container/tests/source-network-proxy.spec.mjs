@@ -409,7 +409,7 @@ const catalog=createMapSourceCatalog({proxy:{outboundProxy:{urlEnv:'DSH_TEST_PRO
 const entry=catalog.list({provider:'custom'}).sources[0];
 const source=catalog.resolvedSource(entry.id,entry.configDigest);
 const owner=createSourceNetwork(resolveSourceNetworkConfig({requestTimeoutMs:3000,outboundProxy:{urlEnv:'DSH_TEST_PROXY',targetResolution:'proxy'}},process.env),{
-  createResolver:()=>({resolve4:async()=>['1.1.1.1'],resolve6:async()=>[],cancel(){}})
+  createResolver:()=>{ throw new Error('local DNS must not run in proxy mode') }
 });
 try {
   const response=await owner.request({source,url:new URL(source.endpoint+'?f=json'),payload:'json'});

@@ -116,6 +116,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  corner-shape: round;
 }
 
 .credentialDotConfigured {
@@ -134,9 +135,6 @@
   flex: none;
 }
 
-.secondaryButton,
-.primaryButton,
-.dangerButton,
 .addButton {
   font: inherit;
   cursor: pointer;
@@ -148,35 +146,16 @@
   flex: none;
 }
 
-.secondaryButton {
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  background: transparent;
-  color: var(--dsw-alias-label-primary);
-}
-
-.secondaryButton:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.primaryButton {
-  border: 0.5px solid var(--dsw-alias-state-business-primary);
-  background: var(--dsw-alias-state-business-primary);
-  color: var(--dsw-alias-label-primary);
-}
-
 .dangerButton {
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  background: transparent;
   color: var(--dsw-alias-state-error-primary);
 }
 
-.dangerButton:hover {
-  background: var(--dsw-alias-interactive-bg-hover-danger, var(--dsw-alias-interactive-bg-hover));
+@media (hover: hover) {
+  .dangerButton:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover-danger, var(--dsw-alias-interactive-bg-hover));
+  }
 }
 
-.secondaryButton:disabled,
-.primaryButton:disabled,
-.dangerButton:disabled,
 .addButton:disabled,
 .keyToggle:disabled,
 .input:disabled {
@@ -306,8 +285,10 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.addButton:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+@media (hover: hover) {
+  .addButton:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
 .compactAddButton {

@@ -241,6 +241,8 @@ export const TENANT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
 /**
  * The model-visible refusal detail for a revoked object: future access is
  * denied and the copy limit is stated, never an erasure promise.
+ * @param ref - the revoked object ref.
+ * @returns the formatted refusal detail string.
  */
 export function revokedDetail(ref: string): string {
   return `${ref} is revoked and unavailable for future access; ${COPY_LIMIT_NOTE}`
@@ -249,12 +251,18 @@ export function revokedDetail(ref: string): string {
 /**
  * The model-visible refusal detail for a tombstoned object: the record
  * survives as an explicit unavailable marker, and the copy limit holds.
+ * @param ref - the tombstoned object ref.
+ * @returns the formatted refusal detail string.
  */
 export function tombstonedDetail(ref: string): string {
   return `${ref} is tombstoned (explicitly unavailable); ${COPY_LIMIT_NOTE}`
 }
 
-/** The non-disclosure refusal detail for an unknown or out-of-domain object. */
+/**
+ * The non-disclosure refusal detail for an unknown or out-of-domain object.
+ * @param ref - the unavailable object ref.
+ * @returns the formatted non-disclosure refusal string.
+ */
 export function notAvailableDetail(ref: string): string {
   return `${ref} is not available to this reader`
 }
@@ -298,6 +306,8 @@ export const RECALL_NOTE =
 /**
  * The model-visible refusal detail for a recalled object (`@2`): future use
  * is refused and the recall boundary is stated, never an erasure promise.
+ * @param ref - the recalled object ref.
+ * @returns the formatted refusal detail string.
  */
 export function recalledDetail(ref: string): string {
   return `${ref} has had its copies recalled and is refused for future use; ${RECALL_NOTE}`

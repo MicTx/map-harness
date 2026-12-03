@@ -23,7 +23,15 @@ export type AffineCoefficients = readonly [number, number, number, number, numbe
 /** Web Mercator half-world bound (EPSG:3857 meters). */
 const MERCATOR_BOUND = 20037508.342789244
 
-/** Fit the coefficients from the three corner samples and the output image size. */
+/**
+ * Fit the coefficients from the three corner samples and the output image size.
+ * @param p0 - control sample at CSS `(0, 0)`.
+ * @param p1 - control sample at CSS `(W, 0)`.
+ * @param p2 - control sample at CSS `(0, H)`.
+ * @param imageWidth - output image width in pixels.
+ * @param imageHeight - output image height in pixels.
+ * @returns affine transformation coefficients `[a, b, c, d, e, f]`.
+ */
 export function fitAffineCoefficients(
   p0: ControlSample, p1: ControlSample, p2: ControlSample,
   imageWidth: number, imageHeight: number,
@@ -41,7 +49,13 @@ export function fitAffineCoefficients(
   ]
 }
 
-/** Evaluate the affine at one image pixel `(u, v)`. */
+/**
+ * Evaluate the affine at one image pixel `(u, v)`.
+ * @param coefficients - affine transformation coefficients.
+ * @param u - pixel x coordinate.
+ * @param v - pixel y coordinate.
+ * @returns projected `[x, y]` world coordinates.
+ */
 export function affineForward(coefficients: AffineCoefficients, u: number, v: number): readonly [number, number] {
   const [a, b, c, d, e, f] = coefficients
   return [a * u + b * v + c, d * u + e * v + f]
@@ -51,6 +65,12 @@ export function affineForward(coefficients: AffineCoefficients, u: number, v: nu
  * The largest inverse residual in CSS pixels across independent control
  * points: world error `(dx, dy)` maps through the inverse affine, then the
  * image→CSS scale, and the Euclidean norm is compared pointwise.
+ * @param coefficients - affine transformation coefficients.
+ * @param controls - independent validation control samples.
+ * @param cssWidth - CSS viewport width.
+ * @param cssHeight - CSS viewport height.
+ * @param imageWidth - output image width in pixels.
+ * @param imageHeight - output image height in pixels.
  * @returns the max residual in CSS px, or `NaN` on a singular mapping.
  */
 export function maxCssResidual(
@@ -93,10 +113,14 @@ function worldBoundsOk(wkid: number, samples: readonly ControlSample[]): boolean
  * Derive the georeference contract for one capture.
  * @param mode - engine mode; only `'map'` (2D) may carry affine-2d.
  * @param wkid - actual display WKID.
- * @param p0/p1/p2 - fitting samples at CSS `(0,0)`, `(W,0)`, `(0,H)`.
+ * @param p0 - fitting sample at CSS `(0,0)`.
+ * @param p1 - fitting sample at CSS `(W,0)`.
+ * @param p2 - fitting sample at CSS `(0,H)`.
  * @param controls - four INDEPENDENT validation samples.
- * @param cssWidth/cssHeight - full-view CSS size.
- * @param imageWidth/imageHeight - output image size in pixels.
+ * @param cssWidth - full-view CSS width.
+ * @param cssHeight - full-view CSS height.
+ * @param imageWidth - output image width in pixels.
+ * @param imageHeight - output image height in pixels.
  * @returns the affine-2d contract, or `{ kind: 'none', reason }`.
  */
 export function deriveGeoreference(

@@ -178,7 +178,22 @@ async function resolveReplies(
     const retryable = replies.some(reply => reply.status === 'rejected' && retryableDnsCodes.has(dnsCode(reply.reason) ?? ''))
     if (!retryable || attempt >= DNS_RETRY_LIMIT) return replies
     resolver.cancel()
-    await new Promise(resolve => setTimeout(resolve, 150 * (attempt + 1)))
+    await new Promise<void>(resolve => {
+      const signal = operation.controller.signal
+      if (signal.aborted) {
+        resolve()
+        return
+      }
+      const onAbort = (): void => {
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort)
+        resolve()
+      }, 150 * (attempt + 1))
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
     if (operation.controller.signal.aborted) return replies
     resolver = createResolver(timeoutMs)
     operation.resolver = resolver
@@ -340,14 +355,18 @@ function upgradeTunnel(operation: Operation, socket: Socket, url: URL): Promise<
 async function openProxyTunnel(
   operation: Operation,
   url: URL,
-  address: PinnedAddress,
+  address: PinnedAddress | null,
   proxy: ResolvedOutboundProxy,
 ): Promise<Socket> {
   const socket = await dialProxy(proxy, operation)
   if (operation.done) throw safeFailure('SOURCE_CANCELLED')
-  const targetHost = proxy.targetResolution === 'proxy'
-    ? url.hostname.replace(/^\[|\]$/g, '')
-    : address.address
+  let targetHost: string
+  if (proxy.targetResolution === 'proxy') {
+    targetHost = url.hostname.replace(/^\[|\]$/g, '')
+  } else {
+    if (address === null) throw safeFailure('SOURCE_UNAVAILABLE')
+    targetHost = address.address
+  }
   const authority = isIP(targetHost) === 6 ? `[${targetHost}]` : targetHost
   const port = Number(url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : url.port)
   if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) throw safeFailure('SOURCE_CONFIG_INVALID')
@@ -425,7 +444,7 @@ export function createSourceNetwork(
     running.delete(operation)
     if (error !== null) operation.reject(error)
     else if (result !== undefined) operation.resolve(result)
-    else operation.reject(new Error('source response missing at completion'))
+    else operation.reject(safeFailure('SOURCE_UNAVAILABLE'))
     pump()
   }
 
@@ -472,7 +491,10 @@ export function createSourceNetwork(
   }
 
   const perform = async (operation: Operation): Promise<void> => {
-    const address = await resolveAddress(operation, createResolver, limits.requestTimeoutMs)
+    const proxy = limits.outboundProxy
+    const address = proxy?.targetResolution === 'proxy'
+      ? null
+      : await resolveAddress(operation, createResolver, limits.requestTimeoutMs)
     if (operation.done) return
     const url = new URL(operation.input.url.href)
     const credential = operation.input.source.credential
@@ -483,13 +505,12 @@ export function createSourceNetwork(
     if (credential?.type === 'bearer') headers.authorization = `Bearer ${credential.value}`
     if (credential?.type === 'query') {
       const parameter = credential.parameter
-      if (parameter === undefined) throw new Error('resolved query credential has no parameter')
+      if (parameter === undefined) throw safeFailure('SOURCE_CONFIG_INVALID')
       if ([...url.searchParams.keys()].some(key => key.toLowerCase() === parameter.toLowerCase())) throw safeFailure('SOURCE_CONFIG_INVALID')
       url.searchParams.set(parameter, credential.value)
     }
     // An owned agent never inherits global-agent environment proxy configuration.
     // The only proxy ever used is the explicitly configured outbound proxy.
-    const proxy = limits.outboundProxy
     let agent: HttpAgent
     if (proxy === null) {
       agent = url.protocol === 'https:' ? new HttpsAgent(ownedAgentOptions) : new HttpAgent(ownedAgentOptions)
@@ -502,14 +523,17 @@ export function createSourceNetwork(
     operation.agent = agent
     const request = url.protocol === 'https:' ? httpsRequest : httpRequest
     try {
-      operation.request = proxy === null
-        ? request(url, {
+      if (proxy === null) {
+        if (address === null) throw safeFailure('SOURCE_UNAVAILABLE')
+        operation.request = request(url, {
           method: 'GET', agent, headers, family: address.family, signal: operation.controller.signal,
           lookup(_hostname, _options, callback) { callback(null, address.address, address.family) },
         }, response => readResponse(operation, response))
-        : request(url, {
+      } else {
+        operation.request = request(url, {
           method: 'GET', agent, headers, signal: operation.controller.signal,
         }, response => readResponse(operation, response))
+      }
     } catch (error) {
       // Node request construction owns header/protocol errors; expose no raw values.
       if (error instanceof TypeError) throw safeFailure('SOURCE_CONFIG_INVALID')

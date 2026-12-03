@@ -105,6 +105,8 @@ test('forward migration preserves rows, records journal entries, and backs up th
     ])
     assert.notEqual(report.afterChecksum, before, 'the run rewrote the database file')
     assert.notEqual(report.backup, null)
+    assert.ok(report.backup.bytes > 0)
+    assert.equal(report.backup.bytes, statSync(report.backup.path).size)
     assert.equal(report.backup.sha256, sha256File(report.backup.path), 'the backup record digests the snapshot file')
     if (process.platform !== 'win32') assert.equal(statSync(report.backup.path).mode & 0o777, 0o600, 'the snapshot is private to its owner')
 
@@ -504,6 +506,32 @@ test('a SIGKILL inside the 5->6 step rolls the rebuild back whole', () => {
     } finally {
       done.close()
     }
+  } finally {
+    dir.dispose()
+  }
+})
+
+test('a failing migration step that already rolled back propagates its original error', () => {
+  const dir = trackedTmpDir('migrate-rollback-guarded')
+  try {
+    migrateStore(dir.path)
+    assert.throws(
+      () => migrateStore(dir.path, {
+        steps: [
+          ...STORE_MIGRATION_STEPS,
+          {
+            from: 6,
+            to: 7,
+            name: 'self-rollback-boom',
+            up: db => {
+              db.exec('ROLLBACK')
+              throw new Error('original-step-failure')
+            },
+          },
+        ],
+      }),
+      error => error instanceof Error && /original-step-failure/.test(error.message),
+    )
   } finally {
     dir.dispose()
   }

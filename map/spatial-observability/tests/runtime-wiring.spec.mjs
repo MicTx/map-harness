@@ -30,7 +30,13 @@ test('plugin exports Cordis metadata and registers spatialObservability service'
     },
     effect(fn) {
       const cleanup = fn()
-      if (typeof cleanup === 'function') cleanups.push(cleanup)
+      if (typeof cleanup === 'function') {
+        cleanups.push(cleanup)
+      } else if (cleanup && typeof cleanup[Symbol.iterator] === 'function') {
+        for (const item of cleanup) {
+          if (typeof item === 'function') cleanups.push(item)
+        }
+      }
     },
   })
 
@@ -48,7 +54,7 @@ test('recordOperation and reportPlane scrub sensitive secrets/paths and never th
   const service = createSpatialObservabilityService({ logCapacity: 32, sampleEvery: 1 })
   service.reportPlane('provider', 'degraded', {
     detail: 'C:\\Users\\alice\\token=sk-secret123 failed',
-    code: 'UPSTREAM_UNAVAILABLE',
+    code: 'PROVIDER_UNAVAILABLE',
   })
   service.recordOperation({
     plane: 'catalog',
@@ -72,10 +78,26 @@ test('recordOperation and reportPlane scrub sensitive secrets/paths and never th
   assert.doesNotMatch(exported, /sk-secret123|abc123456|\/Users\/secret\/path/i)
 
   service.reportPlane('provider', 'ready', { detail: 'recovered' })
-  assert.equal(service.healthReport().status, 'ok')
+  const recovered = service.healthReport()
+  assert.equal(recovered.planes.provider.status, 'ready')
+  assert.deepEqual(recovered.heldBack, [])
+  assert.equal(recovered.telemetry.degraded, true)
+  assert.equal(recovered.telemetry.totalDrops, 1)
+  assert.equal(recovered.status, 'degraded')
 })
 
 test('createSpatialObservabilityService rejects invalid numeric bounds loudly at load', () => {
   assert.throws(() => createSpatialObservabilityService({ logCapacity: 0 }), /positive integer/)
   assert.throws(() => createSpatialObservabilityService({ sampleEvery: -1 }), /positive integer/)
+})
+
+test('invalid segment, operationRef, or error code counts telemetry drops without throwing', () => {
+  const service = createSpatialObservabilityService({ logCapacity: 32, sampleEvery: 1 })
+  service.reportPlane('provider', 'degraded', { detail: 'bad code', code: 'NOT_A_CODE' })
+  assert.equal(service.runtime.health.of('provider').code, 'PROVIDER_UNAVAILABLE')
+  service.recordOperation({ plane: 'catalog', outcome: 'failed', segment: 'bad-segment', latencyMs: 5, code: 'NOT_A_CODE' })
+  service.recordOperation({ plane: 'catalog', outcome: 'succeeded', operationRef: 'not-a-valid-ref' })
+  const health = service.healthReport()
+  assert.equal(health.telemetry.degraded, true)
+  assert.ok(health.telemetry.totalDrops >= 4)
 })

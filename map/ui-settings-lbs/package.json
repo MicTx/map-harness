@@ -54,7 +54,6 @@
     "@deepseek-ai/dsh-client-ui-settings": "workspace:*",
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "@map-harness/lbs-keyring": "workspace:*",
-    "@types/react": "~18.3.1",
     "react": "^18.2.0"
   }
 }

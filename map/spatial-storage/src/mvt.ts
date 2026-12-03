@@ -7,6 +7,7 @@
  */
 import { createHash } from 'node:crypto'
 import type { DuckDbParamValue, DuckDbQueryClient } from './duckdb.ts'
+import { StorageError } from './errors.ts'
 
 /** Maximum Web Mercator zoom admitted by the tile endpoint. */
 export const MAX_MVT_ZOOM = 22
@@ -242,12 +243,13 @@ function encodeMvtValue(value: MvtScalar): Uint8Array {
   return Uint8Array.from(out)
 }
 
+/** Twice the signed polygon ring area in Y-down screen coordinates (`> 0` clockwise, `< 0` counter-clockwise). */
 function signedAreaTwice(ring: readonly (readonly [number, number])[]): number {
   let area = 0
   for (let i = 0; i < ring.length; i += 1) {
     const [x1, y1] = ring[i]!
     const [x2, y2] = ring[(i + 1) % ring.length]!
-    area += (x2 - x1) * (y2 + y1)
+    area += x1 * y2 - x2 * y1
   }
   return area
 }
@@ -445,6 +447,15 @@ function scalarProperty(value: unknown): MvtScalar | undefined {
   return undefined
 }
 
+function assertValidExtentAndBuffer(extent: number, buffer: number): void {
+  if (!Number.isSafeInteger(extent) || extent <= 0) {
+    throw new StorageError('invalid-mvt', `invalid MVT extent "${String(extent)}": must be a positive safe integer`)
+  }
+  if (!Number.isSafeInteger(buffer) || buffer < 0) {
+    throw new StorageError('invalid-mvt', `invalid MVT buffer "${String(buffer)}": must be a non-negative safe integer`)
+  }
+}
+
 /**
  * Encode one WGS84 GeoJSON FeatureCollection into a binary Mapbox Vector Tile v2.1.
  * @param collection - WGS84 GeoJSON FeatureCollection.
@@ -458,6 +469,7 @@ export function encodeGeoJsonToMvt(
   assertValidTileCoords(options.z, options.x, options.y)
   const extent = options.extent ?? DEFAULT_MVT_EXTENT
   const buffer = options.buffer ?? DEFAULT_MVT_BUFFER
+  assertValidExtentAndBuffer(extent, buffer)
   const layerName = options.layerName ?? 'features'
   const bounds = tileBoundsWgs84(options.z, options.x, options.y)
   const padFrac = buffer / extent
@@ -580,7 +592,7 @@ class ByteReader {
       if ((byte & 0x80n) === 0n) return result
       shift += 7n
     }
-    throw new Error('truncated varint in MVT payload')
+    throw new StorageError('invalid-mvt', 'truncated varint in MVT payload')
   }
 
   readVarint(): number {
@@ -590,7 +602,7 @@ class ByteReader {
   readBytes(): Uint8Array {
     const len = this.readVarint()
     const slice = this.bytes.subarray(this.offset, this.offset + len)
-    if (slice.byteLength !== len) throw new Error('truncated length-delimited field in MVT payload')
+    if (slice.byteLength !== len) throw new StorageError('invalid-mvt', 'truncated length-delimited field in MVT payload')
     this.offset += len
     return slice
   }
@@ -612,7 +624,7 @@ class ByteReader {
     else if (wireType === 1) this.offset += 8
     else if (wireType === 2) void this.readBytes()
     else if (wireType === 5) this.offset += 4
-    else throw new Error(`unsupported protobuf wire type ${String(wireType)}`)
+    else throw new StorageError('invalid-mvt', `unsupported protobuf wire type ${String(wireType)}`)
   }
 }
 
@@ -671,7 +683,7 @@ function decodeGeometryCommands(commands: readonly number[]): [number, number][]
         current = null
       }
     } else {
-      throw new Error(`unknown MVT geometry command id ${String(id)}`)
+      throw new StorageError('invalid-mvt', `unknown MVT geometry command id ${String(id)}`)
     }
   }
   if (current !== null) rings.push(current)
@@ -761,6 +773,30 @@ export function decodeVectorTile(bytes: Uint8Array): DecodedVectorTile {
   return { layers }
 }
 
+async function queryNativeStAsMvt(
+  handle: DuckDbQueryClient,
+  sql: string,
+  params: readonly DuckDbParamValue[],
+): Promise<readonly { readonly mvt?: Uint8Array | null; readonly feature_count?: number }[] | null> {
+  try {
+    return await handle.all<{ readonly mvt?: Uint8Array | null; readonly feature_count?: number }>(sql, params)
+  } catch (_stAsMvtError) {
+    // Fall back cleanly to JS MVT encoding if ST_AsMVT is unavailable on this table shape.
+    return null
+  }
+}
+
+function parseMvtJson(raw: string, fieldName: string): unknown {
+  try {
+    return JSON.parse(raw)
+  } catch (error: unknown) {
+    throw new StorageError(
+      'invalid-mvt',
+      `invalid JSON in DuckDB ${fieldName} column: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+}
+
 /**
  * Generate an MVT v2.1 tile from a session DuckDB handle (native `ST_AsMVT` when
  * the local `spatial` extension is loaded, or parameterized bbox query -> JS MVT).
@@ -776,19 +812,20 @@ export async function generateVectorTileFromDuckDb(
   const layerName = options.layerName ?? 'features'
   const extent = options.extent ?? DEFAULT_MVT_EXTENT
   const buffer = options.buffer ?? DEFAULT_MVT_BUFFER
+  assertValidExtentAndBuffer(extent, buffer)
   const bounds = tileBoundsWgs84(options.z, options.x, options.y)
   const padFrac = buffer / extent
   const padLon = (bounds[2] - bounds[0]) * padFrac
   const padLat = (bounds[3] - bounds[1]) * padFrac
 
   if (options.parquetPath === undefined && options.tableName === undefined) {
-    throw new Error('generateVectorTileFromDuckDb requires either parquetPath or tableName')
+    throw new StorageError('invalid-mvt', 'generateVectorTileFromDuckDb requires either parquetPath or tableName')
   }
   if (options.tableName !== undefined && !IDENTIFIER_PATTERN.test(options.tableName)) {
-    throw new Error(`unsafe SQL identifier "${options.tableName}"`)
+    throw new StorageError('invalid-mvt', `unsafe SQL identifier "${options.tableName}"`)
   }
   if (options.geometryColumn !== undefined && !IDENTIFIER_PATTERN.test(options.geometryColumn)) {
-    throw new Error(`unsafe geometry column identifier "${options.geometryColumn}"`)
+    throw new StorageError('invalid-mvt', `unsafe geometry column identifier "${options.geometryColumn}"`)
   }
 
   const fromClause = options.parquetPath !== undefined
@@ -804,38 +841,35 @@ export async function generateVectorTileFromDuckDb(
 
   if (handle.hasSpatialExtension) {
     const geomCol = options.geometryColumn ?? 'geom'
-    try {
-      const mvtRows = await handle.all<{ readonly mvt?: Uint8Array | null; readonly feature_count?: number }>(
-        `WITH tile_features AS (
-           SELECT ST_AsMVTGeom(
-             ST_Transform("${geomCol}", 'EPSG:4326', 'EPSG:3857'),
-             ST_TileEnvelope(${options.z}, ${options.x}, ${options.y}),
-             ${extent},
-             ${buffer},
-             true
-           ) AS geom
-           FROM ${fromClause}
-           WHERE maxx >= $1 AND minx <= $3 AND maxy >= $2 AND miny <= $4
-         )
-         SELECT ST_AsMVT(tile_features, '${layerName.replaceAll("'", "''")}', ${extent}, 'geom') AS mvt,
-                COUNT(*)::INTEGER AS feature_count
-         FROM tile_features
-         WHERE geom IS NOT NULL`,
-        params,
-      )
-      const first = mvtRows[0]
-      if (first?.mvt instanceof Uint8Array && first.mvt.byteLength > 0) {
-        const etag = `"${createHash('sha256').update(first.mvt).digest('hex').slice(0, 24)}"`
-        return {
-          bytes: first.mvt,
-          empty: false,
-          featureCount: Number(first.feature_count ?? 1),
-          etag,
-          engine: 'duckdb-spatial',
-        }
+    const mvtRows = await queryNativeStAsMvt(
+      handle,
+      `WITH tile_features AS (
+         SELECT ST_AsMVTGeom(
+           ST_Transform("${geomCol}", 'EPSG:4326', 'EPSG:3857'),
+           ST_TileEnvelope(${options.z}, ${options.x}, ${options.y}),
+           ${extent},
+           ${buffer},
+           true
+         ) AS geom
+         FROM ${fromClause}
+         WHERE maxx >= $1 AND minx <= $3 AND maxy >= $2 AND miny <= $4
+       )
+       SELECT ST_AsMVT(tile_features, '${layerName.replaceAll("'", "''")}', ${extent}, 'geom') AS mvt,
+              COUNT(*)::INTEGER AS feature_count
+       FROM tile_features
+       WHERE geom IS NOT NULL`,
+      params,
+    )
+    const first = mvtRows?.[0]
+    if (first?.mvt instanceof Uint8Array && first.mvt.byteLength > 0) {
+      const etag = `"${createHash('sha256').update(first.mvt).digest('hex').slice(0, 24)}"`
+      return {
+        bytes: first.mvt,
+        empty: false,
+        featureCount: Number(first.feature_count ?? 1),
+        etag,
+        engine: 'duckdb-spatial',
       }
-    } catch (_stAsMvtError) {
-      // Fall back cleanly to JS MVT encoding if ST_AsMVT is unavailable on this table shape.
     }
   }
 
@@ -849,7 +883,7 @@ export async function generateVectorTileFromDuckDb(
     const propsRaw = row.props_json ?? row.properties_json ?? row.p ?? row.properties
     let geometry: MvtInputFeature['geometry'] = null
     if (typeof geomRaw === 'string') {
-      const parsed: unknown = JSON.parse(geomRaw)
+      const parsed = parseMvtJson(geomRaw, 'geometry')
       if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) && 'type' in parsed) {
         geometry = parsed as MvtInputFeature['geometry']
       }
@@ -858,7 +892,7 @@ export async function generateVectorTileFromDuckDb(
     }
     let properties: Record<string, unknown> = {}
     if (typeof propsRaw === 'string') {
-      const parsed: unknown = JSON.parse(propsRaw)
+      const parsed = parseMvtJson(propsRaw, 'properties')
       if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
         properties = parsed as Record<string, unknown>
       }
@@ -870,9 +904,11 @@ export async function generateVectorTileFromDuckDb(
         properties[key] = value
       }
     }
-    const fid = typeof row.feature_index === 'number' || typeof row.id === 'number' || typeof row.id === 'string'
-      ? (row.feature_index as number | undefined) ?? (row.id as string | number)
-      : undefined
+    const fid = typeof row.feature_index === 'number' && Number.isSafeInteger(row.feature_index) && row.feature_index >= 0
+      ? row.feature_index
+      : typeof row.id === 'number' || typeof row.id === 'string'
+        ? row.id
+        : undefined
     features.push({
       ...(fid === undefined ? {} : { id: fid }),
       type: 'Feature',

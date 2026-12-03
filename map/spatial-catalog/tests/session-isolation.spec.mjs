@@ -169,3 +169,97 @@ test('forkSession registers the child library and never widens resource visibili
     await harness.dispose()
   }
 })
+
+test('plugin disposal awaits dependent consumer cleanup before closing SQLite/DuckDB handles and rejects invalid config before registering projection', async () => {
+  const dir = trackedTmpDir('session-isolation-lifecycle')
+  const ctx = new Context()
+  const sessionFiber = await ctx.plugin(SessionStore)
+  const registryFiber = await ctx.plugin(SessionProjectionRegistry)
+  try {
+    await assert.rejects(
+      async () => {
+        await ctx.plugin(catalogPlugin, { root: dir.path, maxStoreBytes: 0 })
+      },
+      error => error instanceof Error && error.code === 'CATALOG_INVALID_INPUT',
+    )
+    const testReg = await ctx.get('sessionProjections').register({
+      key: 'spatialCatalog',
+      stateVersion: 1,
+      stateSchema: catalogPlugin.Config,
+      init: () => ({}),
+      apply: state => state,
+    })
+    await testReg.dispose()
+
+    const catalogFiber = await ctx.plugin(catalogPlugin, { root: dir.path })
+    const catalog = ctx.get('spatialCatalog')
+    const view = catalog.forSession('s-life')
+    const registered = await registerFixture(view, 's-life', 11, 'life-poi')
+    const duck = await view.openDuckDb()
+    await duck.run('CREATE TABLE t (v INTEGER)')
+    await duck.run('INSERT INTO t VALUES (42)')
+
+    let releaseConsumer
+    const gate = new Promise(resolve => {
+      releaseConsumer = resolve
+    })
+    let cleanupResolveResult
+    let cleanupDuckRows
+    let consumerStartedCleanup = false
+
+    const consumerPlugin = {
+      name: 'test-catalog-consumer',
+      inject: ['spatialCatalog'],
+      apply(consumerCtx) {
+        const consumerCatalog = consumerCtx.get('spatialCatalog')
+        consumerCtx.effect(() => {
+          return async () => {
+            consumerStartedCleanup = true
+            await gate
+            cleanupResolveResult = await consumerCatalog.forSession('s-life').resolve({
+              ref: registered.resource.ref,
+              authorization: 'local',
+            })
+            cleanupDuckRows = await duck.all('SELECT v FROM t')
+            await duck.close()
+          }
+        })
+      },
+    }
+    await ctx.plugin(consumerPlugin)
+
+    let disposeSettled = false
+    const disposePromise = catalogFiber.dispose().then(() => {
+      disposeSettled = true
+    })
+
+    // Yield microtasks so Cordis starts consumer cleanup and blocks on gate.
+    for (let i = 0; i < 10 && !consumerStartedCleanup; i += 1) {
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
+    assert.equal(consumerStartedCleanup, true)
+    assert.equal(disposeSettled, false, 'catalog disposal must wait for dependent consumer cleanup')
+
+    // Handles remain open while consumer is paused.
+    assert.deepEqual(await duck.all('SELECT v FROM t'), [{ v: 42 }])
+
+    releaseConsumer()
+    await disposePromise
+    assert.equal(disposeSettled, true)
+    assert.equal(cleanupResolveResult.resource.ref, registered.resource.ref)
+    assert.deepEqual(cleanupDuckRows, [{ v: 42 }])
+
+    // Post-disposal calls fail closed.
+    assert.throws(
+      () => catalog.forSession('s-after'),
+      error => error instanceof Error && error.code === 'CATALOG_IO',
+    )
+    await assert.rejects(() => view.openDuckDb(), error => error instanceof Error && error.code === 'CATALOG_IO')
+    await assert.rejects(() => duck.all('SELECT 1'), error => error instanceof Error && error.code === 'duckdb-closed')
+  } finally {
+    await registryFiber.dispose()
+    await sessionFiber.dispose()
+    await ctx.fiber.dispose()
+    dir.dispose()
+  }
+})

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { MapHomeError, prepareMapInstance } from '../bin/instance-home.mjs'
+import { buildArgs } from '../bin/map-harness.mjs'
 import { acquireInstanceLock } from '../bin/instance-lock.mjs'
 import {
   applyMapEnvironment, externalMapEnvironment, mapEntryEnvironment, mapEntryMode, prepareMapDiagnostic, resolveMapEntry,
@@ -217,4 +218,13 @@ test('dev-web forwards the selected profile and preload before the CLI, keeping 
   assert.equal(map.profile, 'map-web')
   assert.equal(map.preload, resolve(repo, 'map/bin/instance-preload.mjs'))
   assert.deepEqual(map.appArgs, ['--no-open'])
+})
+
+test('buildArgs rejects missing or flag-like option values and preserves --from-default-profile=', () => {
+  assert.throws(() => buildArgs(['--patch']), failure('MAP_ENTRY_ARGUMENT'))
+  assert.throws(() => buildArgs(['--profile', '--no-open']), failure('MAP_ENTRY_ARGUMENT'))
+  assert.throws(() => buildArgs(['--profile=']), failure('MAP_ENTRY_ARGUMENT'))
+  assert.throws(() => buildArgs(['--from-default-profile=']), failure('MAP_ENTRY_ARGUMENT'))
+  assert.deepEqual(buildArgs(['--from-default-profile=base', '--no-open']), ['--profile', 'map-web', '--from-default-profile=base', '--no-open'])
+  assert.deepEqual(buildArgs(['web', '--from-default-profile', 'base', '--patch', 'a.yml', '--no-open']), ['--profile', 'map-web', '--from-default-profile', 'base', '--patch', 'a.yml', '--no-open'])
 })

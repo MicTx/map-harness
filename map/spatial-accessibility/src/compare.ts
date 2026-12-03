@@ -127,17 +127,18 @@ export async function evaluateComparison(checkpoints: RunCheckpoints, input: Com
   checkpoints.throwIfCancelled()
 
   /** Compute coverage for one facility table. */
-  async function evaluate(facilities: readonly FacilityPoint[]): Promise<Awaited<ReturnType<typeof computeCoverage>>> {
+  async function evaluate(facilities: readonly FacilityPoint[], artifactLabel: string): Promise<Awaited<ReturnType<typeof computeCoverage>>> {
     return computeCoverage(checkpoints, {
       spec,
       population: input.population,
       facilities,
+      artifactLabel,
       ...(input.provider === undefined ? {} : { provider: input.provider }),
       ...(input.publishArtifact === undefined ? {} : { publishArtifact: input.publishArtifact }),
     })
   }
 
-  const baseResult = await evaluate(input.facilities)
+  const baseResult = await evaluate(input.facilities, 'coverage-baseline')
   checkpoints.throwIfCancelled()
   const baselineEvidence = baseResult.evidence
   const baseline: OptionEvaluation = {
@@ -179,7 +180,7 @@ export async function evaluateComparison(checkpoints: RunCheckpoints, input: Com
       ...(facility.capacity === undefined ? {} : { capacity: facility.capacity }),
       ...(facility.entrance === undefined ? {} : { entrance: facility.entrance }),
     }))
-    const result = await evaluate([...input.facilities, ...added])
+    const result = await evaluate([...input.facilities, ...added], `coverage-${candidate.id}`)
     const evidence = result.evidence
     evaluations.push({
       optionId: candidate.id,
@@ -195,28 +196,23 @@ export async function evaluateComparison(checkpoints: RunCheckpoints, input: Com
   }
 
   const weights = spec.weights ?? { coverage: 1, equity: 0, cost: 0 }
-  for (const option of evaluations) {
-    if (option.feasible) {
-      (option as { score?: number }).score = scoreOf(weights, option.coverageRatio, option.communityEquityShare, option.cost)
-    }
-  }
-  const ranking = rankOptions(evaluations)
+  const scoredEvaluations = evaluations.map(option =>
+    option.feasible
+      ? { ...option, score: scoreOf(weights, option.coverageRatio, option.communityEquityShare, option.cost) }
+      : option,
+  )
+  const ranking = rankOptions(scoredEvaluations)
 
   // Sensitivity: swap coverage and equity weights and re-rank. A ranking that
   // survives the perturbation is reported stable; one that flips is reported
   // unstable — never hidden behind a single-weight answer.
   const perturbedWeights: ComparisonWeights = { coverage: weights.equity, equity: weights.coverage, cost: weights.cost }
-  for (const option of evaluations) {
-    if (option.feasible) {
-      (option as { score?: number }).score = scoreOf(perturbedWeights, option.coverageRatio, option.communityEquityShare, option.cost)
-    }
-  }
-  const rankingAfter = rankOptions(evaluations)
-  for (const option of evaluations) {
-    if (option.feasible) {
-      (option as { score?: number }).score = scoreOf(weights, option.coverageRatio, option.communityEquityShare, option.cost)
-    }
-  }
+  const perturbedEvaluations = evaluations.map(option =>
+    option.feasible
+      ? { ...option, score: scoreOf(perturbedWeights, option.coverageRatio, option.communityEquityShare, option.cost) }
+      : option,
+  )
+  const rankingAfter = rankOptions(perturbedEvaluations)
 
   const networkRef = baselineEvidence.inputRefs.networkRef
   const comparisonDigest = sha256Hex(JSON.stringify({
@@ -226,7 +222,7 @@ export async function evaluateComparison(checkpoints: RunCheckpoints, input: Com
     networkRef,
     methodVersion: baselineEvidence.methodVersion,
     weights,
-    options: evaluations.map(option => ({
+    options: scoredEvaluations.map(option => ({
       id: option.optionId,
       feasible: option.feasible,
       infeasibleReason: option.infeasibleReason ?? null,
@@ -240,8 +236,8 @@ export async function evaluateComparison(checkpoints: RunCheckpoints, input: Com
 
   return {
     kind: 'candidate-comparison',
-    baseline,
-    candidates: evaluations.slice(1),
+    baseline: scoredEvaluations[0]!,
+    candidates: scoredEvaluations.slice(1),
     ranking,
     inputVersions: {
       populationRef: spec.populationRef,

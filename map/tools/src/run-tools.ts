@@ -42,7 +42,12 @@ function renderRunJson(value: JsonValue): ReturnType<typeof renderJson> {
   return renderJson(rest)
 }
 
-/** Resolve the accessibility run service from the tool's execution context. */
+/**
+ * Resolve the accessibility run service from the tool's execution context.
+ * @param exec - tool run context carrying the agent context.
+ * @returns the active spatial accessibility service.
+ * @throws {SpatialError} with `SPATIAL_SERVICE_UNAVAILABLE` when the service is absent.
+ */
 export function accessibilityServiceOf(exec: ToolRunContext): SpatialAccessibilityService {
   const service = serviceOf<SpatialAccessibilityService>(exec, 'spatialAccessibility')
   if (service === undefined) {
@@ -256,7 +261,7 @@ function pointFeaturesOf(bytes: Uint8Array): FeatureEntry[] {
 
 /** The bounded population units one resource version contributes. */
 function resolvePopulation(catalog: SessionSpatialCatalog, ref: string, field: string) {
-  return catalog.readResourceBytes(ref, 'local', MAX_RUN_RESOURCE_BYTES).then(({ resource, bytes }) => {
+  return catalog.readResourceBytes(ref, catalog.deploymentDomain(), MAX_RUN_RESOURCE_BYTES).then(({ resource, bytes }) => {
     const points = pointFeaturesOf(bytes)
     if (points.length === 0) {
       throw new SpatialError('INVALID_ARGUMENT', `population resource ${resource.ref} carries no Point features for the denominator`)
@@ -291,7 +296,7 @@ async function resolveFacilities(catalog: SessionSpatialCatalog, refs: readonly 
   const positional = { count: 0 }
   const facilities = []
   for (const ref of refs) {
-    const { resource, bytes } = await catalog.readResourceBytes(ref, 'local', MAX_RUN_RESOURCE_BYTES)
+    const { resource, bytes } = await catalog.readResourceBytes(ref, catalog.deploymentDomain(), MAX_RUN_RESOURCE_BYTES)
     const points = pointFeaturesOf(bytes)
     if (points.length === 0) {
       throw new SpatialError('INVALID_ARGUMENT', `facility resource ${resource.ref} carries no Point features`)

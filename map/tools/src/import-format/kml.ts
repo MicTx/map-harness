@@ -49,7 +49,7 @@ function sniffBom(bytes: Uint8Array): string | undefined {
  */
 function declaredEncodingOf(bytes: Uint8Array): string | undefined {
   const prefix = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.byteLength, 256)).toString('latin1')
-  const match = /^<\?xml[^>]*?encoding\s*=\s*["']([A-Za-z0-9._-]+)["']/i.exec(prefix)
+  const match = /^<\?xml[^>]*?encoding\s*=\s*["']([a-z0-9._-]+)["']/i.exec(prefix)
   return match?.[1]
 }
 

@@ -19,11 +19,16 @@ import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
 import { parseBasemapSelection, type BasemapSelection, type BasemapSource } from '@map-harness/map-layers'
 import { stableDigestOf } from './stable-digest.ts'
 import type { MapProjectedLayer } from './protocol.ts'
+import { observationAttachmentSchema } from './protocol/shared-schemas.ts'
 
 /** Opaque identifier of one published observation record. */
 export type MapObservationId = Branded<'MapObservationId'>
 
-/** Brand a host-minted observation id. */
+/**
+ * Brand a host-minted observation id.
+ * @param value - raw non-empty observation id string.
+ * @returns branded {@link MapObservationId}.
+ */
 export function MapObservationId(value: string): MapObservationId {
   return brandString<MapObservationId>(value)
 }
@@ -167,15 +172,9 @@ export function observationCompositionOf(layers: readonly ObservationComposition
     legend: layer.legend ?? null,
     }),
   }))
-  const json = JSON.stringify(identity) ?? '[]'
-  let hash = 0x811c9dc5
-  for (let at = 0; at < json.length; at += 1) {
-    hash ^= json.charCodeAt(at)
-    hash = Math.imul(hash, 0x01000193)
-  }
   return Object.freeze({
     schemaVersion: OBSERVATION_COMPOSITION_VERSION,
-    digest: (hash >>> 0).toString(16).padStart(8, '0'),
+    digest: stableDigestOf(identity),
     layers: identity.map(entry => ({
       id: entry.id,
       role: entry.role,
@@ -361,15 +360,7 @@ export const observationCompositionSchema = z.object({
   }).strict()).max(32).readonly(),
 }).strict()
 
-const attachmentSchema = z.object({
-  attachmentId: z.string().min(1).max(256),
-  mediaType: z.literal('image/png'),
-  bytes: z.number().int().positive(),
-  width: z.number().int().positive(),
-  height: z.number().int().positive(),
-  name: z.string().max(512).optional(),
-  sha256: z.string().regex(/^[0-9a-f]{64}$/u),
-}).strict()
+const attachmentSchema = observationAttachmentSchema
 
 /** Shared visual facts refined identically for submitted captures and durable records. */
 interface ObservationVisualFields {
@@ -513,6 +504,7 @@ export type MapObservationMetaVerdict =
  * Decode one observation meta record. Unknown kinds are not this module's
  * records; unknown versions and malformed payloads refuse rather than infer.
  * @param meta - the raw `tool/result.meta` value.
+ * @returns the decoded verdict (`ok` with record, or `refused` with a named code).
  */
 export function decodeMapObservationMeta(meta: unknown): MapObservationMetaVerdict {
   if (typeof meta !== 'object' || meta === null) return { status: 'refused', code: 'unknown-kind' }
@@ -530,6 +522,7 @@ export function decodeMapObservationMeta(meta: unknown): MapObservationMetaVerdi
 /**
  * Build the durable meta envelope for one record.
  * @param record - the assembled observation record.
+ * @returns the versioned durable observation meta envelope.
  */
 export function buildMapObservationMeta(record: MapObservationRecord): MapObservationMeta {
   const schemaVersion = record.visualAnalysis !== undefined ? MAP_DELEGATED_OBSERVATION_SCHEMA_VERSION

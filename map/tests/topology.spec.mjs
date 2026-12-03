@@ -239,11 +239,20 @@ test('wrapper, build aggregate, patch rows, and package manifests agree on the p
 
   const buildPackages = [...buildText.matchAll(/'(@map-harness\/[a-z-]+)'/g)].map(m => m[1]).filter(n => n !== '@map-harness/map-web')
   const linkedPackages = [...wrapperText.matchAll(/name: '(@map-harness\/[a-z-]+)'/g)].map(m => m[1])
-  const artifactPaths = [...wrapperText.matchAll(/'((?:client-ui-brand|ui-settings-lbs|layers|map-container|tools|arcgis-mcp|spatial-catalog|spatial-storage|spatial-context|spatial-accessibility|spatial-statistics|spatial-decision|spatial-collab|spatial-terrain|spatial-realtime|spatial-scale)\/lib\/[^']+)'/g)].map(m => m[1])
+  const pkgDirPattern = packageDirs
+    .filter(pkg => pkg.dir !== 'profiles/map-web')
+    .map(pkg => pkg.dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|')
+  const artifactPaths = [...wrapperText.matchAll(new RegExp(`'((?:${pkgDirPattern})/lib/[^']+)'`, 'g'))].map(m => m[1])
   const patchNames = [...patchText.matchAll(/name: '(@map-harness\/[a-z-]+)'/g)].map(m => m[1])
+  const runtimeAppPkg = readJson(join(mapRoot, 'application-runtime', 'package.json'))
+  const runtimeDeps = new Set(Object.keys(runtimeAppPkg.dependencies ?? {}))
 
   assert.deepEqual(new Set(buildPackages), new Set(['@map-harness/client-ui-brand', '@map-harness/lbs-keyring', '@map-harness/ui-settings-lbs', '@map-harness/map-layers', '@map-harness/map-container', '@map-harness/map-tools', '@map-harness/arcgis-mcp', '@map-harness/spatial-storage', '@map-harness/spatial-realtime', '@map-harness/spatial-catalog', '@map-harness/spatial-context', '@map-harness/spatial-accessibility', '@map-harness/spatial-statistics', '@map-harness/spatial-decision', '@map-harness/spatial-viz', '@map-harness/spatial-collab', '@map-harness/spatial-terrain', '@map-harness/spatial-scale', '@map-harness/spatial-perf', '@map-harness/spatial-observability', '@map-harness/spatial-connect', '@map-harness/spatial-python']), 'build aggregate package set')
   assert.deepEqual(new Set(linkedPackages), new Set([...buildPackages, '@map-harness/map-web']), 'wrapper links the built packages plus the map-web bundle')
+  for (const name of buildPackages) {
+    assert.ok(runtimeDeps.has(name), `application-runtime/package.json dependencies must include ${name}`)
+  }
   for (const name of patchNames) {
     assert.ok(linkedPackages.includes(name), `patch inserts "${name}" which the wrapper does not link into the profile`)
   }

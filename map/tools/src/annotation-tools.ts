@@ -10,6 +10,7 @@ import {
   type MapContainerService,
 } from '@map-harness/map-container'
 import { sessionOf } from './catalog-tools.ts'
+import { decodeJsonParam } from './json-param.ts'
 import { serviceOf } from './service-context.ts'
 import { SpatialError } from './spatial-errors.ts'
 import { renderJson } from './output.ts'
@@ -47,9 +48,10 @@ export const mapEditAnnotation = defineTool({
     const state = map.stateOf(session)
     if (revision !== state.revision) throw new SpatialError('STALE_OBSERVATION', 'The map changed; read its current revision.')
     const operationId = `agent-ann-${createHash('sha256').update(`${session.id}\n${pending.callId}\n${pending.callSeq}`).digest('hex').slice(0, 24)}`
-    let proposedChange = change
-    if (typeof change === 'object' && change !== null && !Array.isArray(change)) {
-      const record = change as Record<string, unknown>
+    const decodedChange = decodeJsonParam(change, 'change')
+    let proposedChange = decodedChange
+    if (typeof decodedChange === 'object' && decodedChange !== null && !Array.isArray(decodedChange)) {
+      const record = decodedChange as Record<string, unknown>
       if ((record.op === 'annotation-layer-style' || record.op === 'annotation-update')
         && record.symbol !== undefined && record.symbol !== null) {
         proposedChange = { ...record, symbol: modelSymbolOf(record.symbol, 'user-annotations') }

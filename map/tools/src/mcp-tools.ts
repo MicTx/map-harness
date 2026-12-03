@@ -10,6 +10,7 @@ import {
 } from './spatial-catalog.ts'
 import type { ArcgisMcpService } from './mcp-service.ts'
 import { mapObserve } from './observation-tools.ts'
+import { SpatialError, isSpatialErrorCode } from './spatial-errors.ts'
 import { mapCompareViews } from './visual-change-tools.ts'
 
 const supportedNames = new Set<string>(SPATIAL_MCP_TOOL_NAMES)
@@ -62,7 +63,32 @@ export function createSpatialMcpToolDefinitions(
       description: descriptor.description,
       inputSchema: descriptor.inputSchema,
       outputSchema: descriptor.outputSchema,
-      call: (args, execution) => service.callTool(name, args, execution),
+      call: async (args, execution) => {
+        const result = await service.callTool(name, args, execution)
+        if (typeof result === 'object' && result !== null && (result as { readonly isError?: unknown }).isError === true) {
+          const metaError = (result as {
+            readonly _meta?: {
+              readonly error?: { readonly name?: unknown; readonly code?: unknown; readonly message?: unknown }
+            }
+          })._meta?.error
+          if (metaError !== undefined) {
+            const code = typeof metaError.code === 'string' ? metaError.code : undefined
+            const rawMessage = typeof metaError.message === 'string' ? metaError.message : ''
+            if (code !== undefined && isSpatialErrorCode(code)) {
+              const prefix = `${code}: `
+              const stripped = rawMessage.startsWith(prefix) ? rawMessage.slice(prefix.length) : rawMessage
+              throw new SpatialError(code, stripped)
+            }
+            if (rawMessage.length > 0 || code !== undefined) {
+              const err = new Error(rawMessage || code || 'MCP tool call failed') as Error & { code?: string }
+              if (typeof metaError.name === 'string' && metaError.name.length > 0) err.name = metaError.name
+              if (code !== undefined) err.code = code
+              throw err
+            }
+          }
+        }
+        return result
+      },
     })
     const output = name === 'map_observe' || name === 'map_compare_views'
       ? {

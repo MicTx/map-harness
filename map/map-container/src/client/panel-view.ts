@@ -106,7 +106,11 @@ export function panelBadgeOf(layer: WireLayer): PanelBadge {
   return 'data'
 }
 
-/** Derive the complete unselected legend with symbol and layer opacity applied. */
+/**
+ * Derive the complete unselected legend with symbol and layer opacity applied.
+ * @param layer - wire layer entry.
+ * @returns legend swatch colors and labeled rows, or `null` for imagery layers.
+ */
 export function panelChipOf(layer: WireLayer): PanelLegendChip | null {
   if (layer.imagery !== undefined) return null
   if (layer.symbol?.presentation === 'heatmap') {
@@ -210,7 +214,12 @@ export function panelSymbolWithColor(symbol: SingleSymbolStyle, color: string): 
   return { ...draft, symbolVersion: symbolVersionOf(draft) }
 }
 
-/** Read a layer's base color from its first rendered geometry family. */
+/**
+ * Read a layer's base color from its first rendered geometry family.
+ * @param layer - derived panel layer face.
+ * @param symbol - resolved single-symbol style.
+ * @returns six-digit hex color when present, else `undefined`.
+ */
 export function panelSymbolColorOf(layer: PanelLayerFace, symbol: SingleSymbolStyle): string | undefined {
   const geometry = layer.chip?.rows.find(row => 'geometry' in row)
   const block = geometry?.geometry === 'LineString' ? symbol.line
@@ -282,7 +291,12 @@ export function panelChangesOf(wire: MapContainerWire): readonly PanelChangeFace
   }))
 }
 
-/** Combine ordinary layers and candidate records into one searchable top-first list. */
+/**
+ * Combine ordinary layers and candidate records into one searchable top-first list.
+ * @param wire - current `mapContainer` wire value.
+ * @param faces - optional precomputed panel layer faces.
+ * @returns proposals, changes, and top-first layers.
+ */
 export function panelRowsOf(wire: MapContainerWire, faces = panelFacesOf(wire)): readonly PanelRowFace[] {
   const layers = [...faces].reverse().map(layer => ({ kind: 'layer' as const, layer }))
   const proposals = panelProposalsOf(wire).map(proposal => ({ kind: 'proposal' as const, proposal }))
@@ -317,7 +331,11 @@ export function panelProposalsOf(wire: MapContainerWire): readonly PanelProposal
   }))
 }
 
-/** Derive the stable annotation rows from the protected layer only. */
+/**
+ * Derive the stable annotation rows from the protected layer only.
+ * @param wire - current `mapContainer` wire value.
+ * @returns ordered annotation faces.
+ */
 export function panelAnnotationsOf(wire: MapContainerWire): readonly PanelAnnotationFace[] {
   const layer = wire.layers.find(raw => raw.role === 'user-annotation')
   if (layer === undefined) return []
@@ -399,7 +417,12 @@ export interface PanelAttributeFace {
 /** Stringify one attribute value for display, truncated at the cell bound. */
 function cellOf(value: unknown): string {
   if (value === null || value === undefined) return ''
-  const text = typeof value === 'object' ? JSON.stringify(value) : String(value)
+  let text: string
+  if (typeof value === 'string') text = value
+  else if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') text = String(value)
+  else if (typeof value === 'symbol') text = value.description ?? 'Symbol'
+  else if (typeof value === 'function') text = '[Function]'
+  else text = JSON.stringify(value) ?? ''
   return text.length > PANEL_ATTRIBUTE_CELL_CHARS ? `${text.slice(0, PANEL_ATTRIBUTE_CELL_CHARS)}…` : text
 }
 

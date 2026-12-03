@@ -42,7 +42,11 @@ export interface AnnotationDrawingHostOptions<TView, TLayer extends DrawingLayer
   readonly onState?: (state: AnnotationDrawingState) => void
 }
 
-/** Convert a projected ArcGIS geometry value to the annotation contract. */
+/**
+ * Convert a projected ArcGIS geometry value to the annotation contract.
+ * @param geometry - projected ArcGIS geometry instance.
+ * @returns WGS84 annotation geometry, or `undefined` if unsupported or malformed.
+ */
 export function annotationGeometryOf(geometry: unknown): AnnotationGeometry | undefined {
   if (typeof geometry !== 'object' || geometry === null) return undefined
   const value = geometry as { type?: unknown; x?: unknown; y?: unknown; paths?: unknown; rings?: unknown }

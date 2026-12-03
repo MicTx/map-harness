@@ -24,7 +24,7 @@
     "lib/types/**/*.d.ts"
   ],
   "dependencies": {
-    "@map-harness/spatial-statistics": "workspace:^"
+    "@map-harness/spatial-statistics": "workspace:*"
   },
   "license": "PolyForm-Noncommercial-1.0.0"
 }

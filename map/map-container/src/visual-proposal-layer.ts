@@ -8,16 +8,8 @@ import type { GeoJsonFeatureCollection } from './registry.ts'
 import { stableDigestOf } from './stable-digest.ts'
 import { VISUAL_PROPOSAL_LAYER_ID } from './comparison-limits.ts'
 import type { MapProjectedLayer } from './protocol.ts'
+import { candidateDisplayGeometry } from './protocol/shared-schemas.ts'
 import type { VisualProposalRecord } from './visual-proposal-protocol.ts'
-
-/** Geometry kinds the browser's generic GeoJSON carrier renders. */
-const displayGeometry = (record: VisualProposalRecord): { readonly type: 'Point' | 'LineString' | 'Polygon'; readonly coordinates: unknown } => {
-  if (record.geometry.type === 'Point') return { type: 'Point', coordinates: [...record.geometry.coordinates] }
-  if (record.geometry.type === 'LineString') return {
-    type: 'LineString', coordinates: record.geometry.coordinates.map(point => [...point]),
-  }
-  return { type: 'Polygon', coordinates: record.geometry.coordinates.map(ring => ring.map(point => [...point])) }
-}
 
 /**
  * Build the active-candidate layer, or `undefined` when no candidate is proposed.
@@ -32,7 +24,7 @@ export function visualProposalLayerOf(proposals: readonly VisualProposalRecord[]
     features: active.map(proposal => ({
       type: 'Feature',
       id: proposal.proposalId,
-      geometry: displayGeometry(proposal),
+      geometry: candidateDisplayGeometry(proposal.geometry),
       properties: {
         name: proposal.category,
         purpose: proposal.purpose,

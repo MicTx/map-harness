@@ -45,6 +45,8 @@ export type StorageErrorCode =
   | 'duckdb-closed'
   /** A DuckDB database or extension path is a symlink or invalid file type. */
   | 'duckdb-unsafe-path'
+  /** The MVT tile payload, geometry, extent, buffer, or DuckDB tile query inputs are invalid. */
+  | 'invalid-mvt'
 
 /** The one error class every storage refusal uses. */
 export class StorageError extends Error {

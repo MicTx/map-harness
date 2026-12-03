@@ -4,7 +4,7 @@
  * resource candidates, the evidence ledger, the selected method cards, the
  * available tools, the stop advisory, and the remaining budget.
  *
- * Admission rules (design §5.2, audit D05): the baseline is a full bounded
+ * Admission rules: the baseline is a full bounded
  * view composed whenever no baseline for the current goal is visible on the
  * model surface (first entry, resume, fork, or after compaction/replacement
  * hid it); an increment lists only what settled after the last admitted
@@ -148,6 +148,7 @@ export class VisibleSnapshots {
   }
 
   /**
+   * Look up the highest sequence number for a goal that has a visible baseline.
    * @param goal - goal revision.
    * @returns its latest snapshot sequence, or undefined without a visible baseline for the goal.
    */
@@ -157,6 +158,7 @@ export class VisibleSnapshots {
   }
 
   /**
+   * Check whether any visible snapshot carries the given digest.
    * @param digest - snapshot body digest.
    * @returns whether any visible snapshot carries the digest.
    */
@@ -165,6 +167,7 @@ export class VisibleSnapshots {
   }
 
   /**
+   * Read the newest visible tracked line matching a prefix.
    * @param prefix - tracked line prefix.
    * @returns the last line with this prefix in the highest-sequence visible message carrying it.
    */
@@ -346,9 +349,20 @@ function changesLine(inputs: SnapshotInputs): string {
 /** Render the tracked AOI line; the viewport is never presented as the study area. */
 function aoiLine(inputs: SnapshotInputs): string {
   if (inputs.mapAoi === null || inputs.mapAoi === undefined) return 'AOI: 未设置（研究区未定义；视窗不是 AOI）'
-  const lons = inputs.mapAoi.ring.map(point => point[0])
-  const lats = inputs.mapAoi.ring.map(point => point[1])
-  return `AOI: ${inputs.mapAoi.name === undefined ? '未命名' : line(inputs.mapAoi.name, 40)} 外接框=[${round(Math.min(...lons))}, ${round(Math.min(...lats))}, ${round(Math.max(...lons))}, ${round(Math.max(...lats))}]（研究区，≠视窗）`
+  const label = inputs.mapAoi.name === undefined ? '未命名' : line(inputs.mapAoi.name, 40)
+  const ring = inputs.mapAoi.ring
+  if (ring.length === 0) return `AOI: ${label} 外接框=空（研究区，≠视窗）`
+  let minLon = Number.POSITIVE_INFINITY
+  let minLat = Number.POSITIVE_INFINITY
+  let maxLon = Number.NEGATIVE_INFINITY
+  let maxLat = Number.NEGATIVE_INFINITY
+  for (const [lon, lat] of ring) {
+    if (lon < minLon) minLon = lon
+    if (lon > maxLon) maxLon = lon
+    if (lat < minLat) minLat = lat
+    if (lat > maxLat) maxLat = lat
+  }
+  return `AOI: ${label} 外接框=[${round(minLon)}, ${round(minLat)}, ${round(maxLon)}, ${round(maxLat)}]（研究区，≠视窗）`
 }
 
 /** Render one stop advisory. */

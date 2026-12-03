@@ -19,7 +19,7 @@ import {
   type LonLat,
 } from './contract.ts'
 import { AccessibilityError } from './errors.ts'
-import { createControlledNetworkProvider, type NetworkProvider } from './network.ts'
+import { createControlledNetworkProvider, type NetworkProvider, type ServiceArea } from './network.ts'
 import type { RunCheckpoints } from './runs.ts'
 
 /** One population unit with its declared denominator. */
@@ -49,6 +49,8 @@ export interface CoverageComputeInput {
   readonly facilities: readonly FacilityPoint[]
   /** Artifact publication seam; the run layer binds the catalog publication here. */
   readonly publishArtifact?: (label: string, bytes: Uint8Array) => Promise<{ ref: string }>
+  /** Optional artifact label override (defaults to `'coverage'` or `'coverage-empty'`). */
+  readonly artifactLabel?: string
 }
 
 /** One bounded diagnostic the computation reports. */
@@ -87,14 +89,19 @@ export interface CoverageEvidence {
   readonly artifacts: readonly { readonly label: string; readonly ref: string }[]
 }
 
-/** Maximum units and facilities one bounded computation accepts. */
+/** Maximum population units one bounded computation accepts. */
 export const MAX_POPULATION_UNITS = 20_000
+/** Maximum facilities one bounded computation accepts. */
 export const MAX_FACILITIES = 2_000
 
 /** Truncate per-community rows so the evidence stays bounded. */
 const MAX_COMMUNITY_ROWS = 256
 
-/** Build the default controlled provider for one spec (deterministic network over the support extent). */
+/**
+ * Build the default controlled provider for one spec (deterministic network over the support extent).
+ * @param spec - the accessibility spec providing the support extent.
+ * @returns the controlled network provider for that extent.
+ */
 export function providerForSpec(spec: AccessibilitySpec): NetworkProvider {
   return createControlledNetworkProvider({ bbox: spec.analysisSupportExtent.bbox })
 }
@@ -150,11 +157,17 @@ export async function computeCoverage(checkpoints: RunCheckpoints, input: Covera
       continue
     }
     const specCap = spec.capacity?.perFacility[facility.id]
+    if (specCap !== undefined && (!Number.isFinite(specCap) || specCap < 0)) {
+      throw new AccessibilityError('ACCESS_INVALID_INPUT', `spec capacity for facility "${facility.id}" must be a non-negative finite number`)
+    }
+    if (facility.capacity !== undefined && (!Number.isFinite(facility.capacity) || facility.capacity < 0)) {
+      throw new AccessibilityError('ACCESS_INVALID_INPUT', `facility "${facility.id}" capacity must be a non-negative finite number`)
+    }
     const capacity = Math.min(specCap ?? Number.POSITIVE_INFINITY, facility.capacity ?? Number.POSITIVE_INFINITY)
     serving.push({
       id: facility.id,
       servicePoint: entrance,
-      capacity: Number.isFinite(capacity) ? capacity : Number.POSITIVE_INFINITY,
+      capacity,
       insideStudy: pointInBbox(entrance, spec.studyArea.bbox),
     })
   }
@@ -162,13 +175,19 @@ export async function computeCoverage(checkpoints: RunCheckpoints, input: Covera
   // facilities are the method's cross-boundary semantics, not a leak.
   const retainedOutsideStudy = serving.filter(facility => !facility.insideStudy).map(facility => facility.id)
 
-  // Population admission: only valid units join the denominator.
+  // Population admission: only valid units inside studyArea.bbox join the denominator.
   const units: { readonly id: string; readonly coordinates: LonLat; readonly population: number; readonly community: string | null }[] = []
   let invalidUnitCount = 0
+  let excludedOutsideStudyCount = 0
   for (const unit of input.population) {
-    if (!Number.isFinite(unit.population) || unit.population < 0) {
+    if (!Number.isFinite(unit.population) || unit.population < 0
+      || !Number.isFinite(unit.coordinates[0]) || !Number.isFinite(unit.coordinates[1])) {
       invalidUnitCount += 1
       diagnostics.push({ code: 'population-invalid', unitId: unit.id, message: 'the unit carries no usable population and is excluded from the denominator' })
+      continue
+    }
+    if (!pointInBbox(unit.coordinates, spec.studyArea.bbox)) {
+      excludedOutsideStudyCount += 1
       continue
     }
     units.push({ id: unit.id, coordinates: unit.coordinates, population: unit.population, community: unit.community ?? null })
@@ -181,6 +200,7 @@ export async function computeCoverage(checkpoints: RunCheckpoints, input: Covera
     // lost facilities to named admission diagnostics on the way.
     const outcome: 'empty' | 'partial' = diagnostics.length > 0 ? 'partial' : 'empty'
     const artifacts: { label: string; ref: string }[] = []
+    const communities = boundedCommunities(units, new Map())
     const evidence: CoverageEvidence = {
       kind: 'network-coverage',
       outcome,
@@ -198,12 +218,12 @@ export async function computeCoverage(checkpoints: RunCheckpoints, input: Covera
       coverageRatio: 0,
       consumedFeatureCount: units.length + serving.length,
       perSlice: [],
-      perCommunity: boundedCommunities(units, new Map()),
+      perCommunity: communities.rows,
       diagnostics: withBoundaryNote(diagnostics, retainedOutsideStudy),
-      limitations: limitationsFor(spec, true),
+      limitations: limitationsFor(spec, true, excludedOutsideStudyCount, communities.truncated),
       artifacts,
     }
-    await publishCoverageArtifact(input, evidence, artifacts, 'coverage-empty')
+    await publishCoverageArtifact(input, evidence, artifacts, input.artifactLabel ?? 'coverage-empty')
     return { outcome, evidence }
   }
 
@@ -214,7 +234,7 @@ export async function computeCoverage(checkpoints: RunCheckpoints, input: Covera
   for (const slice of spec.timeSlices) {
     checkpoints.throwIfCancelled()
     const effectiveBudget = spec.impedance.maxMinutes
-    const areas = new Map<string, Map<string, number>>()
+    const areas = new Map<string, FacilityArea>()
     const barriers = spec.barriers?.map(barrier => ({ from: barrier.from, to: barrier.to, kind: barrier.kind, ...(barrier.delayMinutes === undefined ? {} : { delayMinutes: barrier.delayMinutes }) }))
     for (const facility of serving) {
       try {
@@ -223,7 +243,10 @@ export async function computeCoverage(checkpoints: RunCheckpoints, input: Covera
           slice,
           ...(barriers === undefined ? {} : { barriers }),
         })
-        areas.set(facility.id, new Map(area.nodes.map(node => [node.id, node.minutes])))
+        areas.set(facility.id, {
+          nodes: new Map(area.nodes.map(node => [node.id, node.minutes])),
+          polygons: area.polygons ?? [],
+        })
       } catch (error: unknown) {
         if (error instanceof AccessibilityError && (error.code === 'RATE_LIMITED' || error.code === 'TEMPORARILY_UNAVAILABLE')) {
           partialFromProvider = true
@@ -248,6 +271,7 @@ export async function computeCoverage(checkpoints: RunCheckpoints, input: Covera
     ? 'empty'
     : partialFromProvider || diagnostics.length > 0 ? 'partial' : 'complete'
   const artifacts: { label: string; ref: string }[] = []
+  const communities = boundedCommunities(units, worst?.covered ?? new Map())
   const evidence: CoverageEvidence = {
     kind: 'network-coverage',
     outcome,
@@ -265,13 +289,75 @@ export async function computeCoverage(checkpoints: RunCheckpoints, input: Covera
     coverageRatio: totalPopulation === 0 ? 0 : coveredPopulation / totalPopulation,
     consumedFeatureCount: units.length + serving.length,
     perSlice,
-    perCommunity: boundedCommunities(units, worst?.covered ?? new Map()),
+    perCommunity: communities.rows,
     diagnostics: withBoundaryNote(diagnostics, retainedOutsideStudy),
-    limitations: limitationsFor(spec, false),
+    limitations: limitationsFor(spec, false, excludedOutsideStudyCount, communities.truncated),
     artifacts,
   }
-  await publishCoverageArtifact(input, evidence, artifacts, 'coverage')
+  await publishCoverageArtifact(input, evidence, artifacts, input.artifactLabel ?? 'coverage')
   return { outcome, evidence }
+}
+
+/** Indexed service area for one facility (lattice nodes plus optional contour polygons). */
+interface FacilityArea {
+  readonly nodes: ReadonlyMap<string, number>
+  readonly polygons: NonNullable<ServiceArea['polygons']>
+}
+
+/** Whether one point lies on a line segment within numerical tolerance. */
+function pointOnSegment(point: LonLat, a: LonLat, b: LonLat): boolean {
+  const [px, py] = point
+  const [ax, ay] = a
+  const [bx, by] = b
+  const cross = (px - ax) * (by - ay) - (py - ay) * (bx - ax)
+  if (Math.abs(cross) > 1e-12) return false
+  const minX = Math.min(ax, bx) - 1e-12
+  const maxX = Math.max(ax, bx) + 1e-12
+  const minY = Math.min(ay, by) - 1e-12
+  const maxY = Math.max(ay, by) + 1e-12
+  return px >= minX && px <= maxX && py >= minY && py <= maxY
+}
+
+/** Whether one point lies inside or on the boundary of a closed ring (ray-casting). */
+function pointInRing(point: LonLat, ring: readonly LonLat[]): boolean {
+  if (ring.length < 3) return false
+  const [px, py] = point
+  let inside = false
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[j]!
+    const b = ring[i]!
+    if (pointOnSegment(point, a, b)) return true
+    const [xi, yi] = b
+    const [xj, yj] = a
+    const intersects = ((yi > py) !== (yj > py)) && (px < ((xj - xi) * (py - yi)) / (yj - yi) + xi)
+    if (intersects) inside = !inside
+  }
+  return inside
+}
+
+/** Whether one point lies inside a polygon exterior ring and outside all holes. */
+function pointInPolygon(
+  point: LonLat,
+  polygon: { readonly ring: readonly LonLat[]; readonly holes?: readonly (readonly LonLat[])[]; readonly minutes: number },
+): boolean {
+  if (!pointInRing(point, polygon.ring)) return false
+  if (polygon.holes !== undefined) {
+    for (const hole of polygon.holes) {
+      if (pointInRing(point, hole)) return false
+    }
+  }
+  return true
+}
+
+/** Minimum contour travel time covering one point across service-area polygons, or `undefined`. */
+function polygonMinutesFor(point: LonLat, polygons: NonNullable<ServiceArea['polygons']>): number | undefined {
+  let best: number | undefined
+  for (const polygon of polygons) {
+    if (pointInPolygon(point, polygon) && (best === undefined || polygon.minutes < best)) {
+      best = polygon.minutes
+    }
+  }
+  return best
 }
 
 /** Whether one point lies inside a closed bbox. */
@@ -284,7 +370,7 @@ function assignUnits(
   checkpoints: RunCheckpoints,
   units: readonly { id: string; coordinates: LonLat; population: number; community: string | null }[],
   serving: readonly { readonly id: string; readonly servicePoint: LonLat; readonly capacity: number }[],
-  areas: ReadonlyMap<string, ReadonlyMap<string, number>>,
+  areas: ReadonlyMap<string, FacilityArea>,
   provider: NetworkProvider,
 ): { covered: Map<string, number> } {
   const covered = new Map<string, number>()
@@ -305,7 +391,10 @@ function assignUnits(
       // Capacity is a hard cap: a unit the facility cannot fit stays
       // uncovered — no overbooking beyond the submitted rule.
       if (remaining < unit.population) continue
-      const minutes = areas.get(facility.id)?.get(unitNode)
+      const area = areas.get(facility.id)
+      if (area === undefined) continue
+      const minutes = area.nodes.get(unitNode)
+        ?? (area.polygons.length > 0 ? polygonMinutesFor(unit.coordinates, area.polygons) : undefined)
       if (minutes === undefined) continue
       if (best === undefined || minutes < best.minutes) best = { facilityId: facility.id, minutes }
     }
@@ -317,11 +406,11 @@ function assignUnits(
   return { covered }
 }
 
-/** Bounded per-community aggregation from one slice's covered set. */
+/** Bounded per-community aggregation from one slice's covered set, conserving totals on overflow. */
 function boundedCommunities(
   units: readonly { id: string; population: number; community: string | null }[],
   covered: ReadonlyMap<string, number>,
-): { community: string; population: number; covered: number }[] {
+): { rows: { community: string; population: number; covered: number }[]; truncated: boolean } {
   const rows = new Map<string, { community: string; population: number; covered: number }>()
   for (const unit of units) {
     const key = unit.community ?? '—'
@@ -330,7 +419,16 @@ function boundedCommunities(
     row.covered += covered.get(unit.id) ?? 0
     rows.set(key, row)
   }
-  return [...rows.values()].slice(0, MAX_COMMUNITY_ROWS)
+  const all = [...rows.values()]
+  if (all.length <= MAX_COMMUNITY_ROWS) {
+    return { rows: all, truncated: false }
+  }
+  const kept = all.slice(0, MAX_COMMUNITY_ROWS - 1)
+  const overflow = all.slice(MAX_COMMUNITY_ROWS - 1).reduce(
+    (acc, row) => ({ community: acc.community, population: acc.population + row.population, covered: acc.covered + row.covered }),
+    { community: '[other]', population: 0, covered: 0 },
+  )
+  return { rows: [...kept, overflow], truncated: true }
 }
 
 /** Record the boundary note beside the diagnostics when cross-boundary facilities served. */
@@ -346,13 +444,20 @@ function withBoundaryNote(diagnostics: readonly CoverageDiagnostic[], retainedOu
 }
 
 /** The method limitations every coverage evidence carries. */
-function limitationsFor(spec: AccessibilitySpec, noFacilities: boolean): readonly string[] {
+function limitationsFor(
+  spec: AccessibilitySpec,
+  noFacilities: boolean,
+  excludedOutsideStudyCount = 0,
+  communitiesTruncated = false,
+): readonly string[] {
   const base = [
     `coverage is ${spec.impedance.travelMode} network impedance up to ${spec.impedance.maxMinutes} minutes; straight-line distance is never substituted`,
     'each population unit is assigned to exactly one facility (nearest-first); totals conserve by construction',
   ]
   if (noFacilities) base.push('no admissible facility remained after entrance and boundary admission')
   if (spec.capacity !== undefined) base.push('facility capacity is capped per the submitted capacity rule; overflow stays uncovered')
+  if (excludedOutsideStudyCount > 0) base.push(`${excludedOutsideStudyCount} population unit(s) outside studyArea.bbox were excluded from the denominator`)
+  if (communitiesTruncated) base.push(`more than ${MAX_COMMUNITY_ROWS} communities present; remaining communities are aggregated into "[other]" so totals conserve`)
   return base
 }
 

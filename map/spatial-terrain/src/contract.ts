@@ -41,8 +41,9 @@ export const MAX_TERRAIN_FEATURES = 65_536
 /** Upper bound on one line-of-sight path length (meters); beyond it the local tangent plane's error is undisclosed. */
 export const MAX_PATH_DISTANCE_M = 100_000
 
-/** Default and maximum sample count one line-of-sight path admits. */
+/** Default sample count one line-of-sight path admits. */
 export const DEFAULT_MAX_SAMPLES = 4_096
+/** Maximum sample count one line-of-sight path admits. */
 export const ABSOLUTE_MAX_SAMPLES = 65_536
 
 /** A catalog resource ref with an explicit version (`res-…@vN`) — the only binding the analysis accepts. */
@@ -249,7 +250,6 @@ export function validateTerrainSpec(spec: unknown): TerrainIssue[] {
           || typeof point.lat !== 'number' || !Number.isFinite(point.lat) || point.lat < -90 || point.lat > 90
           || typeof point.elevationM !== 'number' || !Number.isFinite(point.elevationM)) {
           issues.push({ field: `controlPoints[${index}]`, code: 'control-point-invalid', message: 'a control point needs id, finite lon/lat, and a finite elevationM' })
-          break
         }
       }
     }
@@ -377,6 +377,16 @@ export function revisionsMatch(recorded: TerrainRevision, current: TerrainRevisi
   return recorded.ref === current.ref && recorded.revision === current.revision
 }
 
+/** Canonical JSON of one value: object keys sorted recursively so a digest is independent of key order. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (typeof value === 'object' && value !== null) {
+    const record = value as Record<string, unknown>
+    return `{${Object.keys(record).sort().filter(key => record[key] !== undefined).map(key => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value) ?? 'null'
+}
+
 /**
  * The canonical digest of one resolved spec — the identity recorded in
  * results and artifacts so two runs over the same inputs are recognizable.
@@ -384,5 +394,5 @@ export function revisionsMatch(recorded: TerrainRevision, current: TerrainRevisi
  * @returns a sha256 hex digest of the canonical JSON.
  */
 export function terrainSpecDigestOf(spec: TerrainSpec): string {
-  return createHash('sha256').update(JSON.stringify(spec), 'utf8').digest('hex')
+  return createHash('sha256').update(canonicalJson(spec), 'utf8').digest('hex')
 }

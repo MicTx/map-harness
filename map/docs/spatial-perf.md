@@ -32,7 +32,7 @@ hard 预算（`PerfHardBudgets`）八项：session/meta/projection/display 四�
 
 ## 校准探针
 
-v2 的闭表校准词表只有 `compute-mix`。每个批次执行冻结的 JSON 序列化/解析、有界 `Map` 插入与插入序淘汰、每 256 单元一次的数值数组排序复制；单元不读时钟、不访问网络或文件、不导入 map 代码。规格为 50,000 units × 3 batches，工作摘要由 `PERF_CALIBRATION_WORK_DIGEST` 钉定，改规格或工作即要求重录阈值。
+v2 的闭表校准词表只有 `compute-mix`。每个批次执行冻结的 JSON 序列化/解析、有界 `Map` 插入与插入序淘汰、每 256 单元一次的数值数组排序复制；单元不读时钟、不访问网络或文件、不导入 map 代码。规格为 50,000 units × 3 batches，工作摘要由 `PERF_CALIBRATION_WORK_DIGEST`（`'87a20c135d871ab1d07ce3789bfa94b291ae7c8d93c82136423fd9b8547c0c78'`）钉定，改规格或工作即要求重录阈值。
 
 整轮先做一次不计入的 warmup，随后 locate、parse/register、spatial-op 的每个重复在被测区段开始前紧邻测一次探针。每个重复的比值为目标吞吐 ÷ 探针 units/s；门值是三个逐重复比值经包内 `medianOf` 统计量后的结果。探针读数离散度只进入 `calibration` 报告块，不参与门判定。
 

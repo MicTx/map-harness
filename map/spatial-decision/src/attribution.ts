@@ -127,6 +127,10 @@ function admitRows(
   const columns: number[][] = []
   const dropped: Record<string, number> = {}
   for (const row of rows) {
+    if (!Array.isArray(row.coordinates) || !isFiniteNumber(row.coordinates[0]) || !isFiniteNumber(row.coordinates[1])) {
+      dropped['invalid-coordinates'] = (dropped['invalid-coordinates'] ?? 0) + 1
+      continue
+    }
     const cells = read(row)
     if (cells.some(cell => !isFiniteNumber(cell))) {
       const missing = cells.filter(cell => !isFiniteNumber(cell)).length
@@ -207,12 +211,12 @@ export async function computeAssociation(
       factors.push({ field, n: factor.length, pearson: null, spearman: null, permutationP: null, permutation: { count, seed } })
       continue
     }
-    const stream = mulberry32(seed)
+    const stream = mulberry32(seed + f)
     let extremes = 0
     for (let i = 0; i < count; i++) {
       const permuted = shuffled([...outcome], stream)
       const rPerm = pearson(factor, permuted)
-      if (rPerm !== undefined && Math.abs(rPerm) >= Math.abs(r)) extremes++
+      if (rPerm !== undefined && Math.abs(rPerm) >= Math.abs(r) - 1e-12) extremes++
     }
     factors.push({
       field,
@@ -220,7 +224,7 @@ export async function computeAssociation(
       pearson: r,
       spearman: rho ?? null,
       permutationP: (extremes + 1) / (count + 1),
-      permutation: { count, seed },
+      permutation: { count, seed: seed + f },
     })
   }
   const table = { kind: 'attribution-association', methodVersion: spec.methodVersion, factors }
@@ -363,7 +367,10 @@ export async function computeExplain(
   }
 }
 
-/** Guard the permutation vocabulary against accidental misuse (exported for tests). */
+/**
+ * Guard the permutation vocabulary against accidental misuse (exported for tests).
+ * @param count - permutation count to validate.
+ */
 export function assertPermutationBounds(count: number): void {
   if (count < MIN_PERMUTATIONS || count > MAX_PERMUTATIONS) {
     throw new DecisionError('DECISION_INVALID_INPUT', `permutation count must be in [${MIN_PERMUTATIONS}, ${MAX_PERMUTATIONS}]`)

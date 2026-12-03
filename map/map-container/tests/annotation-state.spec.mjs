@@ -71,7 +71,7 @@ function insertAnnotation(session, revision, overrides = {}) {
 
 test('annotation state creates a protected layer with a stable host identity', () => {
   const state = apply(baseState(), createRecord())
-  assert.equal(MAP_PROJECTION_STATE_VERSION, 22)
+  assert.equal(MAP_PROJECTION_STATE_VERSION, 23)
   assert.equal(state.revision, 3)
   assert.equal(state.layers.length, 2)
   assert.equal(state.layers[0].id, USER_ANNOTATION_LAYER_ID)

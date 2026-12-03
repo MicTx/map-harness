@@ -324,7 +324,7 @@ test('v8 cache rows refuse the persisted-state schema and refold from the raw lo
   const v8Row = { ...initialMapProjectionState(), stateVersion: 8 }
   assert.equal(mapProjectionStateSchema.safeParse(v8Row).success, false)
   assert.equal(mapProjectionStateSchema.safeParse(initialMapProjectionState()).success, true)
-  assert.equal(MAP_PROJECTION_STATE_VERSION, 22)
+  assert.equal(MAP_PROJECTION_STATE_VERSION, 23)
 })
 
 test('the mutation tool surface owns exactly the new words for the new changes', () => {

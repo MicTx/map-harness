@@ -6,6 +6,7 @@
  * @module @map-harness/map-container/viewport
  */
 import type { Context } from '@deepseek-ai/cordis'
+import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { z } from 'zod'
 
 /** Cordis service name for the live viewport registry. */
@@ -82,13 +83,21 @@ export function createMapViewportService(): MapViewportService {
   }
 }
 
+/** Authorizes whether a submitted session identifier exists on the host. */
+export type ViewportSessionVerifier = (sessionId: string, signal: AbortSignal) => Promise<boolean>
+
 /**
  * Serve one viewport report.
  * @param request - POST body `{ sessionId, viewport }`.
  * @param service - the registry to record into.
- * @returns `{ ok: true }`, or a 400 refusal for an invalid body.
+ * @param sessionExists - optional session existence verifier; unknown sessions return `404`.
+ * @returns `{ ok: true }`, a `400` refusal for an invalid body, or `404` for an unknown session.
  */
-export async function serveViewportReport(request: Request, service: MapViewportService): Promise<Response> {
+export async function serveViewportReport(
+  request: Request,
+  service: MapViewportService,
+  sessionExists?: ViewportSessionVerifier,
+): Promise<Response> {
   const raw = await request.text()
   if (new TextEncoder().encode(raw).byteLength > MAX_VIEWPORT_BODY_BYTES) return Response.json({ ok: false, code: 'oversized' }, { status: 400 })
   let body: unknown
@@ -100,6 +109,16 @@ export async function serveViewportReport(request: Request, service: MapViewport
   }
   const parsed = reportSchema.safeParse(body)
   if (!parsed.success) return Response.json({ ok: false, code: 'invalid-viewport' }, { status: 400 })
+  if (sessionExists !== undefined) {
+    let exists = false
+    try {
+      exists = await sessionExists(parsed.data.sessionId, request.signal)
+    } catch (_verifyError) {
+      // Session verification errors fail closed as unknown-session.
+      exists = false
+    }
+    if (!exists) return Response.json({ ok: false, code: 'unknown-session' }, { status: 404 })
+  }
   service.report(parsed.data.sessionId, parsed.data.viewport as MapLiveViewport)
   return Response.json({ ok: true })
 }
@@ -116,6 +135,13 @@ interface ConnectionFetchSurface {
   }
 }
 
+interface SessionProjectionLookup {
+  projections(
+    input: { readonly sessionId: SessionId },
+    signal?: AbortSignal,
+  ): Promise<unknown | null>
+}
+
 /**
  * Register the viewport route when the host Connection is mounted.
  * @param ctx - host root context.
@@ -125,10 +151,15 @@ interface ConnectionFetchSurface {
 export function registerViewportRoute(ctx: Context, service: MapViewportService): (() => Promise<void>) | undefined {
   const connection = ctx.get('connection', false) as ConnectionFetchSurface | undefined
   if (connection?.fetch === undefined) return undefined
+  const sessionExists: ViewportSessionVerifier = async (sessionId, signal) => {
+    const controller = ctx.get('sessionController', false) as SessionProjectionLookup | undefined
+    if (controller === undefined) return false
+    return (await controller.projections({ sessionId: SessionId(sessionId) }, signal)) !== null
+  }
   return connection.fetch.register({
     path: MAP_VIEWPORT_ROUTE,
     methods: ['POST'],
     requestBody: 'buffered',
-    fetch: request => serveViewportReport(request, service),
+    fetch: request => serveViewportReport(request, service, sessionExists),
   })
 }

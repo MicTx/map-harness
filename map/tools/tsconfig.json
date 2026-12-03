@@ -2,9 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": "src",
-    "outDir": "lib/types",
-    "incremental": false,
-    "composite": false
+    "outDir": "lib/types"
   },
   "include": [
     "src"
@@ -41,13 +39,22 @@
       "path": "../../packages/fs/fs"
     },
     {
+      "path": "../../packages/llm/llm"
+    },
+    {
       "path": "../../packages/core/session"
     },
     {
       "path": "../../packages/session/session-projection"
     },
     {
+      "path": "../../packages/util/values"
+    },
+    {
       "path": "../../map/map-container"
+    },
+    {
+      "path": "../layers"
     },
     {
       "path": "../spatial-collab"
@@ -65,7 +72,22 @@
       "path": "../spatial-accessibility"
     },
     {
+      "path": "../spatial-decision"
+    },
+    {
+      "path": "../spatial-realtime"
+    },
+    {
+      "path": "../spatial-scale"
+    },
+    {
       "path": "../spatial-statistics"
+    },
+    {
+      "path": "../spatial-terrain"
+    },
+    {
+      "path": "../spatial-viz"
     }
   ]
 }

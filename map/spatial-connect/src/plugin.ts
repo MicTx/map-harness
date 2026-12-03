@@ -98,10 +98,13 @@ export interface SpatialConnectPluginConfig {
   }[]
 }
 
-/** Default environment variable names per credential role; overridable per connection. */
+/** Default environment variable name holding the PostGIS role password. */
 export const DEFAULT_POSTGRES_PASSWORD_ENV = 'SPATIAL_CONNECT_POSTGRES_PASSWORD'
+/** Default environment variable name holding the S3 access key id. */
 export const DEFAULT_S3_ACCESS_KEY_ID_ENV = 'SPATIAL_CONNECT_S3_ACCESS_KEY_ID'
+/** Default environment variable name holding the S3 secret access key. */
 export const DEFAULT_S3_SECRET_ACCESS_KEY_ENV = 'SPATIAL_CONNECT_S3_SECRET_ACCESS_KEY'
+/** Default environment variable name holding the COG bearer token. */
 export const DEFAULT_COG_TOKEN_ENV = 'SPATIAL_CONNECT_COG_TOKEN'
 
 /** Loader config schema; validation failures fail the plugin at load. */
@@ -282,7 +285,7 @@ export function buildSpatialConnectService(
         const creds = resolved.credentials as PostgresCredentials
         return {
           kind: resolved.kind,
-          spec: { host: spec.host, port: spec.port, database: spec.database, user: spec.user },
+          spec: { host: spec.host, port: spec.port, database: spec.database, user: spec.user, ssl: spec.ssl },
           secrets: [creds.password],
           envValues: { password: creds.password },
         }
@@ -292,9 +295,18 @@ export function buildSpatialConnectService(
         const creds = resolved.credentials as ObjectStoreCredentials
         return {
           kind: resolved.kind,
-          spec: { bucket: spec.bucket },
+          spec: {
+            bucket: spec.bucket,
+            endpoint: spec.endpoint,
+            region: spec.region,
+            addressing: spec.addressing,
+          },
           secrets: [creds.secretAccessKey, ...(creds.sessionToken === undefined ? [] : [creds.sessionToken])],
-          envValues: { accessKeyId: creds.accessKeyId, secretAccessKey: creds.secretAccessKey },
+          envValues: {
+            accessKeyId: creds.accessKeyId,
+            secretAccessKey: creds.secretAccessKey,
+            ...(creds.sessionToken === undefined ? {} : { sessionToken: creds.sessionToken }),
+          },
         }
       }
       const creds = resolved.credentials as CogCredentials
@@ -367,6 +379,7 @@ function declaredCredentialRefs(config: SpatialConnectPluginConfig): Set<string>
  * @param config - validated plugin config.
  * @param env - the ambient environment the seam overlays.
  * @param credentials - optional credential seam.
+ * @param keyring - optional LBS key pool seam.
  * @returns the env view `resolveConnections` and `resolveSearchConfig` read.
  */
 export async function resolveCredentialEnv(

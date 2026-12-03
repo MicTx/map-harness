@@ -3,8 +3,8 @@
  * Every failure the contract, provider, run store, and coverage computation
  * report is an {@link AccessibilityError} whose model-visible text starts
  * with one of these codes; the code vocabulary is the contract and the text
- * after it is diagnostics. The provider-facing codes deliberately reuse the
- * design §6.3 vocabulary (`PERMISSION_DENIED`, `RATE_LIMITED`,
+ * after it is diagnostics. The provider-facing codes reuse the shared
+ * provider/tool vocabulary (`PERMISSION_DENIED`, `RATE_LIMITED`,
  * `TEMPORARILY_UNAVAILABLE`, `METHOD_NOT_APPLICABLE`, `INCOMPLETE_COVERAGE`,
  * `OUTCOME_UNKNOWN`, `OPERATION_NOT_PUBLISHED`) so partial, unavailable, and
  * unknown outcomes stay distinguishable end to end. Codes are protocol
@@ -47,4 +47,60 @@ export class RunCancelled extends Error {
     super('run cancelled at a worker checkpoint')
     this.name = 'RunCancelled'
   }
+}
+
+/**
+ * Scrub a credential secret (raw and URL-encoded forms, plus vendor query
+ * credential parameters) from a diagnostic string.
+ * @param text - raw diagnostic text that may carry a request URL or secret.
+ * @param secret - the vendor credential secret to redact.
+ * @returns sanitized text with `[redacted]` replacing any credential material.
+ */
+export function redactCredentialText(text: string, secret: string): string {
+  let sanitized = text.replace(/([?&](?:access_token|key|ak|tk)=)[^&\s#)'"]+/g, '$1[redacted]')
+  if (secret.length > 0) {
+    sanitized = sanitized.replaceAll(secret, '[redacted]')
+    const uriEncoded = encodeURIComponent(secret)
+    if (uriEncoded !== secret) sanitized = sanitized.replaceAll(uriEncoded, '[redacted]')
+    const formEncoded = new URLSearchParams({ k: secret }).toString().slice(2)
+    if (formEncoded !== secret && formEncoded !== uriEncoded) {
+      sanitized = sanitized.replaceAll(formEncoded, '[redacted]')
+    }
+  }
+  return sanitized
+}
+
+/**
+ * Normalize a rejected transport call into a secret-free cancellation or
+ * `TEMPORARILY_UNAVAILABLE` {@link AccessibilityError}. Caller cancellations
+ * (`RunCancelled` or `AbortError`) keep their cancellation contract with any
+ * embedded credential scrubbed; all other transport rejections become
+ * `AccessibilityError('TEMPORARILY_UNAVAILABLE', ...)` without forwarding raw
+ * causes.
+ * @param vendor - short vendor label for diagnostics (for example `'mapbox'`).
+ * @param error - the thrown transport error.
+ * @param secret - the vendor credential secret to scrub from messages.
+ * @param signal - optional caller signal to preserve cancellation semantics.
+ * @returns never; always throws the normalized error.
+ */
+export function rethrowSanitizedTransportError(
+  vendor: string,
+  error: unknown,
+  secret: string,
+  signal?: AbortSignal,
+): never {
+  if (error instanceof RunCancelled || signal?.reason instanceof RunCancelled) {
+    throw new RunCancelled()
+  }
+  const isAbort = (error instanceof Error && error.name === 'AbortError') || signal?.aborted === true
+  const rawMessage = error instanceof Error ? error.message : String(error)
+  const cleanMessage = redactCredentialText(rawMessage, secret)
+  if (isAbort) {
+    throw Object.assign(new Error(cleanMessage || 'The operation was aborted'), { name: 'AbortError' })
+  }
+  const excerpt = cleanMessage.replaceAll(/\s+/g, ' ').trim().slice(0, 200)
+  throw new AccessibilityError(
+    'TEMPORARILY_UNAVAILABLE',
+    `${vendor} transport request failed${excerpt.length > 0 ? `: ${excerpt}` : ''}`,
+  )
 }

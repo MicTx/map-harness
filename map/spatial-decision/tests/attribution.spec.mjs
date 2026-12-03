@@ -7,6 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DECISION_METHOD_VERSION } from '../src/contract.ts'
+import { DecisionError } from '../src/errors.ts'
 import { computeAssociation, computeExplain } from '../src/attribution.ts'
 
 /** A no-op publish seam capturing the labels (tests need no artifacts). */
@@ -154,4 +155,23 @@ test('explain refuses honestly on a constant outcome', async () => {
   }, publish)
   assert.equal(evidence.status, 'not_applicable')
   assert.equal(evidence.notApplicableReason, 'constant-outcome')
+})
+
+test('association uses per-factor seeds, rejects non-finite coordinates, and DecisionError sets name', async () => {
+  const rows = rowsOf([
+    [1, 1, 1], [2, 2, 2], [3, 3, 3], [4, 4, 4],
+    [5, 5, 5], [6, 6, 6], [7, 7, 7], [8, 8, 8],
+  ])
+  rows.push({ id: 'bad-coord', coordinates: [Number.NaN, 39], values: { outcome: 9, transit: 9, green: 9 } })
+  const evidence = await computeAssociation(rows, {
+    goalRevision: 1, resourceRef: 'res-u@v1', outcomeField: 'outcome',
+    factorFields: ['transit', 'green'], methodVersion: METHOD,
+  }, publish)
+  assert.equal(evidence.accounting.used, 8)
+  assert.equal(evidence.accounting.droppedByReason['invalid-coordinates'], 1)
+  assert.notEqual(evidence.factors[0]?.permutation.seed, evidence.factors[1]?.permutation.seed)
+
+  const err = new DecisionError('DECISION_INVALID_INPUT', 'bad')
+  assert.equal(err.name, 'DecisionError')
+  assert.equal(err.code, 'DECISION_INVALID_INPUT')
 })

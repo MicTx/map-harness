@@ -149,3 +149,16 @@ test('unconfigured and disposed services refuse explicitly; the service name is 
   await service.close()
   await assert.rejects(service.footprints({ kind: 'footprints', bbox: BBOX }), error => error.code === 'FOOTPRINTS_DISPOSED')
 })
+
+test('close during retry backoff settles promptly with FOOTPRINTS_CANCELLED', async t => {
+  const { baseUrl } = await fixture(t, (_n, response) => json(response, 503, {}))
+  const service = createSpatialFootprints(resolveFootprintsConfig({ baseUrl, maxRetries: 2 }))
+  t.after(() => service.close())
+
+  const startedAt = performance.now()
+  const pending = service.footprints({ kind: 'footprints', bbox: BBOX })
+  await new Promise(resolve => setTimeout(resolve, 25))
+  await service.close()
+  await assert.rejects(pending, error => error instanceof FootprintError && error.code === 'FOOTPRINTS_CANCELLED')
+  assert.ok(performance.now() - startedAt < 250, 'close() must abort backoff wait promptly')
+})

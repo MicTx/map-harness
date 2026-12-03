@@ -7,12 +7,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { filterPublicSources } from '../bin/pack-runtime.mjs'
-import { assertCommunityEnvironment, assertReleaseVersion, isPrivate, MAX_GIT_OUTPUT_BYTES, PUBLIC_SNAPSHOT_FIXTURES, readProductVersion } from '../bin/public-release-privacy.mjs'
+import { filterPublicSources, packRuntime, publicReleaseInputs } from '../bin/pack-runtime.mjs'
+import { assertCommunityEnvironment, assertReleaseVersion, isPrivate, MAX_GIT_OUTPUT_BYTES, PUBLIC_SNAPSHOT_FIXTURES, readProductVersion, recordPublicBuild } from '../bin/public-release-privacy.mjs'
 import { MIRRORS, nodeSupported, parseArgs } from '../bin/setup.mjs'
 import { assertRuntimeContent, isDevelopmentFile, runtimeBytes, runtimePackageManifests, runtimeTrackedFiles } from '../bin/release-content.mjs'
 
@@ -156,4 +156,70 @@ test('Windows launchers keep CRLF line endings and the shell launchers are LF', 
   for (const name of ['install.sh', 'start.sh']) {
     assert.equal(readFileSync(join(mapRoot, 'release', name), 'utf8').includes('\r'), false, name)
   }
+})
+
+test('packRuntime writes deterministic UTF-8 ZIP with POSIX permissions without requiring zip on PATH', { skip: process.platform === 'win32' ? 'POSIX PATH/mode fixture' : false }, t => {
+  const root = mkdtempSync(join(tmpdir(), 'map-pack-runtime-fflate-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'dir')
+  for (const file of ['apps/cli/lib/bin.js', 'apps/web/dist/index.html', 'map/map-container/lib/client.js', 'map/tools/lib/index.js', 'native/system/packages/entry/lib/index.js']) {
+    mkdirSync(dirname(join(root, file)), { recursive: true })
+    writeFileSync(join(root, file), '// fixture\n')
+  }
+  mkdirSync(join(root, 'map/client-ui-brand/lib'), { recursive: true })
+  writeFileSync(join(root, 'map/client-ui-brand/package.json'), '{"name":"@map-harness/client-ui-brand","type":"module"}\n')
+  writeFileSync(join(root, 'map/client-ui-brand/lib/说明.js'), 'export {};\n')
+  mkdirSync(join(root, 'map/release'), { recursive: true })
+  for (const file of ['install.cmd', 'install.sh', 'start.cmd', 'start.sh']) {
+    const path = join(root, 'map/release', file)
+    writeFileSync(path, 'fixture\n')
+    if (file.endsWith('.sh')) chmodSync(path, 0o755)
+  }
+  const tracked = ['map/client-ui-brand/package.json']
+  const publicEnv = { DSH_CLIENT_MAP_ORG_NAME: '', DSH_CLIENT_TITLE: 'Map Harness · 社区版' }
+  recordPublicBuild(root, publicReleaseInputs(root, tracked), publicEnv, tracked)
+
+  const fakeBin = join(root, 'bin')
+  mkdirSync(fakeBin)
+  const tarBin = spawnSync('which', ['tar'], { encoding: 'utf8' }).stdout.trim()
+  assert.ok(tarBin.length > 0, 'tar must exist on host')
+  symlinkSync(tarBin, join(fakeBin, 'tar'))
+  writeFileSync(join(fakeBin, 'zip'), '#!/bin/sh\necho "zip must not be called" >&2\nexit 16\n', { mode: 0o755 })
+
+  const previousPath = process.env.PATH
+  const out = join(root, 'out')
+  process.env.PATH = fakeBin
+  let packed
+  try {
+    packed = packRuntime({ root, version: 'v0.0.0', out, tracked })
+  } finally {
+    process.env.PATH = previousPath
+  }
+  const zipBytes = readFileSync(packed.zip)
+  const end = zipBytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]))
+  assert.notEqual(end, -1)
+  let pos = zipBytes.readUInt32LE(end + 16)
+  let sawUtf8 = false
+  let sawExecSh = false
+  for (let count = zipBytes.readUInt16LE(end + 10); count > 0; count -= 1) {
+    assert.equal(zipBytes.readUInt32LE(pos), 0x02014b50)
+    const flags = zipBytes.readUInt16LE(pos + 8)
+    const nameLen = zipBytes.readUInt16LE(pos + 28)
+    const extraLen = zipBytes.readUInt16LE(pos + 30)
+    const commentLen = zipBytes.readUInt16LE(pos + 32)
+    const name = zipBytes.subarray(pos + 46, pos + 46 + nameLen).toString('utf8')
+    assert.equal(extraLen, 0, `unexpected extra field on ${name}`)
+    if (name.endsWith('说明.js')) {
+      assert.notEqual(flags & 0x800, 0, 'UTF-8 bit 0x800 must be set')
+      sawUtf8 = true
+    }
+    if (name.endsWith('.sh')) {
+      const attrs = zipBytes.readUInt32LE(pos + 38) >>> 16
+      assert.notEqual(attrs & 0o111, 0, `executable mode missing on ${name}`)
+      sawExecSh = true
+    }
+    pos += 46 + nameLen + extraLen + commentLen
+  }
+  assert.equal(sawUtf8, true)
+  assert.equal(sawExecSh, true)
 })

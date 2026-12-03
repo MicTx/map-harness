@@ -31,7 +31,7 @@ function resultEvent(seq, callId, meta, sourceSeq) {
 
 test('v9 externalized dataRef layers omit inline GeoJSON on projection wire while keeping v1-v8 replay intact', () => {
   assert.equal(MAP_META_SCHEMA_VERSION, 9)
-  assert.equal(MAP_PROJECTION_STATE_VERSION, 22)
+  assert.equal(MAP_PROJECTION_STATE_VERSION, 23)
   assert.equal(EXTERNALIZE_LAYER_DATA_BYTES, 16 * 1024)
 
   // v1-v8 legacy records decode read-only without alteration.

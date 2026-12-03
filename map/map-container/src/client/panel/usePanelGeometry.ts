@@ -34,6 +34,8 @@ export function usePanelGeometry(
 } {
   const [panelRect, setPanelRect] = useState<PanelRect | null>(null)
   const panelRectRef = useRef<PanelRect | null>(null)
+  panelRectRef.current = panelRect
+  const userPositionedRef = useRef(false)
   const gestureCleanup = useRef<(() => void) | null>(null)
 
   const startPanelGesture = (event: ReactPointerEvent<HTMLElement>, direction: ResizeDirection | null): void => {
@@ -53,6 +55,7 @@ export function usePanelGeometry(
     const start = { x: event.clientX, y: event.clientY }
     const pointerId = event.pointerId
     const restore = panelRect
+    const wasUserPositioned = userPositionedRef.current
     let moved = false
     const onMove = (moveEvent: PointerEvent): void => {
       if (moveEvent.pointerId !== pointerId) return
@@ -60,11 +63,14 @@ export function usePanelGeometry(
       const dy = moveEvent.clientY - start.y
       if (!moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return
       moved = true
+      userPositionedRef.current = true
       const bounds = panelBounds(anchor)
       const boundedOrigin = constrainPanel(origin, bounds)
-      setPanelRect(direction === null
+      const next = direction === null
         ? constrainPanel({ ...boundedOrigin, x: boundedOrigin.x + dx, y: boundedOrigin.y + dy }, bounds)
-        : resizePanel(boundedOrigin, direction, dx, dy, bounds))
+        : resizePanel(boundedOrigin, direction, dx, dy, bounds)
+      panelRectRef.current = next
+      setPanelRect(next)
     }
     const cleanup = (): void => {
       view.removeEventListener('pointermove', onMove)
@@ -75,7 +81,11 @@ export function usePanelGeometry(
     }
     const onFinish = (finishEvent: PointerEvent): void => {
       if (finishEvent.pointerId !== pointerId) return
-      if (finishEvent.type === 'pointercancel') setPanelRect(restore)
+      if (finishEvent.type === 'pointercancel') {
+        userPositionedRef.current = wasUserPositioned
+        panelRectRef.current = restore
+        setPanelRect(restore)
+      }
       cleanup()
     }
     gestureCleanup.current?.()
@@ -94,7 +104,7 @@ export function usePanelGeometry(
     if (panel === null || anchor === null) return
     const bounds = anchor.getBoundingClientRect()
     const rect = panel.getBoundingClientRect()
-    if (bounds.width <= 0 || bounds.height <= 0 || rect.width <= 0 || rect.height <= 0) return
+    if (bounds.width <= 420 || bounds.height <= 0 || rect.width <= 0 || rect.height <= 0) return
     const initial = constrainPanel({ x: rect.left - bounds.left, y: rect.top - bounds.top, width: rect.width, height: rect.height }, panelBounds(anchor))
     panelRectRef.current = initial
     setPanelRect(previous => previous ?? initial)
@@ -106,6 +116,11 @@ export function usePanelGeometry(
     const observer = new ResizeObserver(() => {
       const bounds = anchor.getBoundingClientRect()
       if (bounds.width <= 0 || bounds.height <= 0) return
+      if (bounds.width <= 420 && !userPositionedRef.current) {
+        panelRectRef.current = null
+        setPanelRect(previous => (previous === null ? null : null))
+        return
+      }
       setPanelRect(previous => {
         if (previous === null) return null
         const next = constrainPanel(previous, panelBounds(anchor))

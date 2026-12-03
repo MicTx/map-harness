@@ -95,13 +95,15 @@ test('a credentials/reference-updated event rebuilds the source activation in pl
     const before = initial.catalog.list().sources.find(source => source.id === 'tianditu-img-w')
     assert.equal(before.availability.kind, 'unavailable')
     stored.set('TIANDITU_API_KEY', 'seam-key')
+    const refreshed = Promise.withResolvers()
+    const off = ctx.on('internal/service', (name, value) => {
+      if (name === 'mapSourceService' && value !== undefined && value !== initial) {
+        off()
+        refreshed.resolve(value)
+      }
+    })
     ctx.emit('credentials/reference-updated', 'TIANDITU_API_KEY')
-    let next
-    for (let attempt = 0; attempt < 20 && next === undefined; attempt += 1) {
-      await new Promise(resolve => setTimeout(resolve, 0))
-      const current = ctx.get('mapSourceService', false)
-      if (current !== initial) next = current
-    }
+    const next = await refreshed.promise
     assert.ok(next !== undefined, 'the referenced credential must publish a rebuilt service')
     const after = next.catalog.list().sources.find(source => source.id === 'tianditu-img-w')
     assert.equal(after.availability.kind, 'configured')
@@ -163,6 +165,347 @@ test('sibling sessions fold independently through the same unit', async () => {
     assert.equal(ctx.map.stateOf(b).lastCallId, 'mode-session-b')
   } finally {
     await fiber.dispose()
+    await ctx.fiber.dispose()
+  }
+})
+
+test('fiber disposal awaits all HTTP route disposers before withdrawing services or disposing source/observation registries', async () => {
+  const ctx = await projectionContext()
+  const observationBarrier = Promise.withResolvers()
+  const routeDisposers = []
+  let observationDisposeEntered = false
+  const disposeConn = ctx.reflect.provide('connection', {
+    fetch: {
+      register(route) {
+        const record = { path: route.path, disposed: false }
+        routeDisposers.push(record)
+        return async () => {
+          if (route.path === '/api/map/observation') {
+            observationDisposeEntered = true
+            await observationBarrier.promise
+          }
+          record.disposed = true
+        }
+      },
+    },
+  })
+  const fiber = await ctx.plugin(mapContainerPlugin)
+  try {
+    const obsService = ctx.get('mapObservation', false)
+    const sourceService = ctx.get('mapSourceService', false)
+    let obsSettled = false
+    const obsWait = obsService.waitFor({
+      sessionId: 's-c2-001',
+      callId: 'c-1',
+      requestSeq: 1,
+      revision: 0,
+      expiresAtMs: Date.now() + 60_000,
+      signal: new AbortController().signal,
+      readCurrent: () => ({ request: { callId: 'c-1', requestSeq: 1, revision: 0 }, revision: 0, sources: [], captureAllowed: true }),
+    }).then(outcome => {
+      obsSettled = true
+      return outcome
+    })
+    let disposeDone = false
+    const disposing = fiber.dispose().then(() => { disposeDone = true })
+    for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    assert.equal(observationDisposeEntered, true)
+    assert.equal(disposeDone, false, 'fiber.dispose() must wait for blocked async route disposers')
+    assert.equal(obsSettled, false, 'observation service must not dispose before route disposers settle')
+    assert.equal(ctx.get('mapSourceService', false), sourceService, 'mapSourceService must stay provided until routes settle')
+    observationBarrier.resolve()
+    await disposing
+    assert.equal((await obsWait).status, 'cancelled')
+    assert.equal(ctx.get('mapSourceService', false), undefined)
+    assert.equal(routeDisposers.every(entry => entry.disposed), true)
+    await assert.rejects(sourceService.waybackCatalog(), { code: 'SOURCE_CANCELLED' })
+  } finally {
+    observationBarrier.resolve()
+    disposeConn()
+    await ctx.fiber.dispose()
+  }
+})
+
+test('overlapping credential refreshes keep the newest activation and fiber.dispose mid-refresh leaks no routes', async () => {
+  const ctx = await projectionContext()
+  let registrations = 0
+  const activeRoutes = new Set()
+  const disposeConn = ctx.reflect.provide('connection', {
+    fetch: {
+      register(route) {
+        registrations += 1
+        activeRoutes.add(route.path)
+        return async () => { activeRoutes.delete(route.path) }
+      },
+    },
+  })
+  let resolveCount = 0
+  const firstEntered = Promise.withResolvers()
+  const firstGate = Promise.withResolvers()
+  const secondEntered = Promise.withResolvers()
+  const secondGate = Promise.withResolvers()
+  const thirdEntered = Promise.withResolvers()
+  const thirdGate = Promise.withResolvers()
+  const disposeCreds = ctx.reflect.provide('credentials', {
+    resolve: async () => {
+      resolveCount += 1
+      const index = resolveCount
+      if (index === 1) return undefined
+      if (index === 2) {
+        firstEntered.resolve()
+        await firstGate.promise
+        return { value: 'old-key' }
+      }
+      if (index === 3) {
+        secondEntered.resolve()
+        await secondGate.promise
+        return { value: 'new-key' }
+      }
+      thirdEntered.resolve()
+      await thirdGate.promise
+      return { value: 'late-key' }
+    },
+  })
+  const config = {
+    sources: { credentials: { tianditu: { type: 'query', parameter: 'tk', env: 'TIANDITU_API_KEY' } } },
+  }
+  const fiber = await ctx.plugin(mapContainerPlugin, config)
+  try {
+    const initial = ctx.get('mapSourceService', false)
+    const published = []
+    const firstPublished = Promise.withResolvers()
+    ctx.on('internal/service', (name, value) => {
+      if (name === 'mapSourceService' && value !== undefined && value !== initial) {
+        published.push(value)
+        firstPublished.resolve(value)
+      }
+    })
+    ctx.emit('credentials/reference-updated', 'TIANDITU_API_KEY')
+    await firstEntered.promise
+    ctx.emit('credentials/reference-updated', 'TIANDITU_API_KEY')
+    await secondEntered.promise
+    secondGate.resolve()
+    const winner = await firstPublished.promise
+    assert.notEqual(winner, initial)
+    assert.equal(published.length, 1)
+    firstGate.resolve()
+    for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    assert.equal(ctx.get('mapSourceService', false), winner, 'stale slower refresh must not overwrite newer service')
+    assert.equal(published.length, 1)
+
+    // Mid-refresh disposal must wait for the in-flight refresh and register zero new routes.
+    const registrationsBeforeDispose = registrations
+    ctx.emit('credentials/reference-updated', 'TIANDITU_API_KEY')
+    await thirdEntered.promise
+    let disposeDone = false
+    const disposing = fiber.dispose().then(() => { disposeDone = true })
+    for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    assert.equal(disposeDone, false)
+    thirdGate.resolve()
+    await disposing
+    assert.equal(registrations, registrationsBeforeDispose, 'mid-refresh teardown must not register new routes')
+    assert.equal(activeRoutes.size, 0, 'all routes must be torn down after disposal')
+  } finally {
+    firstGate.resolve()
+    secondGate.resolve()
+    thirdGate.resolve()
+    disposeCreds()
+    disposeConn()
+    await ctx.fiber.dispose()
+  }
+})
+
+test('connection replacement during refreshSourcesForCredential prevRouteDispose leaks zero routes on either connection', async () => {
+  const ctx = await projectionContext()
+  const c1Routes = new Set()
+  const c2Routes = new Set()
+  const catalogDisposeEntered = Promise.withResolvers()
+  const disposeBarrier = Promise.withResolvers()
+  let armCatalogBarrier = false
+  const c1 = {
+    fetch: {
+      register(route) {
+        c1Routes.add(route.path)
+        return async () => {
+          if (armCatalogBarrier && route.path === '/api/map/sources/catalog') {
+            armCatalogBarrier = false
+            catalogDisposeEntered.resolve()
+            await disposeBarrier.promise
+          }
+          c1Routes.delete(route.path)
+        }
+      },
+    },
+  }
+  const c2 = {
+    fetch: {
+      register(route) {
+        c2Routes.add(route.path)
+        return async () => {
+          c2Routes.delete(route.path)
+        }
+      },
+    },
+  }
+  const disposeConn = ctx.reflect.provide('connection', c1)
+  const disposeCtrl = ctx.reflect.provide('sessionController', { projections: async () => null })
+  let resolveCalls = 0
+  const disposeCreds = ctx.reflect.provide('credentials', {
+    resolve: async () => {
+      resolveCalls += 1
+      return resolveCalls === 1 ? undefined : { value: 'seam-key' }
+    },
+  })
+  const config = {
+    sources: { credentials: { tianditu: { type: 'query', parameter: 'tk', env: 'TIANDITU_API_KEY' } } },
+  }
+  const fiber = await ctx.plugin(mapContainerPlugin, config)
+  try {
+    const initial = ctx.get('mapSourceService', false)
+    assert.equal(c1Routes.has('/api/map/sources/catalog'), true)
+    armCatalogBarrier = true
+    const servicePublished = Promise.withResolvers()
+    const offService = ctx.on('internal/service', (name, value) => {
+      if (name === 'mapSourceService' && value !== undefined && value !== initial) {
+        offService()
+        servicePublished.resolve(value)
+      }
+    })
+    ctx.emit('credentials/reference-updated', 'TIANDITU_API_KEY')
+    await catalogDisposeEntered.promise
+    ctx.reflect.set('connection', c2)
+    ctx.reflect.notify(['connection'])
+    disposeBarrier.resolve()
+    const nextService = await servicePublished.promise
+    assert.notEqual(nextService, initial)
+    await fiber.dispose()
+    assert.equal(c1Routes.size, 0, 'all routes on c1 must be disposed')
+    assert.equal(c2Routes.size, 0, 'all routes on c2 must be disposed without leaking source routes')
+  } finally {
+    disposeBarrier.resolve()
+    disposeCreds()
+    disposeCtrl()
+    disposeConn()
+    await ctx.fiber.dispose()
+  }
+})
+
+test('superseded refresh whose successor throws in buildSourceServices retains active source routes', async () => {
+  const ctx = await projectionContext()
+  const c1Routes = new Set()
+  const catalogDisposeEntered = Promise.withResolvers()
+  const disposeBarrier = Promise.withResolvers()
+  let restoredResolve
+  let armCatalogBarrier = false
+  let watchRestore = false
+  const c1 = {
+    fetch: {
+      register(route) {
+        c1Routes.add(route.path)
+        if (watchRestore && route.path === '/api/map/sources/catalog') {
+          watchRestore = false
+          restoredResolve?.()
+        }
+        return async () => {
+          if (armCatalogBarrier && route.path === '/api/map/sources/catalog') {
+            armCatalogBarrier = false
+            catalogDisposeEntered.resolve()
+            await disposeBarrier.promise
+          }
+          c1Routes.delete(route.path)
+        }
+      },
+    },
+  }
+  const disposeConn = ctx.reflect.provide('connection', c1)
+  const disposeCtrl = ctx.reflect.provide('sessionController', { projections: async () => null })
+  let resolveCalls = 0
+  const secondResolveEntered = Promise.withResolvers()
+  const disposeCreds = ctx.reflect.provide('credentials', {
+    resolve: async () => {
+      resolveCalls += 1
+      if (resolveCalls === 1) return undefined
+      if (resolveCalls === 2) return { value: 'key-1' }
+      secondResolveEntered.resolve()
+      throw new Error('transient credential store failure')
+    },
+  })
+  const config = {
+    sources: { credentials: { tianditu: { type: 'query', parameter: 'tk', env: 'TIANDITU_API_KEY' } } },
+  }
+  const fiber = await ctx.plugin(mapContainerPlugin, config)
+  try {
+    armCatalogBarrier = true
+    ctx.emit('credentials/reference-updated', 'TIANDITU_API_KEY')
+    await catalogDisposeEntered.promise
+    ctx.emit('credentials/reference-updated', 'TIANDITU_API_KEY')
+    await secondResolveEntered.promise
+    const restored = Promise.withResolvers()
+    restoredResolve = restored.resolve
+    watchRestore = true
+    disposeBarrier.resolve()
+    await restored.promise
+    for (const path of ['/api/map/sources/catalog', '/api/map/sources/render', '/api/map/sources/resource', '/api/map/wayback', '/api/map/wayback/admit']) {
+      assert.equal(c1Routes.has(path), true, `retained source service must keep ${path} registered`)
+    }
+    await fiber.dispose()
+    assert.equal(c1Routes.size, 0)
+  } finally {
+    disposeBarrier.resolve()
+    disposeCreds()
+    disposeCtrl()
+    disposeConn()
+    await ctx.fiber.dispose()
+  }
+})
+
+test('fiber.dispose awaits in-flight async disposers from prior connection swaps before settling', async () => {
+  const ctx = await projectionContext()
+  const c1Routes = new Set()
+  const c2Routes = new Set()
+  const obsDisposeEntered = Promise.withResolvers()
+  const obsBarrier = Promise.withResolvers()
+  const c1 = {
+    fetch: {
+      register(route) {
+        c1Routes.add(route.path)
+        return async () => {
+          if (route.path === '/api/map/observation') {
+            obsDisposeEntered.resolve()
+            await obsBarrier.promise
+          }
+          c1Routes.delete(route.path)
+        }
+      },
+    },
+  }
+  const c2 = {
+    fetch: {
+      register(route) {
+        c2Routes.add(route.path)
+        return async () => {
+          c2Routes.delete(route.path)
+        }
+      },
+    },
+  }
+  const disposeConn = ctx.reflect.provide('connection', c1)
+  const fiber = await ctx.plugin(mapContainerPlugin)
+  try {
+    ctx.reflect.set('connection', c2)
+    ctx.reflect.notify(['connection'])
+    await obsDisposeEntered.promise
+    let disposeDone = false
+    const disposing = fiber.dispose().then(() => { disposeDone = true })
+    for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    assert.equal(disposeDone, false, 'fiber.dispose() must await async disposers started by earlier connection swaps')
+    obsBarrier.resolve()
+    await disposing
+    assert.equal(c1Routes.size, 0)
+    assert.equal(c2Routes.size, 0)
+  } finally {
+    obsBarrier.resolve()
+    disposeConn()
     await ctx.fiber.dispose()
   }
 })

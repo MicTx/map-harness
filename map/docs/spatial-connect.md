@@ -1,6 +1,6 @@
 # 外部数据连接与在线空间检索
 
-English page: see [../README.md](../README.md). `spatialConnect` 验证 PostGIS、对象存储和 COG 连接，并提供受界只读 DuckDB 本地导入（`importReadOnly` / `importReadOnlyWithDuckDb`，仅读取本地 GeoJSON/Parquet 不可变发布进会话目录，拦截 symlink/目录穿越/DDL-DML）；独立的 `spatialSearch` 服务按需读取天地图数据，由 `catalog_register.online` 负责不可变登记，不做驻留同步；同一行还声明建筑足迹源 `footprints`，供 `map_refine_aoi` 用真实建筑轮廓细化 AOI（缺省为公共 OSM Overpass，`null` 关闭）。
+English summary lives in the slot row in [../README.md](../README.md); this page is the Chinese normative contract for `spatialConnect` and `spatialSearch`. `spatialConnect` 验证 PostGIS、对象存储和 COG 连接，并提供受界只读 DuckDB 本地导入（`importReadOnly` / `importReadOnlyWithDuckDb`，仅读取本地 GeoJSON/Parquet 不可变发布进会话目录，拦截 symlink/目录穿越/DDL-DML）；独立的 `spatialSearch` 服务按需读取天地图数据，由 `catalog_register.online` 负责不可变登记，不做驻留同步；同一行还声明建筑足迹源 `footprints`，供 `map_refine_aoi` 用真实建筑轮廓细化 AOI（缺省为公共 OSM Overpass，`null` 关闭）。
 
 ## 1. 连接验证边界
 

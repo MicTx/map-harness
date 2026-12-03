@@ -407,3 +407,63 @@ test('the evidence tables stay bounded and name the truncation', async () => {
   const evidence = await computeAutocorrelation(units, spec)
   assert.ok(evidence.local.length <= MAX_EVIDENCE_ROWS)
 })
+
+test('island exclusion recomputes mean, variance, randomizationSd, and constant-field check over kept units only', async () => {
+  const gradient = [10, 10, 10, 5, 5, 5, 1, 1, 1]
+  const withIsland = autocorrSpec(gradient, QUEEN_BAND)
+  withIsland.units.push({ id: 'island-outlier', coordinates: [30, 30], value: 1000 })
+  const evidence = await computeAutocorrelation(withIsland.units, withIsland.spec)
+  assert.equal(evidence.status, 'succeeded')
+  assert.equal(evidence.weights.islandCount, 1)
+  assert.equal(evidence.validCount, 10)
+  // Moran's I and randomizationSd must match the 9 kept units exactly (unaffected by island's 1000).
+  const baseRun = autocorrSpec(gradient, QUEEN_BAND)
+  const baseEvidence = await computeAutocorrelation(baseRun.units, baseRun.spec)
+  assert.ok(Math.abs(evidence.moranI - baseEvidence.moranI) < 1e-12)
+  assert.ok(Math.abs(evidence.randomizationSd - baseEvidence.randomizationSd) < 1e-12)
+  assert.ok(Math.abs(evidence.local[0].localI - baseEvidence.local[0].localI) < 1e-12)
+
+  // Hotspot must also match the 9 kept units when an outlier island is present.
+  const hotWithIsland = await computeHotspot(withIsland.units, withIsland.spec)
+  const hotBase = await computeHotspot(baseRun.units, baseRun.spec)
+  assert.ok(Math.abs(hotWithIsland.rows[0].giStarZ - hotBase.rows[0].giStarZ) < 1e-12)
+
+  // If the island supplied the only variance, kept units are constant -> constant-field.
+  const constKept = autocorrSpec([5, 5, 5, 5, 5, 5, 5, 5, 5], QUEEN_BAND)
+  constKept.units.push({ id: 'island-var', coordinates: [30, 30], value: 99 })
+  const constAuto = await computeAutocorrelation(constKept.units, constKept.spec)
+  assert.equal(constAuto.status, 'not_applicable')
+  assert.equal(constAuto.notApplicableReason, 'constant-field')
+  const constHot = await computeHotspot(constKept.units, constKept.spec)
+  assert.equal(constHot.status, 'not_applicable')
+  assert.equal(constHot.notApplicableReason, 'constant-field')
+})
+
+test('zonal rate uses paired denominators only, preserves NaN-only zones, and rejects non-finite coordinates', async () => {
+  const units = [
+    { id: 'a1', coordinates: [116, 39], value: 10, denominator: 2, zone: 'A' },
+    { id: 'a2', coordinates: [116.01, 39], value: 100, zone: 'A' }, // missing denominator: excluded from rate numerator
+    { id: 'nan-only', coordinates: [116.02, 39], value: Number.NaN, zone: 'B' },
+    { id: 'bad-coord', coordinates: [Number.NaN, 39], value: 5, zone: 'A' },
+  ]
+  const evidence = await computeZonal(units, {
+    goalRevision: 1,
+    resourceRef: 'res-units@v1',
+    field: 'value',
+    denominatorField: 'denominator',
+    zoneField: 'zone',
+    methodVersion: STATS_METHOD_VERSION,
+  })
+  assert.equal(evidence.status, 'partial')
+  assert.equal(evidence.validCount, 2)
+  const zoneA = evidence.zones.find(z => z.zone === 'A')
+  assert.equal(zoneA.sum, 110)
+  assert.equal(zoneA.rate, 5) // 10 / 2, NOT 110 / 2
+  assert.equal(zoneA.weightedMean, 10)
+  const zoneB = evidence.zones.find(z => z.zone === 'B')
+  assert.ok(zoneB, 'NaN-only zone stays visible')
+  assert.equal(zoneB.validCount, 0)
+  assert.equal(zoneB.missingCount, 1)
+  assert.equal(zoneB.mean, null)
+  assert.ok(evidence.diagnostics.some(d => d.code === 'observation-invalid' && d.unitId === 'bad-coord'))
+})

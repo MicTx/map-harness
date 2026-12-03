@@ -360,3 +360,70 @@ test('construction validates loudly: empty key and oversized lattices refuse', (
     (error) => error instanceof AccessibilityError && error.code === 'ACCESS_INVALID_INPUT',
   )
 })
+
+test('amap redacts apiKey echoed in infocode/info and validates readPois pagination bounds', async () => {
+  const provider = createAmapNetworkProvider({
+    apiKey: FIXTURE_KEY,
+    apiKeyEnv: 'AMAP_API_KEY',
+    bbox: BBOX,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ status: '0', infocode: `err-${FIXTURE_KEY}`, info: `bad key ${FIXTURE_KEY}` }),
+    }),
+  })
+  await assert.rejects(
+    () => provider.route(BEIJING_A, BEIJING_B, { mode: 'walk', slice: 'midday' }),
+    (error) => error instanceof AccessibilityError && !error.message.includes(FIXTURE_KEY) && error.message.includes('[redacted]'),
+  )
+  for (const bad of [{ page: -1, pageSize: 10 }, { page: 0, pageSize: 0 }, { page: 0, pageSize: 26 }, { page: 0.5, pageSize: 10 }]) {
+    await assert.rejects(
+      () => provider.readPois(BBOX, bad),
+      (error) => error instanceof AccessibilityError && error.code === 'ACCESS_INVALID_INPUT',
+    )
+  }
+})
+
+test('amap scrubs apiKey when fetchImpl rejects with request URL or AbortError', async () => {
+  const secret = 'amap+secret/leak=777'
+  const encoded = encodeURIComponent(secret)
+  const transportReject = createAmapNetworkProvider({
+    apiKey: secret,
+    apiKeyEnv: 'AMAP_API_KEY',
+    bbox: BBOX,
+    fetchImpl: async (url) => {
+      throw Object.assign(new Error(`connect ECONNREFUSED ${url}`), { cause: new Error(`cause ${url}`) })
+    },
+  })
+  await assert.rejects(
+    () => transportReject.route(BEIJING_A, BEIJING_B, { mode: 'drive', slice: 'midday' }),
+    (error) => error instanceof AccessibilityError
+      && error.code === 'TEMPORARILY_UNAVAILABLE'
+      && !error.message.includes(secret)
+      && !error.message.includes(encoded)
+      && !(error.stack ?? '').includes(secret)
+      && !(error.stack ?? '').includes(encoded)
+      && error.cause === undefined,
+  )
+
+  const controller = new AbortController()
+  const abortReject = createAmapNetworkProvider({
+    apiKey: secret,
+    apiKeyEnv: 'AMAP_API_KEY',
+    bbox: BBOX,
+    fetchImpl: async (url) => {
+      controller.abort()
+      throw Object.assign(new Error(`Aborted ${url}`), { name: 'AbortError', cause: new Error(`cause ${url}`) })
+    },
+  })
+  await assert.rejects(
+    () => abortReject.route(BEIJING_A, BEIJING_B, { mode: 'drive', slice: 'midday', signal: controller.signal }),
+    (error) => error instanceof Error
+      && error.name === 'AbortError'
+      && !error.message.includes(secret)
+      && !error.message.includes(encoded)
+      && !(error.stack ?? '').includes(secret)
+      && !(error.stack ?? '').includes(encoded)
+      && error.cause === undefined,
+  )
+})

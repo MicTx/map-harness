@@ -68,7 +68,7 @@ export const PERF_CALIBRATION_SPEC: readonly PerfCalibrationSectionSpec[] = [
 ] as const
 
 /** Digest of the frozen calibration work product, checked by the probe runner. */
-export const PERF_CALIBRATION_WORK_DIGEST = '93a47d568e1447f88b56f31fc5d9e8b050c34107436b442f14ed178f078d75ea'
+export const PERF_CALIBRATION_WORK_DIGEST = '87a20c135d871ab1d07ce3789bfa94b291ae7c8d93c82136423fd9b8547c0c78'
 
 // -- segment vocabulary -------------------------------------------------------
 
@@ -433,7 +433,7 @@ export type PerfIssueCode =
  */
 export function validatePerfWorkload(workload: unknown): PerfIssue[] {
   const issues: PerfIssue[] = []
-  if (typeof workload !== 'object' || workload === null) {
+  if (typeof workload !== 'object' || workload === null || Array.isArray(workload)) {
     return [{ field: 'workload', code: 'workload-required', message: 'the workload must be an object' }]
   }
   const record = workload as Partial<PerfWorkload>
@@ -454,7 +454,7 @@ export function validatePerfWorkload(workload: unknown): PerfIssue[] {
  */
 export function validatePerfBudgets(budgets: unknown): PerfIssue[] {
   const issues: PerfIssue[] = []
-  if (typeof budgets !== 'object' || budgets === null) {
+  if (typeof budgets !== 'object' || budgets === null || Array.isArray(budgets)) {
     return [{ field: 'budgets', code: 'budgets-required', message: 'the budgets must be an object' }]
   }
   const record = budgets as Partial<PerfHardBudgets>
@@ -481,6 +481,19 @@ function intBound(issues: PerfIssue[], field: string, value: unknown, min: numbe
   }
 }
 
+function canonicalizeJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalizeJson)
+  if (typeof value === 'object' && value !== null) {
+    const record = value as Record<string, unknown>
+    const out: Record<string, unknown> = {}
+    for (const key of Object.keys(record).sort()) {
+      if (record[key] !== undefined) out[key] = canonicalizeJson(record[key])
+    }
+    return out
+  }
+  return value
+}
+
 /**
  * The canonical digest of one plain-JSON value — the identity a report or
  * baseline pins.
@@ -488,10 +501,14 @@ function intBound(issues: PerfIssue[], field: string, value: unknown, min: numbe
  * @returns a sha256 hex digest of the canonical JSON form.
  */
 export function perfDigestOf(value: unknown): string {
-  return createHash('sha256').update(JSON.stringify(value) ?? 'null', 'utf8').digest('hex')
+  return createHash('sha256').update(JSON.stringify(canonicalizeJson(value)) ?? 'null', 'utf8').digest('hex')
 }
 
-/** Render one issue list the way every refusal message names its reasons. */
+/**
+ * Render one issue list the way every refusal message names its reasons.
+ * @param issues - validation issues returned by a contract validator.
+ * @returns semicolon-separated summary naming each field and code.
+ */
 export function renderPerfIssues(issues: readonly PerfIssue[]): string {
   return issues.map(issue => `${issue.field} (${issue.code})`).join('; ')
 }

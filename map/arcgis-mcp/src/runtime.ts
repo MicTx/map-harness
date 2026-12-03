@@ -90,7 +90,7 @@ export async function createArcgisMcpRuntime(
   options: ArcgisMcpRuntimeOptions = {},
 ): Promise<ArcgisMcpRuntime> {
   const bindings = new Map<string, ToolExecution>()
-  const inFlight = new Set<Promise<CallToolResult>>()
+  const inFlight = new Set<Promise<unknown>>()
   const lifecycle = new AbortController()
   let disposed = false
   let disposal: Promise<void> | undefined
@@ -155,7 +155,7 @@ export async function createArcgisMcpRuntime(
         const latencyMs = Number(process.hrtime.bigint() - startedAt) / 1e6
         try {
           options.onCallTelemetry?.({ toolName: name, outcome: result.isError ? 'failed' : 'succeeded', latencyMs })
-        } catch {
+        } catch (_telemetryError: unknown) {
           // Telemetry errors never interrupt MCP tool responses.
         }
         return result
@@ -168,7 +168,7 @@ export async function createArcgisMcpRuntime(
             latencyMs,
             code: error instanceof Error ? error.name : 'Error',
           })
-        } catch {
+        } catch (_telemetryError: unknown) {
           // Ignore telemetry reporter errors.
         }
         throw error
@@ -198,11 +198,22 @@ export async function createArcgisMcpRuntime(
     if (errors.length > 0) throw new AggregateError(errors, 'ArcGIS MCP transport disposal failed')
   }
 
+  async function trackResourceCall<T>(run: () => Promise<T>): Promise<T> {
+    if (disposed) throw new Error('ArcGIS MCP provider is disposed')
+    const op = run()
+    inFlight.add(op)
+    try {
+      return await op
+    } finally {
+      inFlight.delete(op)
+    }
+  }
+
   return {
     service,
     mcpApps,
-    listResources: () => client.listResources(),
-    readResource: (uri: string) => client.readResource({ uri }),
+    listResources: () => trackResourceCall(() => client.listResources(undefined, { signal: lifecycle.signal })),
+    readResource: (uri: string) => trackResourceCall(() => client.readResource({ uri }, { signal: lifecycle.signal })),
     dispose: () => disposal ??= disposeRuntime(),
   }
 }

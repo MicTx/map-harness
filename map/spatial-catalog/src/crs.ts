@@ -21,7 +21,11 @@ export const SUPPORTED_DISPLAY_WKIDS: ReadonlySet<number> = new Set([
   ...Array.from({ length: 21 }, (_, index) => 4534 + index),
 ])
 
-/** Whether one integer WKID is accepted by the map view protocol. */
+/**
+ * Whether one integer WKID is accepted by the map view protocol.
+ * @param wkid - candidate spatial reference WKID.
+ * @returns `true` when the WKID is supported for display.
+ */
 export function isSupportedDisplayWkid(wkid: number): boolean {
   return Number.isInteger(wkid) && SUPPORTED_DISPLAY_WKIDS.has(wkid)
 }
@@ -32,6 +36,7 @@ export type CoordinateConvention = 'wgs84-geographic' | 'projected-grid'
 /**
  * Whether one declared CRS label belongs to the WGS84 geographic family.
  * @param crs - declared source CRS label.
+ * @returns `true` when the CRS belongs to the WGS84 geographic family.
  */
 export function isWgs84FamilyCrs(crs: string): boolean {
   return WGS84_FAMILY.has(crs.trim().toUpperCase())
@@ -40,6 +45,7 @@ export function isWgs84FamilyCrs(crs: string): boolean {
 /**
  * The coordinate convention one declared CRS implies.
  * @param crs - declared source CRS label.
+ * @returns the coordinate convention label for the CRS.
  */
 export function coordinateConventionOf(crs: string): CoordinateConvention {
   return isWgs84FamilyCrs(crs) ? 'wgs84-geographic' : 'projected-grid'
@@ -52,6 +58,7 @@ export function coordinateConventionOf(crs: string): CoordinateConvention {
  * transform identity, while the actual definition text stays derivable from
  * the recorded native CRS.
  * @param nativeCrs - the resource version's declared native CRS.
+ * @returns transform identity string (`identity` or `proj4:<hash12>`).
  */
 export function transformVersionOf(nativeCrs: string): string {
   return isWgs84FamilyCrs(nativeCrs) ? 'identity' : `proj4:${sha256Hex(nativeCrs.trim()).slice(0, 12)}`

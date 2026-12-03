@@ -77,7 +77,11 @@ export class ObsMetrics {
 
   /** @param options - `capacity` bounds the total series count (default 1024). */
   constructor(options: { capacity?: number } = {}) {
-    this.capacity = options.capacity ?? DEFAULT_OBS_CAPACITY
+    const capacity = options.capacity ?? DEFAULT_OBS_CAPACITY
+    if (!Number.isInteger(capacity) || capacity < 1) {
+      throw new Error(`metrics capacity must be a positive integer, got ${String(options.capacity)}`)
+    }
+    this.capacity = capacity
   }
 
   /** Observation values dropped past the capacity (exact, never silent). */
@@ -201,7 +205,10 @@ export class ObsMetrics {
     this.counter('obs_telemetry_dropped_total', { kind }, by)
   }
 
-  /** The snapshot: counters, observation percentiles, gauges, drop health. */
+  /**
+   * The snapshot: counters, observation percentiles, gauges, drop health.
+   * @returns the immutable metrics snapshot across all series.
+   */
   snapshot(): ObsMetricsSnapshot {
     const counters = [...this.counters.values()]
       .map(series => ({ name: series.name, labels: series.labels, count: series.count }))
@@ -232,12 +239,22 @@ export class ObsMetrics {
     }
   }
 
-  /** The current value of one counter series, or 0 when never touched. */
+  /**
+   * The current value of one counter series, or 0 when never touched.
+   * @param name - the closed counter metric name.
+   * @param labels - the metric's closed label values.
+   * @returns the current counter value, or 0 if unrecorded.
+   */
   counterValue(name: ObsMetricName, labels: ObsMetricLabels = {}): number {
     return this.counters.get(seriesKey(name, labels))?.count ?? 0
   }
 
-  /** The observation count of one series, or 0 when never touched. */
+  /**
+   * The observation count of one series, or 0 when never touched.
+   * @param name - the closed observation metric name.
+   * @param labels - the metric's closed label values.
+   * @returns the number of recorded observations, or 0 if unrecorded.
+   */
   observationCount(name: ObsObservationName, labels: ObsMetricLabels): number {
     return this.observationSeries.get(seriesKey(name, labels))?.values.length ?? 0
   }

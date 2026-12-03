@@ -141,3 +141,10 @@ test('the export manifest freezes the revisions it was given and digests stably'
   assert.equal(measureValueOf({ score: 3 }, style), 3)
   assert.equal(countClasses(style, [3]).counts[0], 1)
 })
+
+test('attributeRowsOf serializes boolean, bigint, and object properties without [object Object]', () => {
+  const { rows } = attributeRowsOf([
+    { id: 'r1', properties: { flag: true, count: 42n, meta: { k: 'v' }, sym: Symbol('s') } },
+  ], ['flag', 'count', 'meta', 'sym'])
+  assert.deepEqual(rows[0].values, ['true', '42', '{"k":"v"}', null])
+})

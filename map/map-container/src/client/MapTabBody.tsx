@@ -1,11 +1,12 @@
 /** The Session's retained ArcGIS canvas, left panel rail, and workbench, driven by its durable mapContainer projection. */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { BrowserStorage } from '@deepseek-ai/dsh-client-store'
 import type { WaybackCatalogOwner } from './wayback-catalog.ts'
 import type { GeoJsonFeatureCollection, MapContainerState, MapLayerDataRef, MapViewRecord } from '../registry.ts'
 import { wireToState, type MapContainerWire } from './state.ts'
-import { sharedLayerDataCache } from './layer-data-cache.ts'
+import { sharedLayerDataCache, type LayerDataCache } from './layer-data-cache.ts'
+import { randomUuid } from './uuid.ts'
 import type { MapOccurrence, MapImageUrl } from './face.ts'
 import type { PanelSubmit } from './gesture-submit.ts'
 import { submitViewport, type ViewportSubmit } from './viewport-submit.ts'
@@ -33,6 +34,8 @@ export type MapTabBodyProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLoca
   readonly browserStorage?: BrowserStorage
   /** Plugin-owned Wayback release catalog, handed to the panel only after the map is mounted. */
   readonly waybackCatalog?: WaybackCatalogOwner
+  /** Context-scoped externalized layer cache supplied by the client plugin; defaults to {@link sharedLayerDataCache}. */
+  readonly layerDataCache?: LayerDataCache
 }
 
 /**
@@ -43,34 +46,42 @@ export type MapTabBodyProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLoca
  * @param props - sidebar occurrence plus the projection and locale kits.
  * @returns the map surface.
  */
-export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, t, viewportSubmit, panelSubmit, changeSubmit, imageUrl, browserStorage, waybackCatalog }: MapTabBodyProps): ReactNode {
+export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, t, viewportSubmit, panelSubmit, changeSubmit, imageUrl, browserStorage, waybackCatalog, layerDataCache }: MapTabBodyProps): ReactNode {
   const { tab } = useTabInfo()
   const holder = useRef<HTMLDivElement | null>(null)
   const wire = useProjection('mapContainer')
   const interaction = wire?.interaction
+  const cache = layerDataCache ?? sharedLayerDataCache
   const [hydratedData, setHydratedData] = useState<ReadonlyMap<string, GeoJsonFeatureCollection>>(() => new Map())
-  const [hydrationError, setHydrationError] = useState(false)
+  const [failedHydrationKeys, setFailedHydrationKeys] = useState<ReadonlySet<string>>(() => new Set())
+  const hydrationError = failedHydrationKeys.size > 0
+  const [hydrationAttempt, setHydrationAttempt] = useState(0)
   const effectiveWire = useMemo<MapContainerWire | undefined>(() => {
     if (wire === undefined) return undefined
     let changed = false
     const layers = wire.layers.map(layer => {
       if (layer.data !== undefined || layer.dataRef === undefined) return layer
       const key = `${layer.dataRef.ref}:${layer.dataRef.digest}`
-      const cached = sharedLayerDataCache.getCached(layer.dataRef) ?? hydratedData.get(key)
+      const cached = cache.getCached(layer.dataRef) ?? hydratedData.get(key)
       if (cached === undefined) return layer
       changed = true
       return { ...layer, data: cached }
     })
     return changed ? { ...wire, layers } : wire
-  }, [wire, hydratedData])
+  }, [wire, hydratedData, cache])
   const [controlError, setControlError] = useState(false)
   const [sourceFailure, setSourceFailure] = useState<'error' | 'retrying' | null>(null)
   const [compactPanels, setCompactPanels] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
+  const [attributionHeight, setAttributionHeight] = useState<number | null>(null)
   const panelTouched = useRef(false)
   // SDK loading may outlast several projection updates.
   const wireRef = useRef<MapContainerWire | undefined>(effectiveWire)
   wireRef.current = effectiveWire
+  const tRef = useRef(t)
+  tRef.current = t
+  const viewportSubmitRef = useRef(viewportSubmit)
+  viewportSubmitRef.current = viewportSubmit
 
   const pendingExternalized = useMemo<readonly MapLayerDataRef[]>(() => {
     if (wire === undefined) return []
@@ -86,17 +97,46 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
 
   useEffect(() => {
     if (pendingExternalizedKey === '') {
-      setHydrationError(false)
+      setFailedHydrationKeys(prev => (prev.size === 0 ? prev : new Set()))
       return
     }
     const pending = pendingExternalizedRef.current
+    const keyOf = (ref: MapLayerDataRef): string => `${sessionId}:${ref.ref}:${ref.digest}`
+    const activeKeys = new Set(pending.map(keyOf))
+    setFailedHydrationKeys(prev => {
+      if (prev.size === 0) return prev
+      let changed = false
+      const next = new Set<string>()
+      for (const existing of prev) {
+        if (activeKeys.has(existing)) next.add(existing)
+        else changed = true
+      }
+      return changed ? next : prev
+    })
+    const clearFailure = (failureKey: string): void => {
+      setFailedHydrationKeys(prev => {
+        if (!prev.has(failureKey)) return prev
+        const next = new Set(prev)
+        next.delete(failureKey)
+        return next
+      })
+    }
+    const markFailure = (failureKey: string): void => {
+      setFailedHydrationKeys(prev => {
+        if (prev.has(failureKey)) return prev
+        const next = new Set(prev)
+        next.add(failureKey)
+        return next
+      })
+    }
     const controller = new AbortController()
     let active = true
     for (const dataRef of pending) {
       const key = `${dataRef.ref}:${dataRef.digest}`
-      const memCached = sharedLayerDataCache.getCached(dataRef)
+      const failureKey = keyOf(dataRef)
+      const memCached = cache.getCached(dataRef)
       if (memCached !== undefined) {
-        setHydrationError(false)
+        clearFailure(failureKey)
         setHydratedData(prev => {
           if (prev.get(key) === memCached) return prev
           const next = new Map(prev)
@@ -105,9 +145,9 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
         })
         continue
       }
-      void sharedLayerDataCache.load(sessionId, dataRef, controller.signal).then(collection => {
+      void cache.load(sessionId, dataRef, controller.signal).then(collection => {
         if (!active || controller.signal.aborted) return
-        setHydrationError(false)
+        clearFailure(failureKey)
         setHydratedData(prev => {
           if (prev.get(key) === collection) return prev
           const next = new Map(prev)
@@ -116,14 +156,14 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
         })
       }, () => {
         if (!active || controller.signal.aborted) return
-        setHydrationError(true)
+        markFailure(failureKey)
       })
     }
     return () => {
       active = false
       controller.abort()
     }
-  }, [sessionId, pendingExternalizedKey])
+  }, [sessionId, pendingExternalizedKey, hydrationAttempt, cache])
 
   const occurrenceRef = useRef<MapOccurrence | null>(null)
   const changeSubmitRef = useRef(changeSubmit)
@@ -148,18 +188,19 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
     const submit = changeSubmitRef.current
     if (submit === undefined) return Promise.resolve()
     const revision = wireRef.current?.revision ?? 0
-    const change = { op: 'annotation-create', geometry, name: t('panel.annotation.defaultName') } as const
+    const translate = tRef.current
+    const change = { op: 'annotation-create', geometry, name: translate('panel.annotation.defaultName') } as const
     annotationCreateOperationRef.current = annotationOperationOf(
       annotationCreateOperationRef.current,
       revision,
       change,
-      () => globalThis.crypto.randomUUID(),
+      randomUuid,
     )
     const operationId = annotationCreateOperationRef.current.operationId
     return submit({
       sessionId,
       revision,
-      summary: t('panel.annotation.summary.create', { kind: t(`panel.annotation.kind.${kind}` as const) }),
+      summary: translate('panel.annotation.summary.create', { kind: translate(`panel.annotation.kind.${kind}` as const) }),
       change,
       operationId,
     }).then(outcome => {
@@ -171,18 +212,19 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
     const submit = changeSubmitRef.current
     if (submit === undefined) return Promise.resolve()
     const revision = wireRef.current?.revision ?? 0
+    const translate = tRef.current
     const change = { op: 'annotation-update', featureId, expectedUpdatedAt, geometry } as const
     annotationUpdateOperationRef.current = annotationOperationOf(
       annotationUpdateOperationRef.current,
       revision,
       change,
-      () => globalThis.crypto.randomUUID(),
+      randomUuid,
     )
     const operationId = annotationUpdateOperationRef.current.operationId
     return submit({
       sessionId,
       revision,
-      summary: t('panel.annotation.summary.update', { id: featureId }),
+      summary: translate('panel.annotation.summary.update', { id: featureId }),
       change,
       operationId,
     }).then(outcome => {
@@ -197,7 +239,7 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
     void submit({
       sessionId,
       revision: wireRef.current?.revision ?? 0,
-      summary: t('panel.summary.camera'),
+      summary: tRef.current('panel.summary.camera'),
       change: { op: 'set-view', view },
     })
   }
@@ -206,13 +248,6 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
   const viewportController = useRef<AbortController | null>(null)
   const [loadState, setLoadState] = useState<{ readonly kind: 'loading' } | { readonly kind: 'ready' } | { readonly kind: 'error' }>({ kind: 'loading' })
   const stateOf = (): MapContainerState | undefined => wireToState(wireRef.current)
-
-  useEffect(() => {
-    const timer = globalThis.setInterval(() => {
-      setSourceFailure(occurrenceRef.current?.sourceFailure() ?? null)
-    }, 250)
-    return () => globalThis.clearInterval(timer)
-  }, [loadAttempt, sessionId, tab.id])
 
   useEffect(() => {
     const occurrence = occurrenceRef.current
@@ -232,19 +267,20 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
         loadRenderDescriptor: loadMapSourceDescriptor,
         onInspect: inspect,
         onControlError: () => setControlError(true),
+        onSourceFailureChange: setSourceFailure,
         onAnnotationCreate: submitAnnotationCreate,
         onAnnotationUpdate: submitAnnotationUpdate,
         onUserCamera: submitUserCamera,
         labelClusterCopy: count => ({
-          text: t('view.clusterBadge', { n: String(count) }),
-          title: t('view.clusterZoom', { n: String(count) }),
+          text: tRef.current('view.clusterBadge', { n: String(count) }),
+          title: tRef.current('view.clusterZoom', { n: String(count) }),
         }),
         onViewport: snapshot => {
           viewportController.current?.abort()
           const controller = new AbortController()
           viewportController.current = controller
           setLiveViewport(null)
-          void (viewportSubmit ?? submitViewport)(sessionId, snapshot, controller.signal).then(() => {
+          void (viewportSubmitRef.current ?? submitViewport)(sessionId, snapshot, controller.signal).then(() => {
             if (!controller.signal.aborted) setLiveViewport(snapshot)
           }, () => {
             if (!controller.signal.aborted) setLiveViewport(null)
@@ -253,6 +289,7 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
       },
       onReady: occurrence => {
         occurrenceRef.current = occurrence
+        setSourceFailure(occurrence.sourceFailure())
         setLoadState({ kind: 'ready' })
       },
       onError: () => { setLoadState({ kind: 'error' }) },
@@ -261,6 +298,7 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
       viewportController.current?.abort()
       dispose()
       occurrenceRef.current = null
+      setSourceFailure(null)
     }
   }, [loadAttempt, sessionId, tab.id])
 
@@ -322,12 +360,22 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
           {(sourceFailure !== null || hydrationError) && (
             <div data-map-source-error="" role="alert">
               <span>{t(sourceFailure === 'retrying' ? 'view.sourceRetrying' : 'view.sourceError')}</span>
-              <button type="button" onClick={() => { setHydrationError(false); occurrenceOf()?.retrySource() }}>{t('view.retry')}</button>
+              <button type="button" onClick={() => {
+                if (hydrationError) {
+                  setFailedHydrationKeys(prev => (prev.size === 0 ? prev : new Set()))
+                  setHydrationAttempt(attempt => attempt + 1)
+                }
+                occurrenceOf()?.retrySource()
+              }}>{t('view.retry')}</button>
             </div>
           )}
-          <div data-map-rail={compactPanels ? undefined : 'wide'} data-map-overlay-content="">
+          <div
+            data-map-rail={compactPanels ? undefined : 'wide'}
+            data-map-overlay-content=""
+            style={attributionHeight === null ? undefined : ({ '--map-attribution-height': `${attributionHeight}px` } as CSSProperties)}
+          >
             <div data-map-panel-lane="">{panel}</div>
-            <MapboxControls occurrence={occurrenceOf} t={t} />
+            <MapboxControls occurrence={occurrenceOf} t={t} onAttributionHeightChange={setAttributionHeight} />
             {inspection !== null && <FeatureCard inspection={inspection} onClose={closeInspection} t={t} />}
           </div>
         </>

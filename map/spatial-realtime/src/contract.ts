@@ -29,31 +29,37 @@ import { createHash } from 'node:crypto'
  */
 export const REALTIME_METHOD_VERSION = 'spatial-realtime@1'
 
-/** Tumbling window size bounds, milliseconds. */
+/** Minimum tumbling window size, milliseconds. */
 export const MIN_WINDOW_SIZE_MS = 1
+/** Maximum tumbling window size, milliseconds. */
 export const MAX_WINDOW_SIZE_MS = 86_400_000 * 366
 
 /** Allowed-lateness bound, milliseconds (0 = an event-time-ordered source). */
 export const MAX_ALLOWED_LATENESS_MS = MAX_WINDOW_SIZE_MS
 
-/** Deduplication window (distinct event ids retained) bounds. */
+/** Minimum deduplication window (distinct event ids retained). */
 export const MIN_DEDUP_CAPACITY = 1
+/** Maximum deduplication window (distinct event ids retained). */
 export const MAX_DEDUP_CAPACITY = 65_536
 
-/** Intake buffer (admitted, unprocessed events) bounds. */
+/** Minimum intake buffer (admitted, unprocessed events). */
 export const MIN_BUFFER_CAPACITY = 1
+/** Maximum intake buffer (admitted, unprocessed events). */
 export const MAX_BUFFER_CAPACITY = 65_536
 
-/** Processing quota per advance (the slow-consumer bound) bounds. */
+/** Minimum processing quota per advance (the slow-consumer bound). */
 export const MIN_QUOTA_PER_ADVANCE = 1
+/** Maximum processing quota per advance (the slow-consumer bound). */
 export const MAX_QUOTA_PER_ADVANCE = 65_536
 
-/** Open-window state bound: windows opened but not yet closed by the watermark. */
+/** Minimum open-window state bound. */
 export const MIN_MAX_OPEN_WINDOWS = 1
+/** Maximum open-window state bound: windows opened but not yet closed by the watermark. */
 export const MAX_MAX_OPEN_WINDOWS = 4_096
 
-/** Per-window revision-ledger bound (v1 plus bounded late revisions). */
+/** Minimum per-window revision-ledger bound. */
 export const MIN_REVISIONS_PER_WINDOW = 1
+/** Maximum per-window revision-ledger bound (v1 plus bounded late revisions). */
 export const MAX_REVISIONS_PER_WINDOW = 64
 
 /** Scenario wire bounds: one scenario carries at most this many batches… */
@@ -181,7 +187,7 @@ export function validateStreamSpec(spec: unknown): StreamIssue[] {
   return issues
 }
 
-/** Validate one numeric field against an inclusive bound, recording one issue per violation. */
+/** Validate one numeric field against an inclusive integer bound, recording one issue per violation. */
 function boundCheck(
   issues: StreamIssue[],
   field: string,
@@ -190,8 +196,8 @@ function boundCheck(
   max: number,
   code: StreamIssueCode,
 ): void {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
-    issues.push({ field, code, message: `${field} must be a finite number in [${min}, ${max}]` })
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    issues.push({ field, code, message: `${field} must be an integer in [${min}, ${max}]` })
   }
 }
 
@@ -252,7 +258,7 @@ export function parseScenarioCollection(
   if (features.length === 0) {
     return { status: 'refused', issues: [{ field: 'collection.features', code: 'scenario-required', message: 'a scenario resource carries at least one feature' }] }
   }
-  const batches = new Map<number, StreamScenarioBatch>()
+  const batches = new Map<number, StreamEvent[]>()
   const offlineBatches = new Set<number>()
   for (const [index, feature] of features.entries()) {
     const record = feature as {
@@ -263,7 +269,7 @@ export function parseScenarioCollection(
     if (typeof properties !== 'object' || properties === null
       || !Number.isInteger(properties.batch) || (properties.batch as number) < 0) {
       issues.push({ field: `features[${index}].properties.batch`, code: 'event-invalid', message: 'every feature carries a nonnegative integer batch index' })
-      break
+      continue
     }
     const batch = properties.batch as number
     if (properties.offline === true) {
@@ -274,9 +280,9 @@ export function parseScenarioCollection(
     if (typeof geometry !== 'object' || geometry === null || geometry.type !== 'Point'
       || !Array.isArray(geometry.coordinates)) {
       issues.push({ field: `features[${index}].geometry`, code: 'event-invalid', message: 'an event feature is a Point carrying [lon, lat]' })
-      break
+      continue
     }
-    const [lon, lat] = geometry.coordinates as unknown[]
+    const [lon, lat] = geometry.coordinates
     const event: StreamEvent = {
       eventId: typeof properties.event_id === 'string' ? properties.event_id : '',
       eventTimeMs: typeof properties.event_time_ms === 'number' ? properties.event_time_ms : Number.NaN,
@@ -287,11 +293,11 @@ export function parseScenarioCollection(
     const problem = eventProblem(event)
     if (problem !== null) {
       issues.push({ field: `features[${index}]`, code: 'event-invalid', message: problem })
-      break
+      continue
     }
     const existing = batches.get(batch)
-    if (existing === undefined) batches.set(batch, { events: [event] })
-    else (existing.events as StreamEvent[]).push(event)
+    if (existing === undefined) batches.set(batch, [event])
+    else existing.push(event)
   }
   if (issues.length > 0) return { status: 'refused', issues }
   // An offline-only batch (no event features) still counts as a batch.
@@ -308,9 +314,9 @@ export function parseScenarioCollection(
   }
   const scenario: StreamScenario = {
     batches: ordered.map(batch => {
-      if (batches.has(batch)) {
-        const parsed = batches.get(batch) as StreamScenarioBatch
-        return offlineBatches.has(batch) ? { offline: true, events: parsed.events } : parsed
+      const events = batches.get(batch)
+      if (events !== undefined) {
+        return offlineBatches.has(batch) ? { offline: true, events } : { events }
       }
       return { offline: true, events: [] }
     }),
@@ -340,7 +346,7 @@ export function validateStreamScenario(scenario: unknown): StreamIssue[] {
   for (const [index, batch] of batches.entries()) {
     if (typeof batch !== 'object' || batch === null || !Array.isArray(batch.events)) {
       issues.push({ field: `scenario.batches[${index}]`, code: 'scenario-required', message: 'each batch is an object with an events array' })
-      return issues
+      continue
     }
     if (batch.events.length > MAX_SCENARIO_BATCH_EVENTS) {
       issues.push({
@@ -348,21 +354,23 @@ export function validateStreamScenario(scenario: unknown): StreamIssue[] {
         code: 'scenario-batch-events-bound',
         message: `each batch carries at most ${MAX_SCENARIO_BATCH_EVENTS} events`,
       })
-      return issues
+      continue
     }
     for (const [at, event] of batch.events.entries()) {
       const problem = eventProblem(event)
       if (problem !== null) {
         issues.push({ field: `scenario.batches[${index}].events[${at}]`, code: 'event-invalid', message: problem })
-        break
       }
     }
-    if (issues.length > 0) break
   }
   return issues
 }
 
-/** One human-readable reason a wire event is invalid, or `null` when it is well-formed. */
+/**
+ * One human-readable reason a wire event is invalid, or `null` when it is well-formed.
+ * @param event - candidate wire event object.
+ * @returns diagnostic reason string, or `null` when valid.
+ */
 export function eventProblem(event: unknown): string | null {
   if (typeof event !== 'object' || event === null) return 'an event must be an object'
   const candidate = event as Partial<StreamEvent>

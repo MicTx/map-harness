@@ -497,3 +497,33 @@ test('two-period imagery sources include the fixed early release and visible def
   assert.equal(sources[2].attribution, '© 高德地图')
   assert.equal(hasUnverified, true, 'the default AMap labels retain their unverified classification')
 })
+
+test('runCaptureTransaction suppresses unhandled rejection from a slow rejected stage after abort', async t => {
+  const rejections = []
+  const onRejection = reason => { rejections.push(reason) }
+  process.on('unhandledRejection', onRejection)
+  t.after(() => { process.off('unhandledRejection', onRejection) })
+  const controller = new AbortController()
+  let rejectShot
+  const view = {
+    ...scaledView(10),
+    takeScreenshot: () => new Promise((_resolve, reject) => { rejectShot = reject }),
+  }
+  const pending = runCaptureTransaction(
+    view,
+    'map',
+    identity,
+    identity(),
+    [],
+    '',
+    decodeImage,
+    { signal: controller.signal, expiresAtMs: Date.now() + 5_000 },
+  )
+  await Promise.resolve()
+  controller.abort(new DOMException('cancelled', 'AbortError'))
+  const verdict = await pending
+  assert.deepEqual(verdict, { refusal: 'capture-failed', detail: 'cancelled' })
+  rejectShot(new Error('late screenshot failure'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(rejections.length, 0)
+})

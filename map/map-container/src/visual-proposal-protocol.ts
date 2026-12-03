@@ -11,12 +11,21 @@
  */
 import { z } from 'zod'
 import {
+  MAP_DELEGATED_OBSERVATION_SCHEMA_VERSION,
   MAP_OBSERVATION_META_KIND,
   MAP_OBSERVATION_SCHEMA_VERSION,
   mapObservationRecordSchema,
   type MapObservationRecord,
 } from './observation-protocol.ts'
 import type { AnnotationGeometry } from './protocol.ts'
+import {
+  MAX_CANDIDATE_COORDINATES,
+  candidatePixelGeometrySchema,
+  candidateReviewFieldsValid,
+  candidateWgs84GeometrySchema,
+  jsonUtf8ByteLength,
+  observationAttachmentSchema,
+} from './protocol/shared-schemas.ts'
 
 /** Current version of one durable visual-proposal record. */
 export const VISUAL_PROPOSAL_META_KIND = 'map-visual-proposal'
@@ -28,7 +37,7 @@ export const MAX_VISUAL_PROPOSAL_ITEMS = 100
 /** Maximum active (non-rejected) candidates retained by one session. */
 export const MAX_ACTIVE_VISUAL_PROPOSALS = 300
 /** Maximum coordinate pairs in one candidate's pixel geometry. */
-export const MAX_VISUAL_PROPOSAL_COORDINATES = 1024
+export const MAX_VISUAL_PROPOSAL_COORDINATES = MAX_CANDIDATE_COORDINATES
 /** Maximum UTF-8 bytes of one model-supplied category or note. */
 export const MAX_VISUAL_PROPOSAL_TEXT_BYTES = 512
 /** Maximum UTF-8 bytes of one serialized proposal meta record. */
@@ -112,7 +121,7 @@ export interface VisualProposalMeta {
     readonly sourceCallSeq: number
     readonly targetRevision: number
     readonly purpose: VisualProposalPurpose
-    readonly observationVersion: typeof MAP_OBSERVATION_SCHEMA_VERSION
+    readonly observationVersion: typeof MAP_OBSERVATION_SCHEMA_VERSION | typeof MAP_DELEGATED_OBSERVATION_SCHEMA_VERSION
     readonly observationKind: typeof MAP_OBSERVATION_META_KIND
     readonly modelProvider: string
     readonly modelName: string
@@ -126,29 +135,9 @@ export type VisualProposalMetaVerdict =
   | { readonly status: 'ok'; readonly meta: VisualProposalMeta }
   | { readonly status: 'refused'; readonly code: 'unknown-kind' | 'unknown-schema-version' | 'oversized-meta' | 'invalid-meta' }
 
-const byteLength = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).byteLength
-const finite = z.number().finite()
-const point = z.tuple([finite, finite])
-const points = z.array(point).min(2).max(MAX_VISUAL_PROPOSAL_COORDINATES)
-const ring = z.array(point).min(4).max(MAX_VISUAL_PROPOSAL_COORDINATES)
-const bboxCorners = z.tuple([point, point, point, point])
-
-const pixelGeometrySchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('point'), point }).strict(),
-  z.object({ type: z.literal('polyline'), points }).strict(),
-  z.object({ type: z.literal('polygon'), points: ring }).strict(),
-  z.object({ type: z.literal('bbox'), corners: bboxCorners }).strict(),
-]) as z.ZodType<VisualProposalPixelGeometry>
-
-const wgs84Point = z.tuple([
-  finite.min(-180).max(180),
-  finite.min(-90).max(90),
-])
-const geometrySchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('Point'), coordinates: wgs84Point }).strict(),
-  z.object({ type: z.literal('LineString'), coordinates: z.array(wgs84Point).min(2).max(MAX_VISUAL_PROPOSAL_COORDINATES) }).strict(),
-  z.object({ type: z.literal('Polygon'), coordinates: z.array(z.array(wgs84Point).min(4).max(MAX_VISUAL_PROPOSAL_COORDINATES)).length(1) }).strict(),
-]) as z.ZodType<AnnotationGeometry>
+const byteLength = jsonUtf8ByteLength
+const pixelGeometrySchema = candidatePixelGeometrySchema
+const geometrySchema = candidateWgs84GeometrySchema
 
 const itemSchema = z.object({
   kind: z.enum(['sketch', 'target']),
@@ -170,15 +159,7 @@ const proposalSchema = z.object({
   proposalId,
   observationId: z.string().min(1).max(256),
   observationAttachmentSha256: z.string().regex(/^[0-9a-f]{64}$/u),
-  observationAttachment: z.object({
-    attachmentId: z.string().min(1).max(256),
-    mediaType: z.literal('image/png'),
-    bytes: z.number().int().positive(),
-    width: z.number().int().positive(),
-    height: z.number().int().positive(),
-    name: z.string().max(512).optional(),
-    sha256: z.string().regex(/^[0-9a-f]{64}$/u),
-  }).strict(),
+  observationAttachment: observationAttachmentSchema,
   sourceCallId: z.string().min(1).max(256),
   sourceCallSeq: z.number().int().nonnegative(),
   mapRevision: z.number().int().nonnegative(),
@@ -197,12 +178,7 @@ const proposalSchema = z.object({
   humanEdited: z.boolean(),
   acceptedFeatureId: z.string().regex(/^ann-[0-9a-f]{24}$/u).nullable(),
   supersededBy: z.string().min(1).max(256).optional(),
-}).strict().refine(value =>
-  (value.status === 'proposed' && value.reviewedAt === null && value.acceptedFeatureId === null && value.reviewedBy === undefined)
-  || (value.status === 'accepted' && value.reviewedAt !== null && value.acceptedFeatureId !== null && value.reviewedBy === undefined)
-  || (value.status === 'rejected' && value.reviewedAt !== null && value.acceptedFeatureId === null && value.reviewedBy === undefined)
-  || (value.status === 'agent-applied' && value.reviewedAt !== null && value.acceptedFeatureId !== null && value.reviewedBy === 'agent' && !value.humanEdited)
-  || (value.status === 'agent-dismissed' && value.reviewedAt !== null && value.acceptedFeatureId === null && value.reviewedBy === 'agent' && !value.humanEdited),
+}).strict().refine(candidateReviewFieldsValid,
 { message: 'proposal review fields must agree with its status' },
 ) as z.ZodType<VisualProposalRecord>
 
@@ -218,7 +194,7 @@ const visualProposalMetaSchema = z.object({
     sourceCallSeq: z.number().int().nonnegative(),
     targetRevision: z.number().int().nonnegative(),
     purpose: z.enum(['sketch', 'target']),
-    observationVersion: z.literal(MAP_OBSERVATION_SCHEMA_VERSION),
+    observationVersion: z.union([z.literal(MAP_OBSERVATION_SCHEMA_VERSION), z.literal(MAP_DELEGATED_OBSERVATION_SCHEMA_VERSION)]),
     observationKind: z.literal(MAP_OBSERVATION_META_KIND),
     modelProvider: modelIdentity,
     modelName: modelIdentity,
@@ -256,10 +232,15 @@ export function parseVisualProposalItems(value: unknown): readonly VisualProposa
  * @returns plain JSON for `tool/result.meta`.
  * @throws {Error} when the serialized record exceeds its byte bound.
  */
-export function buildVisualProposalMeta(input: Omit<VisualProposalMeta['record'], 'observationVersion' | 'observationKind' | 'limitations'> & { readonly limitations?: readonly string[] }): VisualProposalMeta {
+export function buildVisualProposalMeta(
+  input: Omit<VisualProposalMeta['record'], 'observationVersion' | 'observationKind' | 'limitations'> & {
+    readonly observationVersion?: typeof MAP_OBSERVATION_SCHEMA_VERSION | typeof MAP_DELEGATED_OBSERVATION_SCHEMA_VERSION
+    readonly limitations?: readonly string[]
+  },
+): VisualProposalMeta {
   const record: VisualProposalMeta['record'] = {
     ...input,
-    observationVersion: MAP_OBSERVATION_SCHEMA_VERSION,
+    observationVersion: input.observationVersion ?? MAP_OBSERVATION_SCHEMA_VERSION,
     observationKind: MAP_OBSERVATION_META_KIND,
     limitations: input.limitations ?? VISUAL_PROPOSAL_LIMITATIONS,
   }
@@ -311,6 +292,8 @@ export function visualProposalPairingCode(
     || JSON.stringify(proposal.observationAttachment) !== JSON.stringify(observation.attachment))) return 'visual-proposal-pairing'
   const parsedObservation = mapObservationRecordSchema.safeParse(observation)
   if (!parsedObservation.success) return 'invalid-meta'
+  if (record.observationVersion === MAP_DELEGATED_OBSERVATION_SCHEMA_VERSION
+    && parsedObservation.data.visualAnalysis === undefined) return 'visual-proposal-pairing'
   // A delegated observation (version 4) was read by a vision child model; the proposal must name that same model.
   if (parsedObservation.data.visualAnalysis !== undefined
     && (record.modelProvider !== parsedObservation.data.visualAnalysis.provider

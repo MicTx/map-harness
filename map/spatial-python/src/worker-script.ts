@@ -84,10 +84,12 @@ def buffer_union_op(payload):
         buffered = transform(inv, projected.buffer(distance_meters))
         engine = "shapely+pyproj"
     else:
+        from shapely import affinity
         cos_lat = max(1e-6, math.cos(math.radians(lat0)))
         deg_lat = distance_meters / 111320.0
-        deg_lon = distance_meters / (111320.0 * cos_lat)
-        buffered = unioned.buffer(max(deg_lon, deg_lat))
+        scaled = affinity.scale(unioned, xfact=cos_lat, yfact=1.0, origin=(lon0, lat0))
+        buffered_scaled = scaled.buffer(deg_lat)
+        buffered = affinity.scale(buffered_scaled, xfact=1.0 / cos_lat, yfact=1.0, origin=(lon0, lat0))
         engine = "shapely-approx"
 
     return {
@@ -117,6 +119,8 @@ def moran_i_op(payload):
     if n < 3 or len(weights) != n:
         raise ValueError("values and weights must share length >= 3")
     vals = [float(v) for v in values]
+    if not all(math.isfinite(v) for v in vals):
+        raise ValueError("values must be finite numbers")
     mean = sum(vals) / n
     z = [v - mean for v in vals]
     denom = sum(zi * zi for zi in z)
@@ -130,6 +134,8 @@ def moran_i_op(payload):
             raise ValueError("weights matrix must be square")
         for j in range(n):
             wij = float(row[j])
+            if not math.isfinite(wij):
+                raise ValueError("weights must be finite numbers")
             if wij != 0.0:
                 s0 += wij
                 num += wij * z[i] * z[j]
@@ -153,12 +159,12 @@ def main():
         op = req.get("op")
         payload = req.get("payload") or {}
         if op not in OPS:
-            print(json.dumps({"ok": False, "code": "PYTHON_EXECUTION_FAILED", "error": f"Unknown op: {op}"}))
+            print(json.dumps({"ok": False, "code": "PYTHON_EXECUTION_FAILED", "error": f"Unknown op: {op}"}, allow_nan=False))
             return
         result = OPS[op](payload)
-        print(json.dumps({"ok": True, "result": result}))
+        print(json.dumps({"ok": True, "result": result}, allow_nan=False))
     except Exception as exc:
-        print(json.dumps({"ok": False, "code": "PYTHON_EXECUTION_FAILED", "error": str(exc)}))
+        print(json.dumps({"ok": False, "code": "PYTHON_EXECUTION_FAILED", "error": str(exc)}, allow_nan=False))
 
 if __name__ == "__main__":
     main()

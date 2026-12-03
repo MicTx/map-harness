@@ -168,7 +168,11 @@ function normalizeItem(value: unknown): { release: WaybackRelease; item: Catalog
   }
 }
 
-/** Build one stable public descriptor from a trusted official release. */
+/**
+ * Build one stable public descriptor from a trusted official release.
+ * @param release - validated Wayback catalog release entry.
+ * @returns frozen {@link WaybackDescriptor} for basemap selection and session logs.
+ */
 export function waybackDescriptor(release: WaybackRelease): WaybackDescriptor {
   const base: BasemapSource = {
     schemaVersion: 1,
@@ -198,13 +202,22 @@ export function waybackDescriptor(release: WaybackRelease): WaybackDescriptor {
   return Object.freeze(base)
 }
 
-/** Extract the fixed release from a public descriptor without trusting its id. */
+/**
+ * Extract the fixed release from a public descriptor without trusting its id.
+ * @param source - candidate basemap source descriptor.
+ * @returns numeric Wayback release id, or `null` when not a valid fixed Wayback descriptor.
+ */
 export function waybackReleaseOf(source: BasemapSource): number | null {
   if (source.id !== WAYBACK_SOURCE_ID) return null
   return releaseNumber(source.release.version)
 }
 
-/** Validate a complete fixed-release selection against the current official release. */
+/**
+ * Validate a complete fixed-release selection against the current official release.
+ * @param source - candidate basemap source descriptor.
+ * @param release - authoritative catalog release record.
+ * @returns `true` when `source` equals the canonical descriptor for `release`.
+ */
 export function waybackSelectionMatches(source: BasemapSource, release: WaybackRelease): boolean {
   const expected = waybackDescriptor(release)
   return isDeepStrictEqual(source, expected)

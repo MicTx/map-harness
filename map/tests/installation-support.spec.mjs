@@ -1,8 +1,7 @@
 /** Preparation and installation-contract assertions for the standalone Map launch chain. */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import test from 'node:test'
 import { createInstallDescriptor, readDataCompatibility, INSTALL_CONTRACT_PATH, INSTALL_MANIFEST_FILE } from '../bin/install-manifest.mjs'
 import { readWebServiceContract } from '../bin/web-service-contract.mjs'

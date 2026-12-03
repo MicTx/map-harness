@@ -24,10 +24,10 @@ export type {
   LbsKeyringSettings, LbsOutcomeReport,
 } from './service.ts'
 
-/** Function-plugin identity under the Loader. */
-/** Optional Host services; absent services keep the legacy single-key path. */
-export const inject = ['settings', 'credentials']
+/** Required services: none — `settings` and `credentials` are resolved lazily as optional Host services. */
+export const inject: string[] = []
 
+/** Cordis plugin name matching the workspace package identifier. */
 export const name = '@map-harness/lbs-keyring'
 
 declare module '@deepseek-ai/cordis' {
@@ -45,19 +45,19 @@ declare module '@deepseek-ai/cordis' {
  * @param config - validated plugin config.
  */
 export function apply(ctx: Context, config: LbsKeyringConfig): void {
-  const settings = ctx.get('settings', false) as SettingsForms | undefined
-  const credentials = ctx.get('credentials', false) as CredentialProvider | undefined
   let fallback: unknown = { vendors: {} }
 
   const service = createLbsKeyring({
-    cooldownScale: config.cooldownScale.get() ?? 1,
+    cooldownScale: () => config.cooldownScale.get() ?? 1,
     clock: { now: () => Date.now(), random: () => Math.random() },
     settings: {
       read() {
+        const settings = ctx.get('settings', false) as SettingsForms | undefined
         if (settings === undefined) return fallback
         return { vendors: config.vendors.get(), cooldownScale: config.cooldownScale.get() }
       },
       async write(vendors) {
+        const settings = ctx.get('settings', false) as SettingsForms | undefined
         if (settings === undefined) {
           fallback = { vendors: { ...normalizeDocument(fallback).vendors, ...vendors } }
           return
@@ -70,6 +70,7 @@ export function apply(ctx: Context, config: LbsKeyringConfig): void {
     },
     credentials: {
       async describe(refs) {
+        const credentials = ctx.get('credentials', false) as CredentialProvider | undefined
         const result: Record<string, { configured: boolean }> = {}
         if (credentials === undefined) return result
         for (const ref of refs) {
@@ -80,6 +81,7 @@ export function apply(ctx: Context, config: LbsKeyringConfig): void {
         return result
       },
       async resolve(ref) {
+        const credentials = ctx.get('credentials', false) as CredentialProvider | undefined
         if (credentials === undefined || !isCredentialRefName(ref)) return undefined
         const resolved = await credentials.resolve(credentialRef(ref))
         return resolved?.value
@@ -88,5 +90,5 @@ export function apply(ctx: Context, config: LbsKeyringConfig): void {
   })
 
   const dispose = ctx.reflect.provide('lbsKeyring', service)
-  ctx.effect(() => () => { void dispose() }, '@map-harness/lbs-keyring: service')
+  ctx.effect(() => () => dispose(), '@map-harness/lbs-keyring: service')
 }

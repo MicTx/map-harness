@@ -18,6 +18,34 @@ const fixturesDir = fileURLToPath(new URL('.', import.meta.url))
 /** Fixture payloads keyed by mode; loaded lazily from ./poi/. */
 const responseOf = mode => JSON.parse(readFileSync(join(fixturesDir, 'poi', `${mode}.json`), 'utf8'))
 
+function paginatePoiResponse(postStrRaw) {
+  const page1 = responseOf('page-1')
+  const page2 = responseOf('page-2')
+  let start = 0
+  let count = page1.body.pois.length
+  if (typeof postStrRaw === 'string' && postStrRaw.length > 0) {
+    let parsed
+    try {
+      parsed = JSON.parse(postStrRaw)
+    } catch (_invalidPostStr) {
+      // Fall back to page-1 bounds when postStr is malformed.
+    }
+    if (Number.isInteger(Number(parsed?.start)) && Number(parsed.start) >= 0) {
+      start = Number(parsed.start)
+    }
+    if (Number.isInteger(Number(parsed?.count)) && Number(parsed.count) > 0) {
+      count = Number(parsed.count)
+    }
+  }
+  const allPois = [...page1.body.pois, ...page2.body.pois]
+  const pageLimit = start < page1.body.pois.length ? Math.min(count, page1.body.pois.length - start) : count
+  return {
+    status: page1.body.status,
+    count: String(allPois.length),
+    pois: allPois.slice(start, start + pageLimit),
+  }
+}
+
 /**
  * Start the fixture server on an ephemeral loopback port.
  * @param {object} [options] - `mode` (default 'page-1') and `onRequest` for
@@ -39,6 +67,11 @@ export async function startPoiFixtureServer(options = {}) {
     if (url.searchParams.get('type') !== 'query' || url.searchParams.get('tk') == null) {
       response.writeHead(400, { 'content-type': 'application/json' })
       response.end(JSON.stringify({ ok: false }))
+      return
+    }
+    if (mode === 'page-1') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify(paginatePoiResponse(postStr)))
       return
     }
     const payload = responseOf(mode)

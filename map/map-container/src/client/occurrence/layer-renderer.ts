@@ -284,6 +284,14 @@ export const rewriteVirtualSourceRequest: BeforeInterceptorCallback = params => 
 
 /**
  * Resolve the ArcGIS symbol for one rendered feature under the R4 hierarchy.
+ * @param geometryType - GeoJSON geometry family of the feature.
+ * @param style - active classification style, or `null` when unstyled.
+ * @param classified - classified bucket or category for this feature.
+ * @param selected - whether the feature is currently highlighted.
+ * @param symbol - resolved single-symbol overrides, if any.
+ * @param declaredSymbol - whether the layer declared an explicit symbol.
+ * @param override - per-feature override patch, if present.
+ * @param legendColor - fallback legend swatch color, if present.
  * @returns the ArcGIS symbol, or `undefined` to defer to defaults.
  */
 export function symbolFor(
@@ -422,7 +430,33 @@ export function createLayerRenderer(deps: {
   readonly clearHoverForLayer: (layerId: string) => void
   readonly zoomToCluster: (badge: ClusterBadge) => void
   readonly invalidateActiveRender: () => void
-}) {
+}): {
+  readonly layerByName: Map<string, AppliedLayer>
+  readonly highlights: Map<string, Set<string>>
+  readonly inspectionHighlights: Map<string, Set<string>>
+  readonly highlightIds: (layerId: string) => Set<string>
+  readonly tileInterceptor: RequestInterceptor
+  readonly renderToken: (record: MapLayerRecord) => string
+  readonly syncSourceCarriers: (map: EsriMap, state: MapContainerState) => MapRenderFailure[]
+  readonly applyLayers: (view: MapView | SceneView, state: MapContainerState) => MapRenderFailure[]
+  readonly applyAoi: (view: MapView | SceneView, state: MapContainerState) => void
+  readonly placeLabelsNow: () => void
+  readonly setHighlight: (layerId: string, ids: ReadonlySet<string>, source?: 'selection' | 'inspection') => void
+  readonly clearForDestroy: (liveMaps: ReadonlySet<EsriMap>) => void
+  readonly getTimeFrame: () => ActiveTimeFrame | null
+  readonly setTimeFrame: (next: ActiveTimeFrame | null) => void
+  readonly getAoiLive: () => { readonly graphics: GraphicsLayer; readonly ringKey: string } | undefined
+  readonly getLabelOverlay: () => LabelOverlay | undefined
+  readonly getPlacedLabelCount: () => number
+  readonly getSourceDescriptor: () => MapSourceRenderDescriptor | undefined
+  readonly getSourceFailure: () => 'error' | null
+  readonly getCombinedSourceFailure: () => 'error' | 'retrying' | null
+  readonly getBaseSourceCarrier: () => SourceCarrier | undefined
+  readonly getLabelSourceCarrier: () => SourceCarrier | undefined
+  readonly getEarlySourceCarrier: () => SourceCarrier | undefined
+  readonly retrySource: () => void
+  readonly disposeSourceRequests: () => void
+} {
   const { shared } = deps
   const layerByName = new Map<string, AppliedLayer>()
   const dataTokens = new Map<string, string>()
@@ -442,6 +476,7 @@ export function createLayerRenderer(deps: {
   let sourceRetry: ReturnType<typeof setTimeout> | undefined
   let sourceFailures = 0
   let sourceFailure: 'error' | 'retrying' | null = null
+  let lastNotifiedFailure: 'error' | 'retrying' | null = null
   let sourceRequest: { readonly key: string; readonly controller: AbortController } | undefined
   let baseSourceCarrier: SourceCarrier | undefined
   let labelSourceCarrier: SourceCarrier | undefined
@@ -451,9 +486,17 @@ export function createLayerRenderer(deps: {
   let earlySourceIdentity: string | undefined
   let sourceRetryEpoch = 0
 
+  const notifySourceFailure = (): void => {
+    const next = sourceFailure ?? tileFailure
+    if (next === lastNotifiedFailure) return
+    lastNotifiedFailure = next
+    shared.hooks.onSourceFailureChange?.(next)
+  }
+
   const resetTileFailure = (): void => {
     tileFailures = 0
     tileFailure = null
+    notifySourceFailure()
   }
 
   const tileInterceptor: RequestInterceptor = {
@@ -462,7 +505,10 @@ export function createLayerRenderer(deps: {
     error: error => {
       if (/abort/i.test(error?.name ?? '')) return
       tileFailures += 1
-      if (tileFailures >= TILE_FAILURE_THRESHOLD) tileFailure = 'error'
+      if (tileFailures >= TILE_FAILURE_THRESHOLD) {
+        tileFailure = 'error'
+        notifySourceFailure()
+      }
     },
   }
 
@@ -504,6 +550,7 @@ export function createLayerRenderer(deps: {
       sourceKey = 'legacy'
       sourceFailures = 0
       sourceFailure = null
+      notifySourceFailure()
       resetTileFailure()
       return
     }
@@ -511,6 +558,7 @@ export function createLayerRenderer(deps: {
     if (sourceKey === key && (sourceDescriptor !== undefined || sourceRequest !== undefined || sourceErrorKey === key)) return
     sourceRequest?.controller.abort()
     sourceFailure = null
+    notifySourceFailure()
     if (sourceRetry !== undefined) clearTimeout(sourceRetry)
     sourceRetry = undefined
     sourceDescriptor = undefined
@@ -530,6 +578,7 @@ export function createLayerRenderer(deps: {
       sourceErrorKey = undefined
       sourceFailures = 0
       sourceFailure = null
+      notifySourceFailure()
       if (sourceRetry !== undefined) clearTimeout(sourceRetry)
       sourceRetry = undefined
       shared.renderKey = undefined
@@ -540,12 +589,14 @@ export function createLayerRenderer(deps: {
       sourceRequest = undefined
       sourceErrorKey = key
       sourceFailure = 'error'
+      notifySourceFailure()
       const delay = Math.min(30_000, 1_000 * 2 ** Math.min(sourceFailures, 5))
       sourceFailures += 1
       sourceRetry = scheduleSourceRetry(() => {
         if (shared.disposed || sourceErrorKey !== key) return
         sourceErrorKey = undefined
         sourceFailure = 'retrying'
+        notifySourceFailure()
         shared.renderKey = undefined
         deps.applyCurrentState()
       }, delay)
@@ -908,18 +959,30 @@ export function createLayerRenderer(deps: {
       aoiLive.graphics.destroy()
       aoiLive = undefined
     }
-    for (const live of layerByName.values()) live.carrier.destroy()
+    for (const live of layerByName.values()) {
+      for (const map of liveMaps) map.remove(live.carrier)
+      live.carrier.destroy()
+    }
     layerByName.clear()
+    for (const carrier of [baseSourceCarrier, labelSourceCarrier, earlySourceCarrier]) {
+      if (carrier === undefined) continue
+      for (const map of liveMaps) map.remove(carrier)
+      carrier.destroy()
+    }
     baseSourceCarrier = undefined
     labelSourceCarrier = undefined
     earlySourceCarrier = undefined
     baseSourceIdentity = undefined
     labelSourceIdentity = undefined
     earlySourceIdentity = undefined
+    highlights.clear()
+    inspectionHighlights.clear()
     labelOverlay?.dispose()
     labelOverlay = undefined
     placedLabelCount = 0
     dataTokens.clear()
+    sourceFailure = null
+    resetTileFailure()
   }
 
   return {
@@ -957,6 +1020,7 @@ export function createLayerRenderer(deps: {
       sourceFailures = 0
       sourceFailure = null
       resetTileFailure()
+      notifySourceFailure()
       sourceKey = undefined
       sourceRetryEpoch += 1
       shared.renderKey = undefined

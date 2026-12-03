@@ -5,18 +5,43 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 expected=
 manager_digest=
 next=
+next_flag=
 for argument do
   if [ -n "$next" ]; then
+    case "$argument" in ''|--*) echo "install-map: $next_flag requires a value." >&2; exit 2 ;; esac
     case "$next" in expected) expected=$argument ;; digest) manager_digest=$argument ;; esac
     next=
+    next_flag=
   else
     case "$argument" in
-      --expected) [ -z "$expected" ] || exit 2; next=expected ;;
-      --manager-sha256) [ -z "$manager_digest" ] || exit 2; next=digest ;;
+      --expected) [ -z "$expected" ] || { echo "install-map: duplicate --expected." >&2; exit 2; }; next=expected; next_flag=$argument ;;
+      --expected=*)
+        [ -z "$expected" ] || { echo "install-map: duplicate --expected." >&2; exit 2; }
+        val=${argument#--expected=}
+        case "$val" in ''|--*) echo "install-map: --expected requires a value." >&2; exit 2 ;; esac
+        expected=$val
+        ;;
+      --manager-sha256) [ -z "$manager_digest" ] || { echo "install-map: duplicate --manager-sha256." >&2; exit 2; }; next=digest; next_flag=$argument ;;
+      --manager-sha256=*)
+        [ -z "$manager_digest" ] || { echo "install-map: duplicate --manager-sha256." >&2; exit 2; }
+        val=${argument#--manager-sha256=}
+        case "$val" in ''|--*) echo "install-map: --manager-sha256 requires a value." >&2; exit 2 ;; esac
+        manager_digest=$val
+        ;;
+      --install-root|--data-home|--package-root) next=other; next_flag=$argument ;;
+      --install-root=*|--data-home=*|--package-root=*)
+        val=${argument#*=}
+        flag=${argument%%=*}
+        case "$val" in ''|--*) echo "install-map: $flag requires a value." >&2; exit 2 ;; esac
+        ;;
     esac
   fi
 done
-if [ -n "$next" ] || [ -z "$expected" ] || [ ! -f "$expected" ] || [ -L "$expected" ]; then
+if [ -n "$next" ]; then
+  echo "install-map: $next_flag requires a value." >&2
+  exit 2
+fi
+if [ -z "$expected" ] || [ ! -f "$expected" ] || [ -L "$expected" ]; then
   echo "install-map: supply --expected with an independently selected release identity file." >&2
   exit 2
 fi

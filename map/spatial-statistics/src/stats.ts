@@ -161,8 +161,8 @@ function admitUnits(units: readonly StatUnit[], diagnostics: StatDiagnostic[], o
   }
   const admitted: StatUnit[] = []
   for (const unit of units) {
-    if (!Number.isFinite(unit.value)) {
-      diagnostics.push({ code: 'observation-invalid', ...(unit.id === undefined ? {} : { unitId: unit.id }), message: 'the unit carries no usable field value and is excluded' })
+    if (!Number.isFinite(unit.value) || !Array.isArray(unit.coordinates) || !Number.isFinite(unit.coordinates[0]) || !Number.isFinite(unit.coordinates[1])) {
+      diagnostics.push({ code: 'observation-invalid', ...(unit.id === undefined ? {} : { unitId: unit.id }), message: 'the unit carries no usable field value or coordinates and is excluded' })
       continue
     }
     if (options.requireDenominator === true && (unit.denominator === undefined || !Number.isFinite(unit.denominator) || unit.denominator <= 0)) {
@@ -237,12 +237,13 @@ export async function computeZonal(
     rows.set(zone, row)
   }
   for (const unit of units) {
-    if (Number.isFinite(unit.value)) continue
+    if (Number.isFinite(unit.value) && Array.isArray(unit.coordinates) && Number.isFinite(unit.coordinates[0]) && Number.isFinite(unit.coordinates[1])) continue
     const zone = unit.zone ?? '—'
-    const row = rows.get(zone)
-    if (row !== undefined) row.missing += 1
+    const row = rows.get(zone) ?? { values: [], missing: 0, weighted: { num: 0, den: 0 } }
+    row.missing += 1
+    rows.set(zone, row)
   }
-  const zoneRows: ZonalRow[] = [...rows.entries()].sort(([a], [b]) => a < b ? -1 : 1).map(([zone, row]) => {
+  const zoneRows: ZonalRow[] = [...rows.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([zone, row]) => {
     const values = row.values
     const count = values.length + row.missing
     const sum = values.reduce((total, value) => total + value, 0)
@@ -256,12 +257,13 @@ export async function computeZonal(
     }
     let weightedMean: number | null = null
     let rate: number | null = null
-    if (spec.denominatorField !== undefined) {
+    if (spec.denominatorField !== undefined && values.length > 0) {
       const denominated = withDenominator.filter(unit => (unit.zone ?? '—') === zone)
       const denSum = denominated.reduce((total, unit) => total + (unit.denominator ?? 0), 0)
       if (denSum > 0) {
+        const denominatedNumSum = denominated.reduce((total, unit) => total + unit.value, 0)
         weightedMean = denominated.reduce((total, unit) => total + unit.value * (unit.denominator ?? 0), 0) / denSum
-        rate = sum / denSum
+        rate = denominatedNumSum / denSum
       } else {
         diagnostics.push({ code: 'denominator-invalid', zone, message: 'the zone carries no positive denominator; weighted aggregates are not reported' })
       }
@@ -360,9 +362,13 @@ export async function computeAutocorrelation(
   if (kept.length < MIN_WEIGHTED_UNITS) {
     return base('not_applicable', 'too-few-valid-units')
   }
+  const keptValues = keptValuesOf(kept)
+  const keptMean = keptValues.reduce((total, value) => total + value, 0) / keptValues.length
+  if (keptValues.every(value => value === keptMean)) {
+    return base('not_applicable', 'constant-field')
+  }
   const keptMatrix = buildWeightMatrix(kept.map(({ unit }) => unit.coordinates), spec)
-  const keptValues = kept.map(({ unit }) => unit.value)
-  const deviations = keptValues.map(value => value - mean)
+  const deviations = keptValues.map(value => value - keptMean)
   const denom = deviations.reduce((total, z) => total + z * z, 0)
   const n = keptMatrix.n
   const numeratorOf = (zs: readonly number[]): number => {
@@ -382,7 +388,7 @@ export async function computeAutocorrelation(
   const pool = [...keptValues]
   for (let run = 0; run < spec.permutations; run++) {
     shuffled(pool, random)
-    const zs = pool.map(value => value - mean)
+    const zs = pool.map(value => value - keptMean)
     permuted.push(moranOf(zs, zs.reduce((total, z) => total + z * z, 0)))
   }
   const spread = spreadOf(permuted)
@@ -405,8 +411,8 @@ export async function computeAutocorrelation(
       shuffled(restPool, random)
       const sample = [...restPool]
       sample.splice(i, 0, keptValues[i] as number)
-      const lagStar = lagOf(row, sample.map(value => value - mean))
-      const iStar = m2 === 0 ? 0 : ((keptValues[i] as number) - mean) / m2 * lagStar
+      const lagStar = lagOf(row, sample.map(value => value - keptMean))
+      const iStar = m2 === 0 ? 0 : ((keptValues[i] as number) - keptMean) / m2 * lagStar
       if (Math.abs(iStar) >= Math.abs(localI) - 1e-12) extremeLocal += 1
     }
     localP.push((extremeLocal + 1) / (spec.permutations + 1))
@@ -438,7 +444,7 @@ export async function computeAutocorrelation(
     expectedI,
     zValue: spread.sd > 0 ? (moranI - expectedI) / spread.sd : null,
     pseudoP,
-    randomizationSd: randomizationSdOf(n, keptMatrix, values),
+    randomizationSd: randomizationSdOf(n, keptMatrix, keptValues),
     permutationSd: spread.sd,
     local: lisaRows.slice(0, MAX_EVIDENCE_ROWS),
   })
@@ -505,6 +511,11 @@ export async function computeHotspot(
   if (kept.length < MIN_WEIGHTED_UNITS) {
     return base('not_applicable', 'too-few-valid-units')
   }
+  const keptValues = keptValuesOf(kept)
+  const keptMean = keptValues.reduce((total, value) => total + value, 0) / keptValues.length
+  if (keptValues.every(value => value === keptMean)) {
+    return base('not_applicable', 'constant-field')
+  }
   // Gi* adds the focal unit to its own neighbor sum before standardization.
   const keptCoordinates = kept.map(({ unit }) => unit.coordinates)
   const keptMatrix = buildWeightMatrix(keptCoordinates, { weights: spec.weights, standardization: 'binary' })
@@ -520,7 +531,7 @@ export async function computeHotspot(
     }
   }
   const n = kept.length
-  const populationSd = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / n)
+  const populationSd = Math.sqrt(keptValues.reduce((sum, value) => sum + (value - keptMean) ** 2, 0) / n)
   const giZOf = (xs: readonly number[]): number[] => {
     return selfLooped.map((row) => {
       let weighted = 0
@@ -532,15 +543,15 @@ export async function computeHotspot(
         wi2 += edge.w * edge.w
       }
       const denominator = populationSd * Math.sqrt(Math.max(0, (n * wi2 - wi * wi)) / (n - 1))
-      return denominator === 0 ? 0 : (weighted - wi * mean) / denominator
+      return denominator === 0 ? 0 : (weighted - wi * keptMean) / denominator
     })
   }
-  const observed = giZOf(keptValuesOf(kept))
+  const observed = giZOf(keptValues)
 
   // Permutation: full value redraws under the frozen Gi* matrix.
   const random = mulberry32(spec.seed)
   const extremes = new Array<number>(n).fill(0)
-  const pool = [...keptValuesOf(kept)]
+  const pool = [...keptValues]
   for (let run = 0; run < spec.permutations; run++) {
     shuffled(pool, random)
     const zs = giZOf(pool)
@@ -602,6 +613,10 @@ function spreadOf(sample: readonly number[]): { mean: number; sd: number } {
  * distribution the seeded permutation test enumerates — there the
  * permutation sd is authoritative. `null` below four units, where the
  * formula divides by zero.
+ * @param n - number of kept spatial units.
+ * @param matrix - randomization sums (`s0`, `s1`, `s2`) of the weight matrix.
+ * @param values - field values aligned with the `n` kept units.
+ * @returns the randomization standard deviation, or `null` when undefined.
  */
 export function randomizationSdOf(n: number, matrix: { s0: number; s1: number; s2: number }, values: readonly number[]): number | null {
   if (n < 4 || matrix.s0 === 0) return null
@@ -617,7 +632,12 @@ export function randomizationSdOf(n: number, matrix: { s0: number; s1: number; s
   return variance >= 0 ? Math.sqrt(variance) : null
 }
 
-/** Apply the declared multiple-testing correction to one p-value family. */
+/**
+ * Apply the declared multiple-testing correction to one p-value family.
+ * @param pValues - raw pseudo p-values.
+ * @param policy - correction policy (`none`, `bonferroni`, or `fdr-bh`).
+ * @returns corrected p-values in the same order as `pValues`.
+ */
 export function correctPValues(pValues: readonly number[], policy: 'none' | 'bonferroni' | 'fdr-bh'): number[] {
   const m = pValues.length
   if (policy === 'none' || m === 0) return [...pValues]

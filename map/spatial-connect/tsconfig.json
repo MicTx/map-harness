@@ -10,6 +10,7 @@
   "references": [
     { "path": "../../vendor/cordis" },
     { "path": "../../vendor/schemastery" },
-    { "path": "../../packages/credentials/credentials" }
+    { "path": "../../packages/credentials/credentials" },
+    { "path": "../lbs-keyring" }
   ]
 }

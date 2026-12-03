@@ -34,7 +34,6 @@ export const DEFAULT_TILE_CACHE_MAX_BYTES = 16 * 1024 * 1024
 
 const MAX_ID_CHARS = 128
 const SESSION_ID_PATTERN = /^[A-Za-z0-9._:-]+$/u
-const LAYER_ID_PATTERN = /^[A-Za-z0-9._:@-]+$/u
 
 /** Fixed machine-readable refusal codes returned by `/api/map/tiles`. */
 export type TileRefusalCode = 'unknown-session' | 'unknown-layer' | 'invalid-tile' | 'unauthorized'
@@ -124,8 +123,11 @@ function admissibleLayerId(value: string | null): value is string {
   return value !== null
     && value.length > 0
     && value.length <= MAX_ID_CHARS
+    && value.trim().length > 0
     && !value.includes('..')
-    && LAYER_ID_PATTERN.test(value)
+    && !value.includes('/')
+    && !value.includes('\\')
+    && !/[\u0000-\u001f\u007f-\u009f]/u.test(value)
 }
 
 /**
@@ -252,10 +254,22 @@ function isFeatureCollection(value: unknown): value is MvtInputCollection {
   return record.type === 'FeatureCollection' && Array.isArray(record.features)
 }
 
+const EMPTY_LAYER_DATA_DIGEST = createHash('sha256').update('null').digest('hex').slice(0, 16)
+const inlineLayerDigestCache = new WeakMap<object, string>()
+
 function digestOfLayer(layer: TileLayerSource): string {
   if (typeof layer.displayDigest === 'string' && layer.displayDigest.length > 0) return layer.displayDigest
   if (typeof layer.dataRef?.digest === 'string' && layer.dataRef.digest.length > 0) return layer.dataRef.digest
-  return createHash('sha256').update(JSON.stringify(layer.data ?? null)).digest('hex').slice(0, 16)
+  const data = layer.data
+  if (data === undefined || data === null) return EMPTY_LAYER_DATA_DIGEST
+  if (typeof data === 'object') {
+    const cached = inlineLayerDigestCache.get(data)
+    if (cached !== undefined) return cached
+    const computed = createHash('sha256').update(JSON.stringify(data)).digest('hex').slice(0, 16)
+    inlineLayerDigestCache.set(data, computed)
+    return computed
+  }
+  return createHash('sha256').update(JSON.stringify(data)).digest('hex').slice(0, 16)
 }
 
 function responseBodyOf(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
@@ -320,7 +334,12 @@ export async function serveTileRequest(
       }
     }
     if (collection === undefined) return refuseTile('unknown-layer')
-    encoded = encodeGeoJsonToMvt(collection, { z, x, y, layerName: layerId })
+    try {
+      encoded = encodeGeoJsonToMvt(collection, { z, x, y, layerName: layerId })
+    } catch (_encodeError) {
+      // Malformed geometry or MVT encoding refusals return 400 invalid-tile rather than 500.
+      return refuseTile('invalid-tile')
+    }
     cache?.set(cacheKey, encoded)
   }
 

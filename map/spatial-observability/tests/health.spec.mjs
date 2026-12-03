@@ -95,6 +95,7 @@ test('telemetry drops fold into the process plane and never throw', () => {
   assert.equal(process.code, 'TELEMETRY_DEGRADED')
   assert.match(process.detail, /log_sample=1/)
   assert.match(process.detail, /log_audit=1/)
+  assert.equal(runtime.telemetryHealth().drops.log_audit, 1, 'reportTelemetryHealth must not self-inflate log_audit drops on a full buffer')
   assert.equal(runtime.health.readiness().ready, false)
 })
 
@@ -153,4 +154,25 @@ test('the export carries the versioned method identity and the full readiness fa
   assert.equal(document.readiness.ready, false)
   assert.equal(document.readiness.planes.provider.status, 'degraded')
   assert.equal(document.telemetryDrops.metric, 0)
+})
+
+test('exportDiagnostic handles circular log fields, enforces pretty-printed maxBytes, and scrubs inline details', () => {
+  const runtime = new ObservabilityRuntime({ clock: tickClock() })
+  const circular = { label: 'payload' }
+  circular.self = circular
+  runtime.emit('info', 'circular payload', { fields: circular })
+  runtime.health.report('provider', 'degraded', {
+    code: 'PROVIDER_UNAVAILABLE',
+    detail: 'read /Users/alice/secret.json failed with token=sk-secret999',
+  })
+  for (let i = 0; i < 40; i += 1) {
+    runtime.emit('info', `dense log entry ${i}`, { fields: { payload: 'x'.repeat(80), index: i } })
+  }
+  const exported = runtime.exportDiagnostic({ maxBytes: 2_500 })
+  assert.ok(exported.bytes <= 2_500, `pretty-printed export must honor maxBytes (got ${exported.bytes})`)
+  assert.equal(exported.document.truncated, true)
+  assert.ok(exported.document.truncatedRecords > 0)
+  assert.equal(exported.json.includes('sk-secret999'), false)
+  assert.equal(exported.json.includes('/Users/alice/secret.json'), false)
+  assert.ok(exported.json.includes('[circular]'))
 })

@@ -5,6 +5,7 @@ import {
   bindResource,
   CatalogError,
   openCatalogStore,
+  recordRecall,
   registerResource,
   registerSemanticDefinition,
   searchSemanticDefinitions,
@@ -123,6 +124,65 @@ test('v3 semantic bindings receive a legacy definition during the v4 migration',
       assert.equal(row.definition, '{"legacyBinding":true}')
     } finally {
       current.close()
+    }
+  } finally {
+    dir.dispose()
+  }
+})
+
+test('searchSemanticDefinitions isolates by tenant and excludes recalled definitions', () => {
+  const dir = trackedTmpDir('semantic-tenant-recall')
+  try {
+    const store = openCatalogStore(dir.path, { tenant: 'acme' })
+    try {
+      const defAcme = registerSemanticDefinition(store.db, {
+        sessionId: 's',
+        definitionId: 'acme-def',
+        canonicalName: 'Clinic metric acme',
+        definition: { metric: 'clinic' },
+        applicability: 'health',
+        sourceRef: 'doc:acme',
+        reviewStatus: 'reviewed',
+        authorization: 'local',
+        tenant: 'acme',
+      })
+      const defRecalled = registerSemanticDefinition(store.db, {
+        sessionId: 's',
+        definitionId: 'acme-recalled',
+        canonicalName: 'Clinic metric recalled',
+        definition: { metric: 'clinic' },
+        applicability: 'health',
+        sourceRef: 'doc:rec',
+        reviewStatus: 'reviewed',
+        authorization: 'local',
+        tenant: 'acme',
+      })
+      registerSemanticDefinition(store.db, {
+        sessionId: 's',
+        definitionId: 'beta-def',
+        canonicalName: 'Clinic metric beta',
+        definition: { metric: 'clinic' },
+        applicability: 'health',
+        sourceRef: 'doc:beta',
+        reviewStatus: 'reviewed',
+        authorization: 'local',
+        tenant: 'beta',
+      })
+
+      recordRecall(store.db, {
+        tenant: 'acme',
+        scope: 'object',
+        objectKind: 'semantic',
+        ref: defRecalled.ref,
+        origin: 'test recall',
+        subjectId: 'host',
+      })
+
+      const result = searchSemanticDefinitions(store.db, { query: 'clinic', authorization: 'local', tenant: 'acme' })
+      assert.equal(result.total, 1)
+      assert.deepEqual(result.candidates.map(c => c.definition.ref), [defAcme.ref])
+    } finally {
+      store.close()
     }
   } finally {
     dir.dispose()

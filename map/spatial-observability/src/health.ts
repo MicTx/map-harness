@@ -71,7 +71,11 @@ export class ObsHealthRegistry {
    */
   constructor(options: { clock?: () => number; historyCapacity?: number; onTransition?: ObsTransitionListener } = {}) {
     this.clock = options.clock ?? (() => Date.now())
-    this.historyCapacity = options.historyCapacity ?? 256
+    const historyCapacity = options.historyCapacity ?? 256
+    if (!Number.isInteger(historyCapacity) || historyCapacity < 1) {
+      throw new Error(`health historyCapacity must be a positive integer, got ${String(options.historyCapacity)}`)
+    }
+    this.historyCapacity = historyCapacity
     this.onTransition = options.onTransition
     for (const plane of OBS_HEALTH_PLANES) {
       this.planes.set(plane, { plane, status: 'ready', detail: 'initial', code: undefined, sinceMs: this.clock() })
@@ -112,7 +116,11 @@ export class ObsHealthRegistry {
     return toPlaneHealth(this.planes.get(plane)!)
   }
 
-  /** One plane's current health. */
+  /**
+   * One plane's current health.
+   * @param plane - the closed health plane to query.
+   * @returns the plane's current health snapshot.
+   */
   of(plane: ObsHealthPlane): ObsPlaneHealth {
     return toPlaneHealth(this.planes.get(plane)!)
   }
@@ -120,6 +128,7 @@ export class ObsHealthRegistry {
   /**
    * The derived readiness aggregate: `ready` only when all six planes are
    * `ready`; `heldBack` names the degraded and unavailable planes in that order.
+   * @returns the aggregate readiness across all six planes.
    */
   readiness(): ObsReadiness {
     const planes = Object.fromEntries(
@@ -132,7 +141,10 @@ export class ObsHealthRegistry {
     return { ready: heldBack.length === 0, planes, heldBack }
   }
 
-  /** The bounded transition history, oldest first. */
+  /**
+   * The bounded transition history, oldest first.
+   * @returns the recorded plane health transitions.
+   */
   transitions(): readonly ObsHealthTransition[] {
     return this.history
   }

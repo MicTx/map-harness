@@ -32,12 +32,15 @@ export interface SpatialPerfPluginConfig {
   readonly budgets?: Partial<PerfHardBudgets>
 }
 
+/** Maximum per-session budget ledgers retained before oldest-accessed eviction. */
+export const MAX_SESSION_LEDGERS = 1_024
+
 /** Structural host context subset accepted without requiring `@deepseek-ai/cordis`. */
 export interface PerfHostContext {
   readonly reflect: {
     provide(name: string, value: unknown): (() => void) | (() => Promise<void>)
   }
-  effect(callback: () => (() => void) | void, label?: string): void
+  effect(callback: () => (() => void | Promise<void>) | void, label?: string): void
 }
 
 /** Pre-commit scale request shape verified by {@link SpatialPerfService.checkScaleBudget}. */
@@ -70,6 +73,9 @@ function resolveBudgets(config: SpatialPerfPluginConfig = {}): PerfHardBudgets {
   if (typeof config !== 'object' || config === null || Array.isArray(config)) {
     throw new TypeError('spatial-perf config must be a plain object')
   }
+  if (config.budgets !== undefined && (typeof config.budgets !== 'object' || config.budgets === null || Array.isArray(config.budgets))) {
+    throw new TypeError('spatial-perf config.budgets must be a plain object')
+  }
   const merged: PerfHardBudgets = {
     ...PERF_DEPLOYMENT_BUDGETS,
     ...(config.budgets ?? {}),
@@ -81,15 +87,10 @@ function resolveBudgets(config: SpatialPerfPluginConfig = {}): PerfHardBudgets {
   return Object.freeze(merged)
 }
 
-/**
- * Construct a standalone {@link SpatialPerfService} enforcing explicit pre-commit
- * hard budgets per session.
- * @param config - optional budget overrides validated upfront.
- * @returns initialized perf budget service.
- */
-export function createSpatialPerfService(
-  config: SpatialPerfPluginConfig = {},
-): SpatialPerfService {
+function createSpatialPerfRuntime(config: SpatialPerfPluginConfig = {}): {
+  readonly service: SpatialPerfService
+  clear(): void
+} {
   const budgets = resolveBudgets(config)
   const ledgers = new Map<string, PerfBudgetLedger>()
 
@@ -98,14 +99,22 @@ export function createSpatialPerfService(
       throw new TypeError('sessionId must be a non-empty string for budget admission')
     }
     let ledger = ledgers.get(sessionId)
-    if (ledger === undefined) {
-      ledger = new PerfBudgetLedger(budgets)
+    if (ledger !== undefined) {
+      // Refresh LRU insertion order.
+      ledgers.delete(sessionId)
       ledgers.set(sessionId, ledger)
+      return ledger
     }
+    if (ledgers.size >= MAX_SESSION_LEDGERS) {
+      const oldest = ledgers.keys().next().value
+      if (oldest !== undefined) ledgers.delete(oldest)
+    }
+    ledger = new PerfBudgetLedger(budgets)
+    ledgers.set(sessionId, ledger)
     return ledger
   }
 
-  return {
+  const service: SpatialPerfService = {
     budgets,
     checkAdmission: (sessionId, spend) => ledgerFor(sessionId).admissionFor(spend),
     commitSpend(sessionId, spend) {
@@ -124,6 +133,25 @@ export function createSpatialPerfService(
     },
     accumulatedFor: sessionId => ledgerFor(sessionId).accumulated,
   }
+
+  return {
+    service,
+    clear(): void {
+      ledgers.clear()
+    },
+  }
+}
+
+/**
+ * Construct a standalone {@link SpatialPerfService} enforcing explicit pre-commit
+ * hard budgets per session.
+ * @param config - optional budget overrides validated upfront.
+ * @returns initialized perf budget service.
+ */
+export function createSpatialPerfService(
+  config: SpatialPerfPluginConfig = {},
+): SpatialPerfService {
+  return createSpatialPerfRuntime(config).service
 }
 
 export { PerfBudgetRefusal }
@@ -139,11 +167,12 @@ export function apply(
   ctx: PerfHostContext,
   config: SpatialPerfPluginConfig = {},
 ): SpatialPerfService {
-  const service = createSpatialPerfService(config)
+  const { service, clear } = createSpatialPerfRuntime(config)
   ctx.effect(() => {
     const unprovide = ctx.reflect.provide(SPATIAL_PERF_SERVICE, service)
     return () => {
-      void unprovide()
+      clear()
+      return unprovide()
     }
   }, '@map-harness/spatial-perf: service')
   return service

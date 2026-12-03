@@ -41,11 +41,13 @@ Choose it for sessions that need map editing, visual observation, or numeric geo
 
 ### Minimal configuration
 
-The plugin has no package-level configuration. The map host owns the source catalog, source-write lock, and observation bounds.
+Configure `toolSurface` (`compact` by default, or `full` to expose all 75 catalog tools directly). In `compact` mode, the 21 core map/layer/observation/catalog/export tools stay top-level alongside `spatial_tool_search` and `spatial_tool_call`, while `map_run_code` binds the full 75-tool catalog when `ptcRuntime` is mounted. The map host owns the source catalog, source-write lock, and observation bounds.
 
 ```yaml
 - id: map-tools
   name: '@map-harness/map-tools'
+  config:
+    toolSurface: compact
 ```
 
 Source-policy classifications are retained as metadata and do not block observation; see the [map-container README](../map-container/README.md) and [observation upgrade guide](../../docs/upgrade-guide/v0.2.1-rc.3/map-observation-capture/guide.md).
@@ -109,6 +111,6 @@ Each observation appends a new tool result and image to Session history; it does
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-No separate tool catalog is maintained here. Keep the owning definition and presenter in `src/a-index.ts`, `src/observation-tools.ts`, and `src/presentation/`; update the corresponding map-container presentation entry with a model-visible tool change.
+`src/spatial-catalog.ts` owns the unified 75-tool catalog (`SPATIAL_TOOL_CATALOG`) and `src/tool-discovery.ts` defines the 21-tool compact surface (`CORE_SPATIAL_TOOL_NAMES`); keep tool definitions and presenters in `src/a-index.ts`, `src/observation-tools.ts`, and `src/presentation/`, and update the corresponding map-container presentation entry with any model-visible tool change.
 
 </details>

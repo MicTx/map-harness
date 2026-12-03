@@ -24,6 +24,7 @@ function positiveNumber(value: unknown): number | null {
  * Relations are requested by tags only; a multipolygon cannot be rebuilt from `out geom` member order reliably
  * and is reported as a limitation instead of guessed.
  * @param request - validated request.
+ * @param serverTimeoutSeconds - Overpass `[timeout:...]` value clamped to `[5, 60]` seconds.
  * @returns the `data=` form body.
  */
 export function overpassQuery(request: FootprintRequest, serverTimeoutSeconds = 25): string {
@@ -129,6 +130,21 @@ async function readJson(response: Response, maxBytes: number): Promise<unknown> 
   }
 }
 
+function abortableBackoff(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise(resolve => {
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 /**
  * Create the footprint service. Each call runs at most `maxRetries + 1` attempts; only transport
  * failures and 5xx are retried, never 4xx, and never past the per-attempt deadline.
@@ -164,6 +180,7 @@ export function createSpatialFootprints(
   }
   async function execute(config: FootprintsSpec, request: FootprintRequest, signal: AbortSignal | undefined): Promise<FootprintResult> {
     let lastError: unknown
+    const backoffSignal = signal === undefined ? shutdown.signal : AbortSignal.any([shutdown.signal, signal])
     for (let tries = 0; tries <= config.maxRetries; tries++) {
       try {
         return await attempt(config, request, signal)
@@ -172,7 +189,10 @@ export function createSpatialFootprints(
         if (error instanceof FootprintError && (error.code === 'FOOTPRINTS_RATE_LIMITED' || error.code === 'FOOTPRINTS_UNAVAILABLE')) {
           lastError = error
           if (tries < config.maxRetries) {
-            await new Promise(resolve => setTimeout(resolve, 250 * 2 ** tries))
+            await abortableBackoff(250 * 2 ** tries, backoffSignal)
+            if (signal?.aborted || shutdown.signal.aborted) {
+              throw new FootprintError('FOOTPRINTS_CANCELLED', 'footprint retrieval was cancelled')
+            }
             continue
           }
         }

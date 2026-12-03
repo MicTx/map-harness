@@ -114,3 +114,23 @@ test('the default budget counts model steps without limiting them', () => {
   const ledger = { ...initialBudgetLedger(), stepsUsed: 10_000 }
   assert.equal(checkBudget(ledger, resolved, 0, undefined), undefined)
 })
+
+test('decision-change metadata enforces MAX_DECISION_META_BYTES using UTF-8 bytes for CJK text', async () => {
+  const { buildDecisionChangeMeta, decodeDecisionChangeMeta, MAX_DECISION_META_BYTES } = await import('../src/records.ts')
+  // Each CJK character is 1 UTF-16 code unit (.length) but 3 UTF-8 bytes.
+  const cjkBlock = '中'.repeat(1_000)
+  const steps = Array.from({ length: 22 }, () => cjkBlock)
+  const payload = {
+    sourceCallSeq: 1,
+    goalRevision: 1,
+    expectedPlanRevision: 0,
+    evidenceRefs: [],
+    update: { steps },
+  }
+  const utf8Bytes = Buffer.byteLength(JSON.stringify({ ...payload, schemaVersion: 1, kind: 'decision-change' }), 'utf8')
+  assert.ok(JSON.stringify({ ...payload, schemaVersion: 1, kind: 'decision-change' }).length < MAX_DECISION_META_BYTES)
+  assert.ok(utf8Bytes > MAX_DECISION_META_BYTES)
+  assert.throws(() => buildDecisionChangeMeta(payload), /exceeds the 65536 byte limit/)
+  const decoded = decodeDecisionChangeMeta({ ...payload, schemaVersion: 1, kind: 'decision-change' })
+  assert.deepEqual(decoded, { status: 'refused', code: 'oversized-meta' })
+})

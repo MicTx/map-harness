@@ -12,6 +12,7 @@ import {
   AccessibilityError,
   computeCoverage,
   createControlledNetworkProvider,
+  createMapboxNetworkProvider,
 } from '../src/index.ts'
 
 const BBOX = [116.0, 39.5, 116.2, 39.7]
@@ -242,4 +243,81 @@ test('the evidence record carries the full denominator and input identity', asyn
   assert.deepEqual(evidence.inputRefs.facilityRefs, ['res-fac@v1'])
   assert.ok(evidence.limitations.some(line => line.includes('never substituted')))
   assert.deepEqual(evidence.perSlice.map(row => row.slice), ['midday'])
+})
+
+test('mapbox isochrone polygon covers interior population units and respects holes', async () => {
+  const mapbox = createMapboxNetworkProvider({
+    accessToken: 'pk.metrics-test-token',
+    accessTokenEnv: 'MAPBOX_ACCESS_TOKEN',
+    bbox: BBOX,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        type: 'FeatureCollection',
+        features: [{
+          properties: { contour: 10, metric: 'time' },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [[116.08, 39.58], [116.12, 39.58], [116.12, 39.62], [116.08, 39.62], [116.08, 39.58]],
+              [[116.095, 39.595], [116.105, 39.595], [116.105, 39.605], [116.095, 39.605], [116.095, 39.595]],
+            ],
+          },
+        }],
+      }),
+    }),
+  })
+  const { outcome, evidence } = await computeCoverage(NO_CHECKS, input({
+    provider: mapbox,
+    population: [
+      { id: 'u-interior', coordinates: [116.09, 39.60], population: 120, community: 'A' },
+      { id: 'u-hole', coordinates: [116.10, 39.60], population: 50, community: 'A' },
+      { id: 'u-outside', coordinates: [116.14, 39.60], population: 30, community: 'B' },
+    ],
+    facilities: [{ id: 'fac-mb', coordinates: [116.085, 39.60], entrance: [116.085, 39.60] }],
+  }))
+  assert.equal(outcome, 'complete')
+  assert.equal(evidence.coveredPopulation, 120, 'strictly interior unit must be covered via polygon fallback while hole/outside stay uncovered')
+  assert.equal(evidence.uncoveredPopulation, 80)
+})
+
+test('rejects NaN/negative capacity, filters population to studyArea.bbox, and conserves >256 communities', async () => {
+  for (const badCap of [Number.NaN, -1]) {
+    await assert.rejects(
+      () => computeCoverage(NO_CHECKS, input({
+        population: [{ id: 'u-1', coordinates: node(10, 10), population: 10 }],
+        facilities: [{ id: 'fac-1', coordinates: node(10, 10), entrance: node(10, 10), capacity: badCap }],
+      })),
+      (error) => error instanceof AccessibilityError && error.code === 'ACCESS_INVALID_INPUT',
+    )
+  }
+
+  // Population outside studyArea.bbox (116.05..116.15, 39.55..39.65) is excluded while outcome stays complete.
+  const filtered = await computeCoverage(NO_CHECKS, input({
+    population: [
+      { id: 'u-edge', coordinates: [116.05, 39.55], population: 60, community: 'A' },
+      { id: 'u-out-study', coordinates: [116.02, 39.52], population: 400, community: 'B' },
+    ],
+    facilities: [{ id: 'fac-1', coordinates: [116.05, 39.55], entrance: [116.05, 39.55] }],
+  }))
+  assert.equal(filtered.outcome, 'complete')
+  assert.equal(filtered.evidence.denominator.totalPopulation, 60)
+  assert.equal(filtered.evidence.coveredPopulation, 60)
+
+  // More than 256 distinct communities aggregate into [other] with exact population conservation.
+  const manyCommunities = Array.from({ length: 270 }, (_, idx) => ({
+    id: `u-${idx}`,
+    coordinates: node(10, 10),
+    population: 1,
+    community: `C-${idx}`,
+  }))
+  const aggregated = await computeCoverage(NO_CHECKS, input({
+    population: manyCommunities,
+    facilities: [{ id: 'fac-1', coordinates: node(10, 10), entrance: node(10, 10) }],
+  }))
+  assert.equal(aggregated.evidence.perCommunity.length, 256)
+  assert.equal(aggregated.evidence.perCommunity.reduce((sum, row) => sum + row.population, 0), 270)
+  assert.equal(aggregated.evidence.perCommunity.reduce((sum, row) => sum + row.covered, 0), 270)
+  assert.ok(aggregated.evidence.limitations.some(line => line.includes('[other]')))
 })

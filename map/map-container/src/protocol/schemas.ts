@@ -440,26 +440,7 @@ const projectedLayerSchema = z.object({
   }
 })
 
-const patchChangeSchema = z.object({
-  op: z.literal('patch'),
-  changes: z.array(z.discriminatedUnion('op', [
-    z.object({ op: z.literal('add-layer'), layer: projectedLayerSchema }).strict(),
-    z.object({ op: z.literal('remove-layer'), layerId: z.string().min(1) }).strict(),
-    z.object({ op: z.literal('set-view'), view: viewRecordSchema }).strict(),
-    z.object({ op: z.literal('set-mode'), mode: z.enum(['map', 'scene']) }).strict(),
-    setBasemapChangeSchema,
-    setImageryDisplayChangeSchema,
-    z.object({ op: z.literal('set-style'), styles: z.array(styleChangeEntrySchema).min(1).max(8) }).strict(),
-    layerStateChangeSchema,
-    symbolStyleChangeSchema,
-    featureOverridesChangeSchema,
-    reorderChangeSchema,
-    setAoiChangeSchema,
-  ])).min(1).max(MAX_PATCH_CHANGES),
-}).strict()
-
-/** Zod schema validating one individual or patched candidate {@link MapChange}. */
-export const changeSchema: z.ZodType<MapChange> = z.discriminatedUnion('op', [
+const baseChangeSchemas = [
   z.object({ op: z.literal('add-layer'), layer: projectedLayerSchema }).strict(),
   z.object({ op: z.literal('remove-layer'), layerId: z.string().min(1) }).strict(),
   z.object({ op: z.literal('set-view'), view: viewRecordSchema }).strict(),
@@ -472,6 +453,16 @@ export const changeSchema: z.ZodType<MapChange> = z.discriminatedUnion('op', [
   featureOverridesChangeSchema,
   reorderChangeSchema,
   setAoiChangeSchema,
+] as const
+
+const patchChangeSchema = z.object({
+  op: z.literal('patch'),
+  changes: z.array(z.discriminatedUnion('op', baseChangeSchemas)).min(1).max(MAX_PATCH_CHANGES),
+}).strict()
+
+/** Zod schema validating one individual or patched candidate {@link MapChange}. */
+export const changeSchema: z.ZodType<MapChange> = z.discriminatedUnion('op', [
+  ...baseChangeSchemas,
   patchChangeSchema,
 ]).check((change) => {
   if (change.value.op === 'add-layer') {

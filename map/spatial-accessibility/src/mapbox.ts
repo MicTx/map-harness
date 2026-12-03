@@ -33,7 +33,7 @@
  *
  * @module @map-harness/spatial-accessibility/mapbox
  */
-import { AccessibilityError, type AccessibilityErrorCode } from './errors.ts'
+import { AccessibilityError, redactCredentialText, rethrowSanitizedTransportError, type AccessibilityErrorCode } from './errors.ts'
 import { sha256Hex, type ExtentBox, type LonLat, type TravelMode } from './contract.ts'
 import type { NetworkProvider, NetworkNode, PoiPage } from './network.ts'
 
@@ -260,6 +260,7 @@ export function parseDirectionsRoute(body: MapboxBody): DirectionsRoute | undefi
 interface IsochronePolygon {
   readonly contour: number
   readonly ring: readonly LonLat[]
+  readonly holes?: readonly (readonly LonLat[])[]
 }
 
 /**
@@ -276,7 +277,12 @@ export function parseIsochronePolygon(body: MapboxBody): IsochronePolygon | unde
   if (!Array.isArray(geometry.coordinates) || geometry.coordinates.length === 0) return undefined
   const ring = readPositions(geometry.coordinates[0])
   if (ring === undefined) return undefined
-  return { contour: properties.contour, ring }
+  const holes: readonly LonLat[][] = geometry.coordinates
+    .slice(1)
+    .map(rawHole => readPositions(rawHole))
+    .filter((hole): hole is readonly LonLat[] => hole !== undefined)
+    .map(hole => [...hole])
+  return holes.length > 0 ? { contour: properties.contour, ring, holes } : { contour: properties.contour, ring }
 }
 
 /**
@@ -310,6 +316,11 @@ export function createMapboxNetworkProvider(config: MapboxProviderConfig): Netwo
   const doFetch: MapboxFetch = config.fetchImpl ?? ((url, init) => fetch(url, init))
   const baseUrl = config.baseUrl ?? MAPBOX_BASE_URL
 
+  /** Scrub any occurrence of the access token before emitting failure diagnostics. */
+  function redactToken(text: string): string {
+    return redactCredentialText(text, config.accessToken)
+  }
+
   /** One vendor GET. The token rides in `access_token` only and never enters messages. */
   async function vendorGet(path: string, query: Readonly<Record<string, string>>, signal: AbortSignal | undefined): Promise<MapboxBody> {
     if (signal?.aborted) signal.throwIfAborted()
@@ -322,25 +333,35 @@ export function createMapboxNetworkProvider(config: MapboxProviderConfig): Netwo
     const requestSignal = signal === undefined
       ? AbortSignal.timeout(timeoutMs)
       : AbortSignal.any([AbortSignal.timeout(timeoutMs), signal])
-    const response = await doFetch(url, { signal: requestSignal })
-    const text = await response.text()
+    let responseOk: boolean
+    let responseStatus: number
+    let text: string
+    try {
+      const response = await doFetch(url, { signal: requestSignal })
+      responseOk = response.ok
+      responseStatus = response.status
+      text = await response.text()
+    } catch (error: unknown) {
+      rethrowSanitizedTransportError('mapbox', error, config.accessToken, signal)
+    }
     const body = parseJson(text)
-    if (!response.ok) {
-      const bodyCode = typeof body?.code === 'string' ? body.code : undefined
-      const code = classifyMapboxFailure(response.status, bodyCode)
-      const message = typeof body?.message === 'string' ? body.message.slice(0, 120) : `http ${response.status}`
-      throw new AccessibilityError(code, `mapbox refused the request (http ${response.status}${bodyCode === undefined ? '' : `, ${bodyCode}`}: ${message})`)
+    if (!responseOk) {
+      const bodyCode = typeof body?.code === 'string' ? redactToken(body.code) : undefined
+      const code = classifyMapboxFailure(responseStatus, bodyCode)
+      const message = typeof body?.message === 'string' ? redactToken(body.message).slice(0, 120) : `http ${responseStatus}`
+      throw new AccessibilityError(code, `mapbox refused the request (http ${responseStatus}${bodyCode === undefined ? '' : `, ${bodyCode}`}: ${message})`)
     }
     if (body === undefined) {
       throw new AccessibilityError('TEMPORARILY_UNAVAILABLE', 'mapbox answered an unexpected response form (non-JSON body)')
     }
     if (typeof body.code === 'string' && body.code !== 'Ok') {
-      const code = classifyMapboxFailure(response.status, body.code)
-      const message = typeof body.message === 'string' ? body.message.slice(0, 120) : body.code
-      throw new AccessibilityError(code, `mapbox refused the request (${body.code}: ${message})`)
+      const safeCode = redactToken(body.code)
+      const code = classifyMapboxFailure(responseStatus, body.code)
+      const message = typeof body.message === 'string' ? redactToken(body.message).slice(0, 120) : safeCode
+      throw new AccessibilityError(code, `mapbox refused the request (${safeCode}: ${message})`)
     }
     if (typeof body.message === 'string' && /no route found/i.test(body.message) && body.routes === undefined && body.features === undefined) {
-      throw new AccessibilityError('ACCESS_NOT_FOUND', `mapbox refused the request (http 200, No route found: ${body.message.slice(0, 120)})`)
+      throw new AccessibilityError('ACCESS_NOT_FOUND', `mapbox refused the request (http 200, No route found: ${redactToken(body.message).slice(0, 120)})`)
     }
     return body
   }
@@ -392,7 +413,16 @@ export function createMapboxNetworkProvider(config: MapboxProviderConfig): Netwo
         if (nodes.some(node => node.id === id)) continue
         nodes.push({ id, lon: round6(lon), lat: round6(lat), minutes: polygon.contour })
       }
-      return { origin, budgetMinutes, nodes }
+      return {
+        origin,
+        budgetMinutes,
+        nodes,
+        polygons: [{
+          ring: polygon.ring,
+          ...(polygon.holes === undefined ? {} : { holes: polygon.holes }),
+          minutes: polygon.contour,
+        }],
+      }
     },
     async route(origin, destination, options) {
       if (MAPBOX_PROFILES[options.mode] === undefined) {

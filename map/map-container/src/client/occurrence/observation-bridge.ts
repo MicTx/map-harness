@@ -96,7 +96,12 @@ export function createObservationBridge(deps: {
   readonly shared: OccurrenceSharedState
   readonly getLabelOverlay: () => LabelOverlay | undefined
   readonly getSourceDescriptor: () => MapSourceRenderDescriptor | undefined
-}) {
+}): {
+  readonly captureIdentityOf: (state: MapContainerState) => CaptureIdentity | null
+  readonly invalidateObservationAttempt: () => void
+  readonly captureLiveView: () => Promise<CaptureResult>
+  readonly maybeCaptureObservation: () => Promise<void>
+} {
   const { shared } = deps
 
   function invalidateObservationAttempt(): void {
@@ -183,8 +188,8 @@ export function createObservationBridge(deps: {
         timeout,
       ])
       if ('refusal' in product) {
-        if (product.refusal === 'no-view') return captureFailure({ code: 'no-view' })
-        return captureFailure({ code: 'capture-failed', detail: product.detail ?? product.refusal })
+        if (product.refusal === 'no-view') return await captureFailure({ code: 'no-view' })
+        return await captureFailure({ code: 'capture-failed', detail: product.detail ?? product.refusal })
       }
       return { dataUrl: `data:image/png;base64,${product.pngBase64}`, viewport }
     } catch (error: unknown) {
@@ -192,7 +197,7 @@ export function createObservationBridge(deps: {
         throw { code: 'capture-timeout' } satisfies CaptureError
       }
       if (typeof error === 'object' && error !== null && 'code' in error) throw error
-      return captureFailure({ code: 'capture-failed', detail: error instanceof Error ? error.message : String(error) })
+      return await captureFailure({ code: 'capture-failed', detail: error instanceof Error ? error.message : String(error) })
     } finally {
       if (timer !== undefined) clearTimeout(timer)
     }

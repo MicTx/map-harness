@@ -1325,6 +1325,9 @@ importers:
       '@map-harness/client-ui-brand':
         specifier: workspace:*
         version: link:../client-ui-brand
+      '@map-harness/lbs-keyring':
+        specifier: workspace:*
+        version: link:../lbs-keyring
       '@map-harness/map-container':
         specifier: workspace:*
         version: link:../map-container
@@ -1414,10 +1417,10 @@ importers:
         specifier: workspace:*
         version: link:../../packages/util/values
       '@map-harness/map-container':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../map-container
       '@map-harness/map-tools':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../tools
       '@modelcontextprotocol/client':
         specifier: 2.0.0
@@ -1446,9 +1449,6 @@ importers:
       '@deepseek-ai/dsh-client-ui-slots':
         specifier: workspace:*
         version: link:../../packages/client/ui-slots
-      '@types/react':
-        specifier: ~18.3.1
-        version: 18.3.31
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -1459,7 +1459,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/util/brand
       '@map-harness/spatial-viz':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-viz
 
   map/lbs-keyring:
@@ -1482,18 +1482,12 @@ importers:
       '@deepseek-ai/dsh-api-session-controller':
         specifier: workspace:*
         version: link:../../packages/api/session-controller
-      '@deepseek-ai/dsh-attachment':
-        specifier: workspace:*
-        version: link:../../packages/attachment/attachment
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../packages/util/brand
       '@deepseek-ai/dsh-credentials':
         specifier: workspace:*
         version: link:../../packages/credentials/credentials
-      '@deepseek-ai/dsh-llm':
-        specifier: workspace:*
-        version: link:../../packages/llm/llm
       '@deepseek-ai/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../packages/typert/protocol
@@ -1504,16 +1498,16 @@ importers:
         specifier: 1.2.0
         version: 1.2.0
       '@map-harness/map-layers':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../layers
       '@map-harness/spatial-catalog':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-catalog
       '@map-harness/spatial-realtime':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-realtime
       '@map-harness/spatial-viz':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-viz
       fast-xml-parser:
         specifier: 5.11.1
@@ -1527,6 +1521,9 @@ importers:
       sharp:
         specifier: 0.35.5
         version: 0.35.5(@types/node@22.20.1)
+      zod:
+        specifier: ^4.4.3
+        version: 4.6.6
     devDependencies:
       '@arcgis/core':
         specifier: 5.1.24
@@ -1537,6 +1534,9 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: workspace:*
         version: link:../../packages/core/agent
+      '@deepseek-ai/dsh-attachment':
+        specifier: workspace:*
+        version: link:../../packages/attachment/attachment
       '@deepseek-ai/dsh-client-locale':
         specifier: workspace:*
         version: link:../../packages/client/locale
@@ -1570,6 +1570,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-tool':
         specifier: workspace:*
         version: link:../../packages/client/ui-tool
+      '@deepseek-ai/dsh-llm':
+        specifier: workspace:*
+        version: link:../../packages/llm/llm
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../packages/core/session
@@ -1588,15 +1591,9 @@ importers:
       '@types/http-cache-semantics':
         specifier: 4.2.0
         version: 4.2.0
-      '@types/react':
-        specifier: ~18.3.1
-        version: 18.3.31
       react:
         specifier: ^18.2.0
         version: 18.3.1
-      zod:
-        specifier: ^4.4.3
-        version: 4.6.6
 
   map/spatial-accessibility:
     devDependencies:
@@ -1629,6 +1626,10 @@ importers:
         version: 4.6.6
 
   map/spatial-catalog:
+    dependencies:
+      '@map-harness/spatial-storage':
+        specifier: workspace:*
+        version: link:../spatial-storage
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~
@@ -1645,9 +1646,6 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../vendor/schemastery
         version: link:../../vendor/schemastery
-      '@map-harness/spatial-storage':
-        specifier: workspace:^
-        version: link:../spatial-storage
       zod:
         specifier: ^4.4.3
         version: 4.6.6
@@ -1655,7 +1653,7 @@ importers:
   map/spatial-collab:
     dependencies:
       '@map-harness/spatial-catalog':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-catalog
     devDependencies:
       '@deepseek-ai/cordis':
@@ -1713,7 +1711,7 @@ importers:
         specifier: link:../../vendor/schemastery
         version: link:../../vendor/schemastery
       '@map-harness/map-container':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../map-container
       zod:
         specifier: ^4.4.3
@@ -1722,7 +1720,7 @@ importers:
   map/spatial-decision:
     dependencies:
       '@map-harness/spatial-statistics':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-statistics
 
   map/spatial-observability: {}
@@ -1747,7 +1745,7 @@ importers:
   map/spatial-scale:
     dependencies:
       '@map-harness/spatial-storage':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-storage
 
   map/spatial-statistics: {}
@@ -1765,25 +1763,25 @@ importers:
   map/tools:
     dependencies:
       '@map-harness/map-layers':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../layers
       '@map-harness/spatial-collab':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-collab
       '@map-harness/spatial-connect':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-connect
       '@map-harness/spatial-realtime':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-realtime
       '@map-harness/spatial-scale':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-scale
       '@map-harness/spatial-terrain':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-terrain
       '@map-harness/spatial-viz':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-viz
       sharp:
         specifier: 0.35.5
@@ -1832,22 +1830,22 @@ importers:
         specifier: workspace:*
         version: link:../../packages/util/values
       '@map-harness/map-container':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../map-container
       '@map-harness/spatial-accessibility':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-accessibility
       '@map-harness/spatial-catalog':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-catalog
       '@map-harness/spatial-context':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-context
       '@map-harness/spatial-decision':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-decision
       '@map-harness/spatial-statistics':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../spatial-statistics
       '@tmcw/togeojson':
         specifier: 7.1.3
@@ -1909,9 +1907,6 @@ importers:
       '@map-harness/lbs-keyring':
         specifier: workspace:*
         version: link:../lbs-keyring
-      '@types/react':
-        specifier: ~18.3.1
-        version: 18.3.31
       react:
         specifier: ^18.2.0
         version: 18.3.1

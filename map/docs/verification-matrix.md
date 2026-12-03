@@ -46,7 +46,7 @@
 
 ### `map-container/`（browser 半：occurrence/渲染身份/view tabs/手势写通道）
 
-- unit: `map/map-container/tests/occurrence.spec.mjs` SDK 实际相机与投影目标分离、`focusLayer` 不再强显隐藏层且 `focusFeature` 到要素 bbox（两面前置程序化静音）、数据/样式/符号/覆盖版本渲染身份、R4 解析顺序（override>分类>symbol>默认）、块透明度进 rgba、heatmap FeatureLayer 交换、imagery WebTileLayer 通道、删除清缓存、Multi* 拒绝、渲染回执（applied→rendered 与视图身份、迟到完成拒绝）、Esri 公共瓦片载体 `tileServers` 单域固定、瓦片失败拦截器（阈值批计、Abort 不计、成功清零、retrySource 重建载体、dispose 移除拦截器）、密集点簇角标（已放置+角标=全量、放大名称增多、角标点击 goTo 簇 bbox）（真实 occurrence + ArcGIS 构造替身 `arcgis-doubles.mjs`）；`map/map-container/tests/labeling.spec.mjs` 自动标注字段推断与截断、贪心避让（标注互不压盖、不压点符号、不出视口、变体锚点回退、上层优先）、`clusterUnplaced` 屏幕网格簇角标（已放置+角标计数覆盖全部候选、放大后名称增多、坐标缺失时无 bbox）；`map/map-container/tests/popup.spec.mjs` 属性卡片字段派生与标量文本化、内部 id 隐藏、字段数上限与省略计数、标题取标注字段、长值截断；`occurrence.spec.mjs` 另覆盖点击命中最上层数据要素（跳过标注层）、高亮联动、空白点击关闭
+- unit: `map/map-container/tests/occurrence.spec.mjs` SDK 实际相机与投影目标分离、`focusLayer` 不再强显隐藏层且 `focusFeature` 到要素 bbox（两面前置程序化静音）、数据/样式/符号/覆盖版本渲染身份、符号解析优先级顺序（override>分类>symbol>默认）、块透明度进 rgba、heatmap FeatureLayer 交换、imagery WebTileLayer 通道、删除清缓存、Multi* 拒绝、渲染回执（applied→rendered 与视图身份、迟到完成拒绝）、Esri 公共瓦片载体 `tileServers` 单域固定、瓦片失败拦截器（阈值批计、Abort 不计、成功清零、retrySource 重建载体、dispose 移除拦截器）、密集点簇角标（已放置+角标=全量、放大名称增多、角标点击 goTo 簇 bbox）（真实 occurrence + ArcGIS 构造替身 `arcgis-doubles.mjs`）；`map/map-container/tests/labeling.spec.mjs` 自动标注字段推断与截断、贪心避让（标注互不压盖、不压点符号、不出视口、变体锚点回退、上层优先）、`clusterUnplaced` 屏幕网格簇角标（已放置+角标计数覆盖全部候选、放大后名称增多、坐标缺失时无 bbox）；`map/map-container/tests/popup.spec.mjs` 属性卡片字段派生与标量文本化、内部 id 隐藏、字段数上限与省略计数、标题取标注字段、长值截断；`occurrence.spec.mjs` 另覆盖点击命中最上层数据要素（跳过标注层）、高亮联动、空白点击关闭
 - unit: `map/map-container/tests/label-overlay.spec.mjs` 放置标注以指针透明的 HTML 文本绘制（微软雅黑字体栈、图层色），簇角标为覆盖层唯一可命中内容、点击回调带簇 bbox、随覆盖层隐藏，dispose 移除元素；`map/map-container/tests/viewport.spec.mjs` 实况视窗登记与路由——settled 相机报告按会话替换旧值、非法载荷拒绝且零残留；`map/map-container/tests/gcj02-tile-layer.spec.mjs` GCJ-02 影像注记瓦片纠偏的格网映射与越界拒绝
 - unit: `map/map-container/tests/annotation-drawing.spec.mjs` 四类 Sketch 工具映射、点击模式、异步投影转 WGS84、临时 GraphicsLayer 挂载/移除、submitting/cancel/dispose 迟到回调隔离、提交失败可见与几何/限额负例；`map/map-container/tests/annotation-ui.spec.mjs` 标记面板状态机、行+对话框的稳定 feature-id 编辑、名称/说明/样式编辑、两步删除、撤销、导出请求、busy/cancel 防重、失败 alert 与缺用户写入面 fail closed；`map/map-container/tests/visual-proposal-ui.spec.mjs` 覆盖候选列表/来源/状态派生、原子确认与拒绝、编辑后确认保留人工修改标记、stale CAS 并发保护、重试幂等、恢复不重新请求模型或截图、键盘可达；`map/map-container/tests/visual-change-ui.spec.mjs` 覆盖双 persisted images、原子 accept/reject、stale CAS/未知 comparison/并发拒绝、恢复不写正式标记、稳定 identity、sibling actions、Enter/Space 不误触与跨分组选择保持；`map/map-container/tests/annotation-pending.spec.mjs` 歧义幂等键只在同 revision 同载荷复用
 - unit: `map/map-container/tests/basemap-client.spec.mjs` 受控来源 carrier 选择、绝对同源请求重写、来源失败重试与面板 catalog 解码，禁止静默回退固定底图；`map/map-container/tests/imagery-period-ui.spec.mjs` 覆盖三行平铺列表的默认显隐、对话框内透明度与固定 release 直选（仅 catalog 请求）；`map/map-container/tests/wayback-browser.spec.mjs` 在真实 Chromium 390px 下验证三行影像列表、官方 release 直选与对话框可见控件几何
@@ -147,7 +147,7 @@
 
 ### `client-ui-brand/`（侧栏品牌行）
 
-- unit: none — 无独立 src 逻辑（browser-only stub + row 覆盖）
+- unit: `map/client-ui-brand/tests/brand.spec.mjs` 品牌槽位注册、`MapHarnessMark`/`MapHarnessName` 渲染、社区版双语标签与 React externalize 检查
 - integration: `map/arcgis-mcp/tests/composition.e2e.mjs` 品牌行渲染
 - Loader: `map/tests/built-smoke.spec.mjs` built 入口契约（host stub 的空 apply 保持 row 存活）
 - snapshot: none — UI 文案变化归 locale 字典与 composition 证据
@@ -156,8 +156,8 @@
 - ops: none — 无生命周期路径；卸载随 fiber
 
 - owner: client-ui-brand 包
-- command: `pnpm --filter @map-harness/arcgis-mcp run test:composition`
-- suites: `map/tests/built-smoke.spec.mjs`, `map/arcgis-mcp/tests/composition.e2e.mjs`
+- command: `pnpm --filter @map-harness/client-ui-brand run test`
+- suites: `map/client-ui-brand/tests/brand.spec.mjs`（聚合标签 `client-ui-brand package tests (brand slots/edition)`）, `map/tests/built-smoke.spec.mjs`, `map/arcgis-mcp/tests/composition.e2e.mjs`
 - out-of-scope: 品牌视觉像素级验证
 
 ### `lbs-keyring/`（LBS 密钥池与选择策略）
@@ -222,7 +222,7 @@
 
 ### `bin/`（wrapper 与构建/测试聚合）
 
-- unit: none — wrapper 无独立单测面
+- unit: `map/bin/public-links.spec.mjs` 公开链接门禁；`map/bin/public-release.spec.mjs` 公开快照发布流程与隐私校验；`map/bin/public-snapshot.spec.mjs` 公开快照端到端构建门禁（需联网查远程 ref 与大树 staging）
 - integration: `map/tests/topology.spec.mjs` wrapper 链接集 = 构建集聚合 ∪ map-web
 - Loader: `map/tests/loader-smoke.spec.mjs` 真实 wrapper 启动/ relocated fast-fail
 - snapshot: none — 无模型可见面
@@ -232,8 +232,8 @@
 
 - owner: bin 包装器与聚合脚本
 - command: `node map/bin/test.mjs --build`
-- suites: `map/tests/built-smoke.spec.mjs`, `map/tests/built-replay.spec.mjs`, `map/tests/loader-smoke.spec.mjs`, `map/tests/topology.spec.mjs`
-- out-of-scope: win32 `shell: true` 路径的行为矩阵（上游 CI platform matrix 拥有）
+- suites: `map/bin/public-links.spec.mjs`, `map/bin/public-release.spec.mjs`, `map/bin/public-snapshot.spec.mjs`, `map/tests/built-smoke.spec.mjs`, `map/tests/built-replay.spec.mjs`, `map/tests/loader-smoke.spec.mjs`, `map/tests/topology.spec.mjs`
+- out-of-scope: win32 `shell: true` 路径的行为矩阵（上游 CI platform matrix 拥有）；`map/bin/public-snapshot.spec.mjs` 需联网查远程 ref 与全仓库大树 staging，不在默认 `node map/bin/test.mjs` 聚合内
 
 ### `tests/`（map 级工程门禁）
 
@@ -537,8 +537,8 @@
 | 高德 adapter 契约（fixture 传输：infocode→既有错误词表、WGS84↔GCJ-02 datum 往返、收缩面 bike/barriers/时间片/分页窗口响亮、取消检查点、构造拒绝；共享断言集受控双跑等价） | `map/spatial-accessibility/tests/amap.spec.mjs` |
 | 天地图 adapter 契约（fixture 传输：XML 窄解析、公里单位、CGCS2000 免转、响应形态归类、serviceArea/readPois 声明式收缩、取消检查点；共享断言集受控双跑等价） | `map/spatial-accessibility/tests/tianditu.spec.mjs` |
 | Mapbox adapter 契约（fixture 传输：Directions/Isochrone 映射、401/403/404/422/429 与 200-带-message 形态、contours 上限、WGS84 免转、URL 上限、条款注意入限制声明；共享断言集受控双跑等价） | `map/spatial-accessibility/tests/mapbox.spec.mjs` |
-| 网络源 Config/凭据面（四项已配置源、三家 credential-ref env 名默认、可选 `baseUrl` 透传与非法根拒绝、未知 id/缺凭据加载期响亮失败、凭据不进配置序列化/错误文本/networkRef） | `map/spatial-accessibility/tests/provider-config.spec.mjs` |
-| 三家厂商四类断言（跨界/分页缺失/取消/无效 key）+ 真实定价面：无 `AMAP_API_KEY`/`TIANDITU_API_KEY`/`MAPBOX_ACCESS_TOKEN` 各自跳过 exit 0；同断言集受控双跑恒绿 | `map/spatial-accessibility/tests/vendor-contract.spec.mjs` |
+| 网络源 Config/凭据面（七项已配置源、六家 credential-ref env 名默认、可选 `baseUrl` 透传与非法根拒绝、未知 id/缺凭据加载期响亮失败、凭据不进配置序列化/错误文本/networkRef） | `map/spatial-accessibility/tests/provider-config.spec.mjs` |
+| 五家厂商四类断言（跨界/分页缺失/取消/无效 key）+ 真实定价面：无 `AMAP_API_KEY`/`TIANDITU_API_KEY`/`MAPBOX_ACCESS_TOKEN`/`BAIDU_API_KEY`/`TENCENT_MAP_KEY`（含天地图浏览器 SDK）各自跳过 exit 0；同断言集受控双跑恒绿 | `map/spatial-accessibility/tests/vendor-contract.spec.mjs` |
 | run_submit→run_get→run_cancel 经真实 catalog/run 服务/projection；retryOf 只取回已提交 run | `map/tools/tests/run-tools.spec.mjs` |
 | 常数场/单元不足/零邻居/孤岛 → not_applicable 或具名排除，不发明 p 值 | `map/spatial-statistics/tests/stats.spec.mjs` |
 | Moran/Gi\* 对照独立稠密实现；置换 sd 对照 9! 全枚举与 Cliff–Ord 闭式 | `map/spatial-statistics/tests/stats.spec.mjs` |
@@ -599,7 +599,7 @@ map 层测试的共用约定由 `map/tests/support/reliability.mjs` 提供，`ma
 | map 工程门禁聚合 | `node map/bin/test.mjs [--build]` | `map/tests/` | 新 suite 必须入聚合并登记本矩阵 |
 | 真实 GUI/模型链路 | `pnpm --filter @map-harness/arcgis-mcp run test:composition` | arcgis-mcp lane | 需 `node map/bin/build-web.mjs` + Playwright；真实 GUI 改动另按仓库规则录制 GIF |
 | expected 过程期望 | `pnpm run test:expected`（owner-local） | 上游树 owner | `pnpm run test:expected:refresh`；map 层当前无 owner-local expected |
-| 录制会话快照 | `pnpm run test:snapshot` / `:record` | 上游 `snapshots/` 树 | 仅模型/用户/协议可见变化录制；record 需真实 key；replay keyless。keyed 通道已建立（2026-09-26）：通道为全局多供应商机制（`DEEPSEEK_API_KEY`/`DEEPSEEK_BASE_URL` env 指向 DeepSeek 官方或第三方，场景级 provider/model 由组合 patch 声明）。map 层场景 `snapshots/session/map-analyst-turn`（组合 map-analyst：headless 基座 + map 容器/ArcGIS MCP/spatial-catalog/spatial-context/spatial-context/agent 预注入器/spatial-accessibility/spatial-collab 插件 + map-tools 全量工具（`SPATIAL_MCP_TOOL_NAMES`，见 `map/tools/src/spatial-catalog.ts`），`mode: native`）以 `DSH_SNAPSHOT=record pnpm run test:snapshot:record -t map-analyst-turn` 经网关 glm-5.3（chat-completions）录制；无 key 双模式实测（CI lib 模式 `DSH_EXAMPLE_MODE=lib` 与 dev 默认 src/tsx 模式）回放通过。通道边界：spatial-context 预注入器（`spatial-context/agent`）在录制组合内——墙钟 elapsed 预算行、随体 digest 与被其字宽牵动的 context 计数由快照 identity 层归一化（`{{elapsed}}`/`{{digest:n}}`/`{{contextBytes}}`），基线+增量注入文本 keyless 逐字节回放（keyless loop 行为由 `map/spatial-context/tests/loop.spec.mjs` 继续）；上游既有 live 场景维持 DeepSeek 录制、不随本通道重写（属上游所有者）。spatial-accessibility 插件入口导出 apply/inject 激活面，Loader 行激活、组合纳入，run_* 工具面随插件激活进入会话，行为由 focused specs 守卫。keyless 等价证据层 = map 聚合门禁（29 lane）+ composition lane + 翻译配对 + loader-smoke 全量链接断言 |
+| 录制会话快照 | `pnpm run test:snapshot` / `:record` | 上游 `snapshots/` 树 | 仅模型/用户/协议可见变化录制；record 需真实 key；replay keyless。keyed 通道已建立（2026-09-26）：通道为全局多供应商机制（`DEEPSEEK_API_KEY`/`DEEPSEEK_BASE_URL` env 指向 DeepSeek 官方或第三方，场景级 provider/model 由组合 patch 声明）。map 层场景 `snapshots/session/map-analyst-turn`（组合 map-analyst：headless 基座 + map 容器/ArcGIS MCP/spatial-catalog/spatial-context/spatial-context/agent 预注入器/spatial-accessibility/spatial-collab 插件 + map-tools 全量工具（`SPATIAL_MCP_TOOL_NAMES`，见 `map/tools/src/spatial-catalog.ts`），`mode: native`）以 `DSH_SNAPSHOT=record pnpm run test:snapshot:record -t map-analyst-turn` 经网关 glm-5.3（chat-completions）录制；无 key 双模式实测（CI lib 模式 `DSH_EXAMPLE_MODE=lib` 与 dev 默认 src/tsx 模式）回放通过。通道边界：spatial-context 预注入器（`spatial-context/agent`）在录制组合内——墙钟 elapsed 预算行、随体 digest 与被其字宽牵动的 context 计数由快照 identity 层归一化（`{{elapsed}}`/`{{digest:n}}`/`{{contextBytes}}`），基线+增量注入文本 keyless 逐字节回放（keyless loop 行为由 `map/spatial-context/tests/loop.spec.mjs` 继续）；上游既有 live 场景维持 DeepSeek 录制、不随本通道重写（属上游所有者）。spatial-accessibility 插件入口导出 apply/inject 激活面，Loader 行激活、组合纳入，run_* 工具面随插件激活进入会话，行为由 focused specs 守卫。keyless 等价证据层 = map 聚合门禁（34 lane）+ composition lane + 翻译配对 + loader-smoke 全量链接断言 |
 | 供应商契约等价（GLM 网关 lane） | `node --test map/tests/glm-deepseek-parity.spec.mjs` | `map/tests/glm-deepseek-parity.spec.mjs`（结构级 keyless） | 上游 `0.2.0-rc.2` 不再提供旧的 `test:provider-parity` 根脚本；该 lane 只证明已提交 transcript 的共同结构不漂移，不宣称真实供应商请求已完成；真实 provider lane 另按上游拥有者的当前 profile 约定执行 |
 | benchmark | `pnpm run test:bench` | 上游 `benchmarks/` | map 层无条目；出现敏感路径时按 out-of-scope 表启用 |
 | lint/doc/类型 | 各包 `tsc -b`（随 build）+ 上游聚合 lint/doc-sync | 上游（不扫 `map/`） | map 层由 `map/tests` 门禁 + built JSDoc 门禁等价覆盖，不重复报名 |
@@ -633,16 +633,18 @@ map 层测试的共用约定由 `map/tests/support/reliability.mjs` 提供，`ma
 19. `arcgis-mcp package tests (incl. provider lifecycle)`
 20. `ui-settings-lbs package tests (controller/form credentials)`
 21. `lbs-keyring package tests (policy/service)`
-22. `map engineering topology gates`
-23. `map standalone instance gates`
-24. `map resource reliability gates`
-25. `map built-artifact replay parity`
-26. `map built-artifact smoke`
-27. `map Loader composition smoke`
-28. `map GLM/DeepSeek corpus parity gates`
-29. `map runtime release and brand privacy gates`
-30. `map native application sealing gate`
-31. `map GIS benchmark gate`
-32. `map verification matrix gate`
+22. `client-ui-brand package tests (brand slots/edition)`
+23. `map engineering topology gates`
+24. `map standalone instance gates`
+25. `map resource reliability gates`
+26. `map built-artifact replay parity`
+27. `map built-artifact smoke`
+28. `map Loader composition smoke`
+29. `map GLM/DeepSeek corpus parity gates`
+30. `map runtime release and brand privacy gates`
+31. `map public release and link gates`
+32. `map native application sealing gate`
+33. `map GIS benchmark gate`
+34. `map verification matrix gate`
 
 composition e2e 保持独立 lane（`pnpm --filter @map-harness/arcgis-mcp run test:composition`），不在聚合内。
