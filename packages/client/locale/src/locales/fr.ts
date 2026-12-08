@@ -44,4 +44,5 @@ export const fr = {
   'markdown.truncatedCharacters': '… tronqué à {total} caractères',
   'number.thousand': '{value}K',
   'number.million': '{value}M',
+  'layout.resizeStack': 'Redimensionner les volets',
 } satisfies Record<keyof typeof en, string>

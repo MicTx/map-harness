@@ -15,6 +15,10 @@ export interface MapboxControlsProps {
   readonly t: TranslateNS<'mapContainer'>
   /** Receives the measured attribution footer height in px (`null` when absent). */
   readonly onAttributionHeightChange?: (heightPx: number | null) => void
+  /** Expanded state of the mobile layer popover, if controlled. */
+  readonly layersOpen?: boolean
+  /** Toggles the mobile layer popover from the top-right layers FAB. */
+  readonly onToggleLayers?: () => void
 }
 
 /**
@@ -23,7 +27,7 @@ export interface MapboxControlsProps {
  * @param props - occurrence resolver and locale dictionary.
  * @returns the four control groups over the map instance.
  */
-export function MapboxControls({ occurrence, t, onAttributionHeightChange }: MapboxControlsProps): ReactNode {
+export function MapboxControls({ occurrence, t, onAttributionHeightChange, layersOpen, onToggleLayers }: MapboxControlsProps): ReactNode {
   const root = useRef<HTMLDivElement | null>(null)
   const [state, setState] = useState<MapControlState | null>(null)
   const [attributionOpen, setAttributionOpen] = useState(false)
@@ -101,6 +105,18 @@ export function MapboxControls({ occurrence, t, onAttributionHeightChange }: Map
   return (
     <div ref={root} data-mapbox-controls="">
       <div data-mapbox-ctrl-top-right="">
+        {onToggleLayers !== undefined && (
+          <button
+            type="button"
+            data-map-mobile-layers-fab=""
+            aria-label={t('panel.all.title')}
+            title={t('panel.all.title')}
+            aria-expanded={layersOpen === true}
+            onClick={onToggleLayers}
+          >
+            <span data-mapbox-ctrl-icon="" aria-hidden="true" />
+          </button>
+        )}
         <div data-mapbox-ctrl="" data-mapbox-ctrl-group="" data-mapbox-ctrl-navigation="">
           <button type="button" data-mapbox-ctrl-zoom-in="" aria-label={t('control.zoomIn')} title={t('control.zoomIn')} onClick={() => camera(target => { target.zoomBy(1) })}>
             <span data-mapbox-ctrl-icon="" aria-hidden="true" />

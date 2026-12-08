@@ -27,6 +27,8 @@ kind: package-reference
 
 在 Agent preset 暴露地图工具、Web 客户端加载地图标签页的组合中挂载此插件。
 
+在右栏面板（`[data-sidebar-right-panel]`）呈现时，地图隐藏 Esri 版权栏与 `[data-mapbox-ctrl-bottom-right]`、在桌面分栏下隐藏 `[data-mapbox-ctrl-top-right]` 控件，并将「底图管理」「图层管理」「用户标记」三个选项卡统一为 `24×24px` 符号、图层名与操作按钮单行排布。Web 窗口宽度小于 768px（`[data-rightbar-row]`）时，地图全屏铺底（L0）置于对话三态底部抽屉（`--sheet-height`）之后，在右上角渲染 `40×40px` 圆形图层与指北针 FAB，将比例尺绑定到 `bottom: calc(var(--sheet-height) + var(--dsh-sheet-keyboard-inset, 0px) + 8px)`，并在点击图层按钮后弹出可按页头拖拽移动的 `min(260px, 76vw)` L4 浮层（点外部或按 `Escape` 关闭）。
+
 ### 何时选择
 
 当会话需要一份共享地图状态时选择本包：模型经 `map_*` 工具写入，用户经图层面板编辑。不希望暴露或截取地图的会话应省略地图 profile；没有本包时工具没有可解析的地图服务。

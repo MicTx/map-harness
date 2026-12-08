@@ -21,6 +21,7 @@ describe('createLayoutStore', () => {
         rightbarTrack: false,
         rightbarFullscreen: false,
         rightbarInstant: false,
+        sheetSnap: 'half',
       },
     })
   })
@@ -34,6 +35,16 @@ describe('createLayoutStore', () => {
     expect(b.store.getSnapshot().layoutInfo.sidebar).toBe(280)
     expect(b.store.getSnapshot().layoutInfo.rightbar).toBeNull()
     expect(write).not.toHaveBeenCalled()
+  })
+
+  it('updates the transient bottom-sheet snap across collapsed, half, and full', () => {
+    const { store, actions } = createLayoutStore().create()
+    actions.setSheetSnap('collapsed')
+    expect(store.getSnapshot().layoutInfo.sheetSnap).toBe('collapsed')
+    actions.setSheetSnap('full')
+    expect(store.getSnapshot().layoutInfo.sheetSnap).toBe('full')
+    actions.setSheetSnap('half')
+    expect(store.getSnapshot().layoutInfo.sheetSnap).toBe('half')
   })
 
   it('clamps the sidebar to 264–420px', () => {
@@ -119,7 +130,7 @@ describe('main panel selection', () => {
     expect(store.getSnapshot().layoutInfo).toBe(selected.layoutInfo)
   })
 
-  it.each(['setSidebar', 'toggleSidebar', 'setViewportWidth', 'setRightbar', 'openRightbar', 'closeRightbar'] as const)(
+  it.each(['setSidebar', 'toggleSidebar', 'setViewportWidth', 'setRightbar', 'setSheetSnap', 'openRightbar', 'closeRightbar'] as const)(
     'preserves panelInfo identity when %s changes layoutInfo', (action) => {
       const { store, actions } = createLayoutStore().create()
       actions.selectPanel(panelA)
@@ -130,6 +141,7 @@ describe('main panel selection', () => {
         case 'toggleSidebar': actions.toggleSidebar(); break
         case 'setViewportWidth': actions.setViewportWidth(980); break
         case 'setRightbar': actions.setRightbar(500); break
+        case 'setSheetSnap': actions.setSheetSnap('full'); break
         case 'openRightbar': actions.openRightbar(true, true); break
         case 'closeRightbar': actions.closeRightbar(); break
       }
@@ -261,12 +273,13 @@ describe('right panel instant geometry', () => {
     expect(store.getSnapshot().layoutInfo).toMatchObject({ rightbarTrack: false, rightbarInstant: false })
   })
 
-  it.each(['setSidebar', 'toggleSidebar', 'setRightbar', 'setViewportWidth'] as const)('clears instant geometry on %s', (action) => {
+  it.each(['setSidebar', 'toggleSidebar', 'setRightbar', 'setSheetSnap', 'setViewportWidth'] as const)('clears instant geometry on %s', (action) => {
     const { store, actions } = createLayoutStore().create()
     actions.openRightbar(true, true)
     actions.closeRightbar()
     expect(store.getSnapshot().layoutInfo.rightbarInstant).toBe(true)
     if (action === 'toggleSidebar') actions.toggleSidebar()
+    else if (action === 'setSheetSnap') actions.setSheetSnap('full')
     else actions[action](action === 'setViewportWidth' ? 1800 : 350)
     expect(store.getSnapshot().layoutInfo.rightbarInstant).toBe(false)
     actions.closeRightbar()

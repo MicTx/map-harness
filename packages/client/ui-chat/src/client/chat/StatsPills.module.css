@@ -61,3 +61,20 @@ button.pill[aria-expanded='true'] {
   color: var(--dsw-alias-separator-primary);
   margin: 0 6px;
 }
+
+.anchor[data-mobile-telemetry-pill],
+.anchor[data-mobile-telemetry-pill] .pill,
+.anchor[data-mobile-telemetry-pill] .label {
+  flex-shrink: 0;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.anchor[data-mobile-telemetry-pill] .pill {
+  padding-inline: 6px;
+}
+
+.anchor[data-mobile-telemetry-pill] .sep {
+  margin: 0 4px;
+}

@@ -28,7 +28,7 @@ const { createRoot } = uiPrimitivesRequire('react-dom/client')
 const tsconfig = new URL('../tsconfig.json', import.meta.url).pathname
 const importClient = specifier => tsImport(specifier, { parentURL: import.meta.url, tsconfig })
 const { MapHarnessMark, MapHarnessName } = await importClient('../src/client/Brand.tsx')
-const { communityEditionLabel } = await importClient('../src/client/edition.ts')
+const { communityEditionLabel, normalizeDocumentTitle } = await importClient('../src/client/edition.ts')
 const { apply } = await importClient('../src/client/index.ts')
 
 function mount(node) {
@@ -95,9 +95,27 @@ test('MapHarnessName renders localized community edition and trimmed org name', 
   }
 })
 
-test('client apply(ctx) registers brand slots', () => {
+test('normalizeDocumentTitle rewrites generic DSH fallback titles while preserving session prefixes', () => {
+  assert.equal(normalizeDocumentTitle('DSH 本地构建'), 'Map Harness')
+  assert.equal(normalizeDocumentTitle('DSH Local Build'), 'Map Harness')
+  assert.equal(normalizeDocumentTitle('DSHローカルビルド'), 'Map Harness')
+  assert.equal(normalizeDocumentTitle('Compilación local de DSH'), 'Map Harness')
+  assert.equal(normalizeDocumentTitle('分析图层 — DSH 本地构建'), '分析图层 — Map Harness')
+  assert.equal(normalizeDocumentTitle(''), 'Map Harness')
+  assert.equal(normalizeDocumentTitle('Custom Deployment Title'), 'Custom Deployment Title')
+  assert.equal(normalizeDocumentTitle('分析图层 — Map Harness'), '分析图层 — Map Harness')
+})
+
+test('client apply(ctx) registers brand slots and keeps document.title normalized until disposed', async () => {
+  const dom = new JSDOM('<!doctype html><html><head><title>DSH 本地构建</title></head><body></body></html>', { url: 'https://example.test/' })
+  const prevDocument = globalThis.document
+  const prevObserver = globalThis.MutationObserver
+  globalThis.document = dom.window.document
+  globalThis.MutationObserver = dom.window.MutationObserver
+
   const injections = []
   const registrations = []
+  const cleanups = []
   const fakeCtx = {
     slots: {
       inject(slot, factory) {
@@ -112,13 +130,34 @@ test('client apply(ctx) registers brand slots', () => {
         return () => {}
       },
     },
+    effect(callback) {
+      const cleanup = callback()
+      if (typeof cleanup === 'function') cleanups.push(cleanup)
+      return () => {}
+    },
   }
-  apply(fakeCtx)
-  assert.deepEqual(injections, ['sidebar.brand.name', 'sidebar.brand.mark', 'conversation.hero.brand.mark'])
-  assert.deepEqual(
-    registrations.map(r => r.target.name),
-    ['sidebar.brand.mark', 'sidebar.brand.name', 'conversation.hero.brand.mark'],
-  )
+  try {
+    apply(fakeCtx)
+    assert.deepEqual(injections, ['sidebar.brand.name', 'sidebar.brand.mark', 'conversation.hero.brand.mark'])
+    assert.deepEqual(
+      registrations.map(r => r.target.name),
+      ['sidebar.brand.mark', 'sidebar.brand.name', 'conversation.hero.brand.mark'],
+    )
+    assert.equal(dom.window.document.title, 'Map Harness')
+
+    dom.window.document.title = '城市规划 — DSH Local Build'
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(dom.window.document.title, '城市规划 — Map Harness')
+
+    for (const cleanup of cleanups) cleanup()
+    dom.window.document.title = 'DSH 本地构建'
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(dom.window.document.title, 'DSH 本地构建')
+  } finally {
+    dom.window.close()
+    globalThis.document = prevDocument
+    globalThis.MutationObserver = prevObserver
+  }
 })
 
 test('built lib/client.js externalizes React instead of bundling React internals', { skip: !existsSync(new URL('../lib/client.js', import.meta.url)) }, () => {

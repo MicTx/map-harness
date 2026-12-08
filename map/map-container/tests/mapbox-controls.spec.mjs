@@ -32,7 +32,7 @@ const DOM_GLOBALS = [
 
 const t = (key) => en[key] ?? key
 
-function fixture(tContext) {
+function fixture(tContext, extraProps = {}) {
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true })
   const saved = new Map()
   const expose = (name, value) => {
@@ -75,7 +75,7 @@ function fixture(tContext) {
       else Object.defineProperty(globalThis, name, descriptor)
     }
   })
-  act(() => root.render(createElement(MapboxControls, { occurrence: () => occurrence, t })))
+  act(() => root.render(createElement(MapboxControls, { occurrence: () => occurrence, t, ...extraProps })))
   return { doc, map, calls, fullscreenCalls, getState: () => controlState }
 }
 
@@ -129,4 +129,19 @@ test('the compact attribution expands on a real click', t => {
   click(doc, '[data-mapbox-ctrl-attrib-button]')
   assert.equal(attrib.hasAttribute('data-mapbox-compact-show'), true)
   assert.equal(doc.querySelector('[data-mapbox-ctrl-attrib-button]').getAttribute('aria-expanded'), 'true')
+})
+
+test('the mobile layers FAB stays absent unless wired', t => {
+  const { doc } = fixture(t)
+  assert.equal(doc.querySelector('[data-map-mobile-layers-fab]'), null)
+})
+
+test('the mobile layers FAB renders when wired and toggles expanded state', t => {
+  let toggles = 0
+  const { doc } = fixture(t, { layersOpen: true, onToggleLayers: () => { toggles += 1 } })
+  const fab = doc.querySelector('[data-map-mobile-layers-fab]')
+  assert.ok(fab)
+  assert.equal(fab.getAttribute('aria-expanded'), 'true')
+  click(doc, '[data-map-mobile-layers-fab]')
+  assert.equal(toggles, 1)
 })

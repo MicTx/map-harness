@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampWidth, computeColumns } from '../src/client/columns.ts'
+import { clampWidth, computeColumns, resolveSheetSnap } from '../src/client/columns.ts'
 
 describe('clampWidth', () => {
   it('clamps into the range and rounds', () => {
@@ -54,5 +54,19 @@ describe('computeColumns', () => {
   it('leaves a closed right track closed when the frame widens', () => {
     expect(computeColumns(755, 0, 0).rightbar).toBe(0)
     expect(computeColumns(1920, 0, 0).rightbar).toBe(0)
+  })
+})
+
+describe('resolveSheetSnap', () => {
+  it('snaps by ratio midpoints and steps on flicks', () => {
+    expect(resolveSheetSnap('half', 0.2, 10)).toBe('collapsed')
+    expect(resolveSheetSnap('half', 0.5, 10)).toBe('half')
+    expect(resolveSheetSnap('half', 0.8, -10)).toBe('full')
+    expect(resolveSheetSnap('collapsed', 0.2, -50)).toBe('half')
+    expect(resolveSheetSnap('collapsed', 0.2, 50)).toBe('collapsed')
+    expect(resolveSheetSnap('half', 0.48, -50)).toBe('full')
+    expect(resolveSheetSnap('half', 0.48, 50)).toBe('collapsed')
+    expect(resolveSheetSnap('full', 0.85, 50)).toBe('half')
+    expect(resolveSheetSnap('full', 0.85, -50)).toBe('full')
   })
 })

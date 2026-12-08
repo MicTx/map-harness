@@ -1763,6 +1763,22 @@ test('P3-visualization: viz_classify styles the map and the unified layer row ca
     const receipt = await waitForRenderedReceipt(page)
     assert.equal(receipt.failedLayers.length, 0)
     assert.equal(receipt.renderedRevision, receipt.revision)
+    const desktopTitle = await page.title()
+    assert.match(desktopTitle, /Map Harness/)
+    assert.doesNotMatch(desktopTitle, /(?:^|[^A-Za-z0-9_])DSH(?:$|[^A-Za-z0-9_])/)
+    const desktopHud = await page.evaluate(() => {
+      const container = document.querySelector('[data-sidebar-right-panel] [data-map-container]')
+      const attrib = container?.querySelector('.esri-view-attribution')
+      const topRight = container?.querySelector('[data-mapbox-ctrl-top-right]')
+      const bottomRight = container?.querySelector('[data-mapbox-ctrl-bottom-right]')
+      return {
+        attribHeight: attrib?.getBoundingClientRect().height ?? 0,
+        topRightHidden: topRight === null || topRight === undefined || getComputedStyle(topRight).display === 'none',
+        bottomRightHidden: bottomRight === null || bottomRight === undefined || getComputedStyle(bottomRight).display === 'none',
+      }
+    })
+    assert.equal(desktopHud.attribHeight <= 2 && desktopHud.topRightHidden && desktopHud.bottomRightHidden, true,
+      `desktop sidebar hides Esri attribution and top-right/bottom-right HUD controls: ${JSON.stringify(desktopHud)}`)
     const evidenceDir = env.MAP_FACILITY_ARTIFACTS
     const assertTabColors = async () => {
       const colors = await page.locator('[data-map-panel-tabs] [role="tab"]').evaluateAll(tabs => tabs.map(tab => {
@@ -1799,8 +1815,38 @@ test('P3-visualization: viz_classify styles the map and the unified layer row ca
       await page.screenshot({ path: join(evidenceDir, 'ui-desktop-dark.png'), fullPage: true })
       await page.emulateMedia({ colorScheme: 'light' })
     }
+    await page.locator('[data-map-panel-tab="imagery"]').click()
+    await page.locator('[data-map-panel-tab-body="imagery"] [data-map-imagery-row]').first().waitFor({ state: 'visible' })
+    const imageryRows = await page.locator('[data-map-panel-tab-body="imagery"] [data-map-imagery-row]').evaluateAll(rows => rows.map(row => {
+      const line = row.querySelector('[data-map-panel-row]')
+      const swatch = row.querySelector('[data-map-panel-swatch]')
+      const name = row.querySelector('[data-map-panel-name]')
+      const chip = row.querySelector('[data-map-panel-chip] small')
+      const actions = row.querySelector('[data-map-panel-action-cell]')
+      const swatchBox = swatch?.getBoundingClientRect()
+      const nameBox = name?.getBoundingClientRect()
+      const chipBox = chip?.getBoundingClientRect()
+      const actionsBox = actions?.getBoundingClientRect()
+      return {
+        rowHeight: line?.getBoundingClientRect().height ?? 999,
+        swatchWidth: swatchBox?.width ?? 0,
+        nameHeight: nameBox?.height ?? 999,
+        chipHeight: chipBox?.height ?? 999,
+        ordered: swatchBox && nameBox && actionsBox
+          ? swatchBox.x + swatchBox.width <= nameBox.x + 1 && nameBox.x + nameBox.width <= actionsBox.x + 1
+          : false,
+        swatchNameDelta: swatchBox && nameBox ? Math.abs((swatchBox.y + swatchBox.height / 2) - (nameBox.y + nameBox.height / 2)) : 999,
+        nameChipDelta: nameBox && chipBox ? Math.abs((nameBox.y + nameBox.height / 2) - (chipBox.y + chipBox.height / 2)) : 999,
+      }
+    }))
+    for (const metrics of imageryRows) {
+      assert.equal(metrics.rowHeight <= 52 && metrics.swatchWidth === 24 && metrics.ordered && metrics.nameHeight <= 24 && metrics.chipHeight <= 24 && metrics.swatchNameDelta <= 4 && metrics.nameChipDelta <= 4, true,
+        `desktop basemap row follows unified symbol-name-actions layout: ${JSON.stringify(metrics)}`)
+    }
+    if (evidenceDir) await page.screenshot({ path: join(evidenceDir, 'ui-desktop-imagery.png'), fullPage: true })
+    await page.locator('[data-map-panel-tab="ai"]').click()
     const touchContext = await browser.newContext({
-      locale: 'zh-CN', viewport: { width: 390, height: 844 }, hasTouch: true,
+      locale: 'zh-CN', viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce',
       storageState: await context.storageState(),
     })
     try {
@@ -1810,52 +1856,322 @@ test('P3-visualization: viz_classify styles the map and the unified layer row ca
       const touchMap = touchPage.locator('[data-map-container]:visible')
       await touchMap.waitFor({ timeout: 30_000 })
       await waitForRenderedReceipt(touchPage)
-      const touchCard = touchMap.locator('[data-map-panel][data-map-panel-surface="unified"]')
-      const touchChevron = touchCard.locator('[data-map-panel-collapse]')
-      const navigation = touchMap.locator('[data-mapbox-ctrl-top-right]')
-      const footer = touchMap.locator('.esri-view-attribution')
-      await footer.waitFor({ state: 'visible' })
-      const footerBox = await footer.boundingBox()
-      assert.ok(footerBox !== null && footerBox.height > 22, 'the narrow SDK attribution wraps')
-      for (const selector of ['[data-mapbox-ctrl-scale]', '[data-mapbox-ctrl-attrib-button]']) {
-        const control = await touchMap.locator(selector).boundingBox()
-        assert.ok(control !== null && control.y + control.height <= footerBox.y,
-          `${selector} overlaps the SDK attribution: ${JSON.stringify({ control, footerBox })}`)
+
+      const conversation = touchPage.locator('[data-conversation-session]:visible').first()
+      const composer = conversation.locator('[data-composer-input][contenteditable="true"]')
+      await composer.waitFor({ state: 'visible', timeout: 15_000 })
+      const original = await touchMap.elementHandle()
+      assert.ok(original !== null, 'the touch map has one stable element')
+      const frame = touchPage.locator('[data-sheet-snap]:has([data-rightbar-row]):visible').first()
+      const sheet = touchPage.locator('[data-center-col]:visible').first()
+      const stackHandle = touchPage.locator('[data-stack-handle]:visible').first()
+      const cdp = await touchPage.context().newCDPSession(touchPage)
+      const touchDrag = async (fromX, fromY, toX, toY, steps = 8) => {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x: fromX, y: fromY, radiusX: 4, radiusY: 4, force: 1, id: 1 }],
+        })
+        for (let i = 1; i <= steps; i += 1) {
+          const x = fromX + ((toX - fromX) * i) / steps
+          const y = fromY + ((toY - fromY) * i) / steps
+          await cdp.send('Input.dispatchTouchEvent', {
+            type: 'touchMove',
+            touchPoints: [{ x, y, radiusX: 4, radiusY: 4, force: 1, id: 1 }],
+          })
+        }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       }
-      const attribution = touchMap.locator('[data-mapbox-ctrl-attrib-button]')
-      await attribution.tap()
-      assert.equal(await attribution.getAttribute('aria-expanded'), 'true')
-      assert.match(await touchMap.locator('[data-mapbox-ctrl-attrib-inner]').innerText(), /Esri/)
-      await attribution.tap()
-      const checkClearance = async () => {
-        const panelBox = await touchCard.boundingBox()
-        const navBox = await navigation.boundingBox()
-        assert.ok(panelBox !== null && navBox !== null && panelBox.x + panelBox.width <= navBox.x,
-          `touch panel overlaps navigation: ${JSON.stringify({ panelBox, navBox })}`)
+      const waitSheetSnap = async (snap, ratio, tolerance = 6) => {
+        await touchPage.waitForFunction(({ targetSnap, targetRatio, tol }) => {
+          const frameEl = document.querySelector('[data-sheet-snap]:has([data-rightbar-row])')
+          const sheetEl = document.querySelector('[data-center-col]')
+          if (!frameEl || !sheetEl) return false
+          return frameEl.getAttribute('data-sheet-snap') === targetSnap
+            && Math.abs(sheetEl.getBoundingClientRect().height - targetRatio * frameEl.getBoundingClientRect().height) <= tol
+        }, { targetSnap: snap, targetRatio: ratio, tol: tolerance }, { timeout: 15_000 })
       }
-      assert.equal(await touchChevron.getAttribute('aria-expanded'), 'false')
-      await checkClearance()
-      if (evidenceDir) await touchPage.screenshot({ path: join(evidenceDir, 'ui-touch-390.png'), fullPage: true })
-      await touchChevron.tap()
+      const assertHitTest = async (locator, description) => {
+        const box = await locator.boundingBox()
+        assert.ok(box !== null, `missing box for ${description}`)
+        const hit = await locator.evaluate((el, point) => {
+          const target = document.elementFromPoint(point.x, point.y)
+          return target !== null && (target === el || el.contains(target))
+        }, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+        assert.equal(hit, true, `elementFromPoint missed ${description} at ${JSON.stringify(box)}`)
+      }
+      const assertHudBounds = async (label, expectedMinMapRatio) => {
+        await frame.waitFor({ state: 'visible', timeout: 15_000 })
+        await stackHandle.waitFor({ state: 'visible', timeout: 15_000 })
+        const [frameBox, sheetBox, mapBox, layersBox, compassBox, scaleBox, attribHidden] = await Promise.all([
+          frame.boundingBox(),
+          sheet.boundingBox(),
+          touchMap.boundingBox(),
+          touchMap.locator('[data-map-mobile-layers-fab]').boundingBox(),
+          touchMap.locator('[data-mapbox-ctrl-compass]').boundingBox(),
+          touchMap.locator('[data-mapbox-ctrl-scale]').boundingBox(),
+          touchMap.locator('[data-mapbox-ctrl-bottom-right]').evaluate(el => getComputedStyle(el).display === 'none'),
+        ])
+        assert.equal(attribHidden, true, `${label}: attribution control must stay hidden`)
+        assert.ok(frameBox && sheetBox && mapBox && layersBox && compassBox && scaleBox,
+          `${label}: missing layout box: ${JSON.stringify({ frameBox, sheetBox, mapBox, layersBox, compassBox, scaleBox })}`)
+        assert.ok(Math.abs(mapBox.width - frameBox.width) <= 2 && Math.abs(mapBox.height - frameBox.height) <= 2,
+          `${label}: map does not fill L0 backdrop: ${JSON.stringify({ mapBox, frameBox })}`)
+        const visibleRatio = sheetBox.y / frameBox.height
+        assert.ok(visibleRatio >= expectedMinMapRatio - 0.01,
+          `${label}: visible map ratio ${visibleRatio} < ${expectedMinMapRatio}`)
+        for (const [name, box] of [['layers', layersBox], ['compass', compassBox]]) {
+          assert.ok(box.width >= 39.5 && box.height >= 39.5, `${label}: ${name} < 40x40: ${JSON.stringify(box)}`)
+        }
+        const horizontalGap = layersBox.x - (compassBox.x + compassBox.width)
+        const verticalGap = compassBox.y - (layersBox.y + layersBox.height)
+        assert.ok(Math.max(verticalGap, horizontalGap) >= 7.5,
+          `${label}: top-right FAB spacing < 8px: ${JSON.stringify({ layersBox, compassBox })}`)
+        const namedBoxes = [['layers', layersBox], ['compass', compassBox], ['scale', scaleBox]]
+        for (const [name, box] of namedBoxes) {
+          assert.ok(box.y >= -0.5 && box.y + box.height <= sheetBox.y + 0.5 && box.x >= 0 && box.x + box.width <= frameBox.width + 0.5,
+            `${label}: ${name} outside [0, sheetTop]: ${JSON.stringify({ box, sheetTop: sheetBox.y, frameWidth: frameBox.width })}`)
+        }
+        for (let i = 0; i < namedBoxes.length; i += 1) {
+          for (let j = i + 1; j < namedBoxes.length; j += 1) {
+            const [nameA, a] = namedBoxes[i]
+            const [nameB, b] = namedBoxes[j]
+            const overlaps = a.x + a.width > b.x + 0.5 && b.x + b.width > a.x + 0.5
+              && a.y + a.height > b.y + 0.5 && b.y + b.height > a.y + 0.5
+            assert.equal(overlaps, false, `${label}: ${nameA} overlaps ${nameB}: ${JSON.stringify({ a, b })}`)
+          }
+        }
+        assert.ok(Math.abs((sheetBox.y - (scaleBox.y + scaleBox.height)) - 8) <= 3,
+          `${label}: scale does not track --sheet-height + 8px: ${JSON.stringify({ scaleBox, sheetTop: sheetBox.y })}`)
+        assert.equal(await touchPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${label}: horizontal overflow`)
+        return { frameBox, sheetBox, scaleBox }
+      }
+      const assertTelemetryNoTruncation = async label => {
+        const pill = conversation.locator('[data-mobile-telemetry-pill]:visible').first()
+        await pill.waitFor({ state: 'visible', timeout: 15_000 })
+        const metrics = await pill.evaluate(el => {
+          const btn = el.querySelector('button')
+          return {
+            anchorClipped: el.scrollWidth > el.clientWidth + 1,
+            buttonClipped: btn !== null && btn.scrollWidth > btn.clientWidth + 1,
+            text: el.textContent ?? '',
+            activityCount: document.querySelectorAll('[data-composer-stat="activity"]').length,
+          }
+        })
+        assert.equal(metrics.anchorClipped, false, `${label}: telemetry anchor overflows: ${JSON.stringify(metrics)}`)
+        assert.equal(metrics.buttonClipped, false, `${label}: telemetry button truncates: ${JSON.stringify(metrics)}`)
+        assert.equal(metrics.activityCount, 0, `${label}: desktop ActivityPill should be hidden`)
+        assert.match(metrics.text, /\d+\s*tok/, `${label}: telemetry text missing token count: ${metrics.text}`)
+        return pill
+      }
+      const retained = async () => {
+        assert.equal(await original.evaluate(node => node.isConnected), true, 'layout changes keep the original map element connected')
+        assert.equal(((await composer.textContent()) ?? '').trim(), draft)
+      }
+      const sameVisibleMap = async () => {
+        assert.equal(await touchMap.evaluate((current, previous) => current === previous, original), true,
+          'the layout resize keeps the same map element')
+      }
+
+      // 1. 390x844 default half-sheet (48dvh), L0/L1/L2/L3 geometry, hidden desktop chrome, telemetry pill.
+      await waitSheetSnap('half', 0.48)
+      await assertHudBounds('390x844 half', 0.48)
+      assert.equal(await touchPage.locator('[data-dockkit-strip]').isVisible(), false, 'desktop map tab strip must be hidden')
+      for (const hiddenSel of ['[data-mapbox-ctrl-zoom-in]', '[data-mapbox-ctrl-zoom-out]', '[data-mapbox-ctrl-fullscreen]']) {
+        assert.equal(await touchMap.locator(hiddenSel).isVisible(), false, `${hiddenSel} must be hidden on mobile`)
+      }
+      const telemetryPill = await assertTelemetryNoTruncation('390x844 half')
+      await telemetryPill.locator('button').tap()
+      const statsDialog = touchPage.getByRole('dialog')
+      await statsDialog.locator('[data-mobile-session-stats]').waitFor({ state: 'visible', timeout: 10_000 })
+      await statsDialog.locator('[data-session-stats-usage]').waitFor({ state: 'visible', timeout: 10_000 })
+      await touchPage.keyboard.press('Escape')
+      await statsDialog.waitFor({ state: 'hidden', timeout: 10_000 })
+      for (const composerBtn of [
+        conversation.locator('[data-composer-card] button[aria-haspopup="listbox"]').first(),
+        conversation.locator('[data-composer-card] button').last(),
+      ]) {
+        const btnBox = await composerBtn.boundingBox()
+        assert.ok(btnBox !== null && btnBox.width >= 39.5 && btnBox.height >= 39.5,
+          `composer button < 40x40: ${JSON.stringify(btnBox)}`)
+      }
+      const draft = 'Mobile map draft'
+      await composer.tap()
+      await touchPage.keyboard.insertText(draft)
+      assert.equal(((await composer.textContent()) ?? '').trim(), draft)
+      if (evidenceDir) await touchPage.screenshot({ path: join(evidenceDir, 'mobile-390-half.png'), fullPage: true })
+      await touchPage.emulateMedia({ colorScheme: 'dark' })
+      await touchPage.waitForFunction(() => document.body.hasAttribute('data-ds-dark-theme'))
+      if (evidenceDir) await touchPage.screenshot({ path: join(evidenceDir, 'mobile-390-half-dark.png'), fullPage: true })
+      await touchPage.emulateMedia({ colorScheme: 'light' })
+      await touchPage.waitForFunction(() => !document.body.hasAttribute('data-ds-dark-theme'))
+
+      // 2. Top-right Layers FAB -> L4 popover & outside-tap dismissal + i-attribution popup.
+      const layersFab = touchMap.locator('[data-map-mobile-layers-fab]')
+      const layerPopover = touchMap.locator('[data-map-panel]:not([data-map-panel-collapsed])')
+      await assertHitTest(layersFab, 'mobile layers FAB')
+      await layersFab.tap()
+      await layerPopover.waitFor({ state: 'visible', timeout: 10_000 })
+      const popBox = await layerPopover.boundingBox()
+      assert.ok(popBox !== null && popBox.width <= Math.min(260, 0.76 * 390) + 1,
+        `L4 layer popover exceeds min(260px, 76vw): ${JSON.stringify(popBox)}`)
       for (const section of ['annotation', 'ai', 'imagery']) {
-        const tab = touchCard.locator(`[data-map-panel-tab="${section}"]`)
+        const tab = layerPopover.locator(`[data-map-panel-tab="${section}"]`)
         await tab.tap()
-        await touchCard.locator(`[data-map-panel-tab-body="${section}"]`).waitFor({ state: 'visible' })
+        await layerPopover.locator(`[data-map-panel-tab-body="${section}"]`).waitFor({ state: 'visible' })
         assert.equal(await tab.locator('..').getAttribute('aria-selected'), 'true')
-        await touchPage.waitForFunction(section => {
-          const button = document.querySelector(`[data-map-panel-tab="${section}"]`)?.closest('[role="tab"]')
-          if (button === null || button === undefined) return false
-          const selected = getComputedStyle(button).color
-          const other = button.parentElement.querySelector('[role="tab"][aria-selected="false"]')
-          return other !== null && selected !== getComputedStyle(other).color
-        }, section)
-        await checkClearance()
-        if (evidenceDir) await touchPage.screenshot({ path: join(evidenceDir, `ui-touch-${section}.png`), fullPage: true })
       }
-      const zoom = await touchPage.evaluate(() => [...(window.__mapHarness?.values() ?? [])].at(-1)?.camera?.zoom)
-      assert.ok(Number.isFinite(zoom), 'the touch view has a readable camera')
-      await navigation.locator('[data-mapbox-ctrl-zoom-in]').tap()
-      await touchPage.waitForFunction(before => [...(window.__mapHarness?.values() ?? [])].at(-1)?.camera?.zoom > before, zoom)
+      const mobileTitle = await touchPage.title()
+      assert.match(mobileTitle, /Map Harness/)
+      assert.doesNotMatch(mobileTitle, /(?:^|[^A-Za-z0-9_])DSH(?:$|[^A-Za-z0-9_])/)
+      const mobileImageryRows = await layerPopover.locator('[data-map-panel-tab-body="imagery"] [data-map-imagery-row]').evaluateAll(rows => rows.map(row => {
+        const swatch = row.querySelector('[data-map-panel-swatch]')
+        const name = row.querySelector('[data-map-panel-name]')
+        const chip = row.querySelector('[data-map-panel-chip] small')
+        const actions = row.querySelector('[data-map-panel-action-cell]')
+        const swatchBox = swatch?.getBoundingClientRect()
+        const nameBox = name?.getBoundingClientRect()
+        const chipBox = chip?.getBoundingClientRect()
+        const actionsBox = actions?.getBoundingClientRect()
+        return {
+          swatchWidth: swatchBox?.width ?? 0,
+          ordered: swatchBox && nameBox && actionsBox
+            ? swatchBox.x + swatchBox.width <= nameBox.x + 1 && nameBox.x + nameBox.width <= actionsBox.x + 1
+            : false,
+          swatchNameDelta: swatchBox && nameBox ? Math.abs((swatchBox.y + swatchBox.height / 2) - (nameBox.y + nameBox.height / 2)) : 999,
+          nameChipDelta: nameBox && chipBox ? Math.abs((nameBox.y + nameBox.height / 2) - (chipBox.y + chipBox.height / 2)) : 999,
+        }
+      }))
+      for (const metrics of mobileImageryRows) {
+        assert.equal(metrics.swatchWidth === 24 && metrics.ordered && metrics.swatchNameDelta <= 4 && metrics.nameChipDelta <= 4, true,
+          `mobile basemap row follows unified symbol-name-actions layout: ${JSON.stringify(metrics)}`)
+      }
+      if (evidenceDir) await touchPage.screenshot({ path: join(evidenceDir, 'mobile-390-layer-popover.png'), fullPage: true })
+      const panelBeforeDrag = await layerPopover.boundingBox()
+      const panelHeaderBox = await layerPopover.locator('[data-map-panel-header]').boundingBox()
+      const halfSheetBox = await sheet.boundingBox()
+      assert.ok(panelBeforeDrag && panelHeaderBox && halfSheetBox)
+      await touchPage.mouse.move(panelHeaderBox.x + 28, panelHeaderBox.y + panelHeaderBox.height / 2)
+      await touchPage.mouse.down()
+      await touchPage.mouse.move(panelHeaderBox.x - 32, panelHeaderBox.y + panelHeaderBox.height / 2 + 24, { steps: 6 })
+      await touchPage.mouse.up()
+      const panelAfterDrag = await layerPopover.boundingBox()
+      assert.ok(panelAfterDrag && panelAfterDrag.x < panelBeforeDrag.x - 20 && panelAfterDrag.y > panelBeforeDrag.y + 10
+        && panelAfterDrag.y + panelAfterDrag.height <= halfSheetBox.y + 1,
+        `mobile popover did not move smoothly within [0, sheetTop]: ${JSON.stringify({ panelBeforeDrag, panelAfterDrag, sheetTop: halfSheetBox.y })}`)
+      await touchPage.touchscreen.tap(10, 160)
+      await layerPopover.waitFor({ state: 'hidden', timeout: 10_000 })
+
+      assert.equal(await touchMap.locator('[data-mapbox-ctrl-attrib-button]').isVisible(), false, 'mobile hides attribution button')
+      await layersFab.hover()
+      const hoveredBg = await layersFab.evaluate(el => getComputedStyle(el).backgroundColor)
+      const rgbMatch = /^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\s*\)$/.exec(hoveredBg)
+      assert.ok(rgbMatch !== null && Number(rgbMatch[1]) >= 220 && (rgbMatch[4] === undefined || Number(rgbMatch[4]) >= 0.85),
+        `mobile layers FAB hover keeps bright frosted surface: ${hoveredBg}`)
+      await touchMap.locator('[data-mapbox-ctrl-compass]').tap()
+
+      // 3. Snap transitions (half -> collapsed 16dvh -> half -> full 88dvh -> half) + HUD avoidance sync.
+      const halfHandle = await stackHandle.boundingBox()
+      assert.ok(halfHandle !== null)
+      await touchDrag(
+        halfHandle.x + halfHandle.width / 2,
+        halfHandle.y + halfHandle.height / 2,
+        halfHandle.x + halfHandle.width / 2,
+        halfHandle.y + halfHandle.height / 2 + 240,
+      )
+      await waitSheetSnap('collapsed', 0.16)
+      await assertHudBounds('390x844 collapsed', 0.80)
+      await sameVisibleMap()
+      await retained()
+      if (evidenceDir) await touchPage.screenshot({ path: join(evidenceDir, 'mobile-390-collapsed.png'), fullPage: true })
+
+      // Single tap while collapsed expands to half; drag up snaps to full (88dvh).
+      const collapsedHandle = await stackHandle.boundingBox()
+      assert.ok(collapsedHandle !== null)
+      await touchPage.touchscreen.tap(collapsedHandle.x + collapsedHandle.width / 2, collapsedHandle.y + collapsedHandle.height / 2)
+      await waitSheetSnap('half', 0.48)
+      const reHalfHandle = await stackHandle.boundingBox()
+      assert.ok(reHalfHandle !== null)
+      await touchDrag(
+        reHalfHandle.x + reHalfHandle.width / 2,
+        reHalfHandle.y + reHalfHandle.height / 2,
+        reHalfHandle.x + reHalfHandle.width / 2,
+        reHalfHandle.y + reHalfHandle.height / 2 - 260,
+      )
+      await waitSheetSnap('full', 0.88)
+      await assertHudBounds('390x844 full', 0.11)
+      await sameVisibleMap()
+      await retained()
+      if (evidenceDir) await touchPage.screenshot({ path: join(evidenceDir, 'mobile-390-full.png'), fullPage: true })
+
+      // Double-tap resets from full to default half; keyboard steps across all three snaps.
+      const fullHandle = await stackHandle.boundingBox()
+      assert.ok(fullHandle !== null)
+      const resetX = fullHandle.x + fullHandle.width / 2
+      const resetY = fullHandle.y + fullHandle.height / 2
+      await touchPage.touchscreen.tap(resetX, resetY)
+      await new Promise(resolve => setTimeout(resolve, 80))
+      await touchPage.touchscreen.tap(resetX, resetY)
+      await waitSheetSnap('half', 0.48)
+      await stackHandle.focus()
+      await touchPage.keyboard.press('End')
+      await waitSheetSnap('full', 0.88)
+      await touchPage.keyboard.press('Home')
+      await waitSheetSnap('collapsed', 0.16)
+      await touchPage.keyboard.press('ArrowUp')
+      await waitSheetSnap('half', 0.48)
+      await assertHitTest(touchPage.locator('[data-shell-leading] button').first(), 'drawer opener')
+
+      // 4. visualViewport soft-keyboard adaptation keeps header hidden and composer visible above keyboard.
+      await touchPage.evaluate(() => {
+        if (window.visualViewport === null) return
+        Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 500 })
+        window.visualViewport.dispatchEvent(new Event('resize'))
+      })
+      await touchPage.waitForFunction(() => document.querySelector('[data-sheet-snap]')?.hasAttribute('data-sheet-keyboard') === true)
+      await assertHudBounds('390x844 keyboard', 0.11)
+      const kbInputBox = await composer.boundingBox()
+      assert.ok(kbInputBox !== null && kbInputBox.y >= 0 && kbInputBox.y + kbInputBox.height <= 502,
+        `composer obscured under keyboard inset: ${JSON.stringify(kbInputBox)}`)
+      if (evidenceDir) await touchPage.screenshot({ path: join(evidenceDir, 'mobile-390-keyboard.png'), fullPage: true })
+      await touchPage.evaluate(() => {
+        if (window.visualViewport === null) return
+        Reflect.deleteProperty(window.visualViewport, 'height')
+        window.visualViewport.dispatchEvent(new Event('resize'))
+      })
+      await touchPage.waitForFunction(() => document.querySelector('[data-sheet-snap]')?.hasAttribute('data-sheet-keyboard') === false)
+
+      // 5. Multi-viewport checks: 375x667 (iPhone SE) & 412x915 (Android).
+      await touchPage.setViewportSize({ width: 375, height: 667 })
+      await waitSheetSnap('half', 0.48)
+      await assertHudBounds('375x667 half', 0.48)
+      await assertTelemetryNoTruncation('375x667 half')
+      if (evidenceDir) await touchPage.screenshot({ path: join(evidenceDir, 'mobile-375-half.png'), fullPage: true })
+      const seHandle = await stackHandle.boundingBox()
+      assert.ok(seHandle !== null)
+      await touchDrag(seHandle.x + seHandle.width / 2, seHandle.y + seHandle.height / 2,
+        seHandle.x + seHandle.width / 2, seHandle.y + seHandle.height / 2 + 200)
+      await waitSheetSnap('collapsed', 0.16)
+      await assertHudBounds('375x667 collapsed', 0.80)
+      const seCollapsedHandle = await stackHandle.boundingBox()
+      assert.ok(seCollapsedHandle !== null)
+      await touchPage.touchscreen.tap(seCollapsedHandle.x + seCollapsedHandle.width / 2, seCollapsedHandle.y + seCollapsedHandle.height / 2)
+      await waitSheetSnap('half', 0.48)
+
+      await touchPage.setViewportSize({ width: 412, height: 915 })
+      await waitSheetSnap('half', 0.48)
+      await assertHudBounds('412x915 half', 0.48)
+      await assertTelemetryNoTruncation('412x915 half')
+
+      // 6. Desktop 1280x900 restoration restores side-by-side layout and ActivityPill.
+      await touchPage.setViewportSize({ width: 1280, height: 900 })
+      await touchPage.locator('[data-sidebar-right-panel="push"][data-sidebar-right-open]:visible').waitFor({ timeout: 15_000 })
+      const [desktopMap, desktopChat] = await Promise.all([touchMap.boundingBox(), conversation.boundingBox()])
+      assert.ok(desktopMap !== null && desktopChat !== null && desktopMap.x >= desktopChat.x + desktopChat.width - 1,
+        `desktop map is not right of conversation: ${JSON.stringify({ desktopMap, desktopChat })}`)
+      assert.equal(await conversation.locator('[data-mobile-telemetry-pill]').count(), 0)
+      assert.ok(await conversation.locator('[data-composer-stat="activity"]').count() >= 1)
+      await sameVisibleMap()
+      await retained()
     } finally {
       await touchContext.close()
     }
@@ -1895,7 +2211,7 @@ test('P3-visualization: viz_classify styles the map and the unified layer row ca
     }
     const diagnostics = { mainRequests, titleRequests, pageErrors, pageText,
       exitCode: app?.exitCode, stderr: stderr.value.slice(-6_000).replace(/([?&]token=)[^\s&]+/gu, '$1[redacted]') }
-      throw new Error(`Web qualification scenario failed: ${JSON.stringify(diagnostics)}`)
+      throw new Error(`Web qualification scenario failed: ${JSON.stringify(diagnostics)}`, { cause: error })
   } finally {
     let cleaned = false
     try {

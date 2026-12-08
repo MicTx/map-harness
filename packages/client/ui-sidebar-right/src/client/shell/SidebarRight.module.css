@@ -79,6 +79,38 @@
   }
 }
 
+/* In stacked narrow mode, the docked panel drops in from the top in step with
+   the frame's growing top row rather than sliding in horizontally. */
+.panel[data-sidebar-right-panel='stacked'] :global([data-dockkit-host='dock']),
+.panel[data-sidebar-right-panel='stacked'] :global([data-dockkit-empty]),
+.panel[data-sidebar-right-panel='stacked'] :global([data-dockkit-divider]) {
+  transform: translateY(-100%);
+}
+
+.panel[data-sidebar-right-panel='stacked'][data-sidebar-right-open] :global([data-dockkit-host='dock']),
+.panel[data-sidebar-right-panel='stacked'][data-sidebar-right-open] :global([data-dockkit-empty]),
+.panel[data-sidebar-right-panel='stacked'][data-sidebar-right-open] :global([data-dockkit-divider]) {
+  transform: none;
+}
+
+@starting-style {
+  .panel[data-sidebar-right-panel='stacked'][data-sidebar-right-opening] :global([data-dockkit-host='dock']),
+  .panel[data-sidebar-right-panel='stacked'][data-sidebar-right-opening] :global([data-dockkit-empty]),
+  .panel[data-sidebar-right-panel='stacked'][data-sidebar-right-opening] :global([data-dockkit-divider]) {
+    transform: translateY(-100%);
+  }
+}
+
+/* Mobile bottom-sheet mode merges map navigation into the sheet header and top-right
+   FABs, so the desktop dock tab strip and column separator stay hidden. */
+.panel[data-sidebar-right-panel='stacked'] :global([data-dockkit-host='dock']) :global([data-dockkit-strip]) {
+  display: none;
+}
+
+.panel[data-sidebar-right-panel='stacked'] :global([data-dockkit-host='dock']) > :global([data-dockkit-pane]) {
+  border-left: none;
+}
+
 .panel[data-sidebar-right-panel='fullscreen'] {
   --dsh-dockkit-dock-layer: 40;
 }

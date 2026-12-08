@@ -44,4 +44,5 @@ export const de = {
   'markdown.truncatedCharacters': '… nach {total} Zeichen abgeschnitten',
   'number.thousand': '{value}K',
   'number.million': '{value}M',
+  'layout.resizeStack': 'Bereichsgröße anpassen',
 } satisfies Record<keyof typeof en, string>

@@ -552,4 +552,60 @@ describe('composer stats pills', () => {
     act(() => { set({ partial: { turn: 1, step: 2, blocks: [{ kind: 'text', text: 'ab' }] } }) })
     expect(renders).toBe(before)
   })
+
+  it('suppresses ActivityPill and renders a non-truncating mobile telemetry pill below 768px', () => {
+    const listeners = new Set<(event: MediaQueryListEvent) => void>()
+    let matches = true
+    const stubMatchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches,
+      media: query,
+      addEventListener: (_event: string, listener: (event: MediaQueryListEvent) => void) => { listeners.add(listener) },
+      removeEventListener: (_event: string, listener: (event: MediaQueryListEvent) => void) => { listeners.delete(listener) },
+    }))
+    vi.stubGlobal('matchMedia', stubMatchMedia)
+    try {
+      const { source } = makeSource({ nodes: [assistant(1, 1)] })
+      const view = render(<StatsPills {...props(source, {
+        performanceUsage: 'compact',
+        tokenUsage: { uncachedInputTokens: 60, outputTokens: 8, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        sessionStats: sessionStats({
+          turns: 1, steps: 4, llmMs: 2_000, toolMs: 500, ttftMs: 400, ttftSteps: 1, decodeMs: 1_000, decodeTokens: 25,
+        }),
+      })} />)
+      expect(view.container.querySelector('[data-composer-stat="activity"]')).toBeNull()
+      const mobileAnchor = view.container.querySelector('[data-mobile-telemetry-pill]')
+      expect(mobileAnchor).not.toBeNull()
+      const usageButton = view.getByRole('button')
+      expect(usageButton.textContent).toBe('68 tok·0%')
+      fireEvent.click(usageButton)
+      const dialog = view.getByRole('dialog')
+      expect(dialog.textContent).toContain('1 turns 4 steps')
+      expect(dialog.textContent).toContain('25 tok/s')
+      expect(dialog.textContent).toContain('Cache hit0%')
+
+      // Untimed + zero-step + no-input session omits optional mobile dialog sections and % suffix.
+      view.rerender(<StatsPills {...props(source, {
+        performanceUsage: 'detailed',
+        tokenUsage: { uncachedInputTokens: 0, outputTokens: 7, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        sessionStats: sessionStats({ turns: 0, steps: 0 }),
+      })} />)
+      expect(view.getByRole('button').textContent).toBe('7 tok')
+
+      // Transition back to wide viewport restores desktop ActivityPill.
+      act(() => {
+        matches = false
+        for (const listener of listeners) listener({ matches: false } as MediaQueryListEvent)
+      })
+      expect(view.container.querySelector('[data-mobile-telemetry-pill]')).toBeNull()
+
+      view.rerender(<StatsPills {...props(source, {
+        performanceUsage: 'detailed',
+        tokenUsage: { uncachedInputTokens: 60, outputTokens: 8, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        sessionStats: sessionStats({ turns: 1, steps: 4 }),
+      })} />)
+      expect(view.container.querySelector('[data-composer-stat="activity"]')).not.toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

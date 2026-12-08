@@ -4,7 +4,7 @@
 // token totals, and click-open dialogs. Settled-node identity prevents
 // stream-delta updates from rerendering the pills.
 
-import { memo, useMemo, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { IconDatabaseOutlineRegular, IconGaugeOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { UseProjection } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -193,19 +193,73 @@ function PlainPill({ stat, icon, label, text }: PillContent) {
   )
 }
 
-/**
- * A pill button opening its own portaled dialog. Each pill owns its open
+function isNarrowViewport(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 767px)').matches
+}
+
+function useNarrowViewport(): boolean {
+  const [narrow, setNarrow] = useState(isNarrowViewport)
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia('(max-width: 767px)')
+    setNarrow(query.matches)
+    const onChange = (event: MediaQueryListEvent): void => { setNarrow(event.matches) }
+    query.addEventListener('change', onChange)
+    return () => { query.removeEventListener('change', onChange) }
+  }, [])
+  return narrow
+}
+
+function ActivityDetails({ stats, speed, t }: { stats: WindowStats; speed: string | null; t: Translate }) {
+  return (
+    <dl className={dialogCss.details} data-session-stats-details>
+      {stats.llmMs > 0 && (
+        <>
+          <dt>{t('stats.dialog.llmTime')}</dt>
+          <dd>{formatDuration(stats.llmMs, t)}</dd>
+        </>
+      )}
+      {stats.toolMs > 0 && (
+        <>
+          <dt>{t('stats.dialog.toolTime')}</dt>
+          <dd>{formatDuration(stats.toolMs, t)}</dd>
+        </>
+      )}
+      {stats.ttftSteps > 0 && (
+        <>
+          <dt>{t('stats.dialog.ttft')}</dt>
+          <dd>{formatDuration(stats.ttftMs / stats.ttftSteps, t)}</dd>
+        </>
+      )}
+      {speed !== null && (
+        <>
+          <dt>{t('stats.dialog.speed')}</dt>
+          <dd>{speed}</dd>
+        </>
+      )}
+    </dl>
+  )
+}
+
+/** A pill button opening its own portaled dialog. Each pill owns its open
  * state; useStatDialog closes it on Escape or an outside pointerdown or click,
  * so at most one dialog is open across the dock.
  */
-function DialogPill({ stat, icon, label, text, title, titleValue, children }: PillContent & {
+function DialogPill({ stat, icon, label, text, title, titleValue, mobile, children }: PillContent & {
   title: string
   titleValue?: string
+  mobile?: boolean
   children: ReactNode
 }) {
   const { open, setOpen, rootRef, panelRef, anchorName } = useStatDialog()
   return (
-    <span ref={rootRef} style={{ anchorName }} className={css.anchor} data-composer-stat={stat}>
+    <span
+      ref={rootRef}
+      style={{ anchorName }}
+      className={css.anchor}
+      data-composer-stat={stat}
+      data-mobile-telemetry-pill={mobile ? '' : undefined}
+    >
       {/* The open dialog already shows every figure; a tooltip would cover it. */}
       <Tooltip label={text} {...FULL_READING_TOOLTIP} disabled={open}>
         <button
@@ -249,8 +303,10 @@ function DialogPill({ stat, icon, label, text, title, titleValue, children }: Pi
  * dialog; Compact keeps only the speed reading.
  */
 export const ActivityPill = memo(function ActivityPill({ useChat, useProjection, usePerformanceUsage, t }: StatPillProps) {
+  const narrow = useNarrowViewport()
   const mode = usePerformanceUsage(value => value)
   const stats = useSessionStats(useChat, useProjection)
+  if (narrow) return null
   const speed = stats.decodeMs > 0 ? decodeSpeed(stats, t) : null
   const icon = <IconGaugeOutlineRegular />
   if (mode === 'compact') return speed === null ? null : <PlainPill stat="activity" icon={icon} {...reading(speed, null)} />
@@ -263,60 +319,51 @@ export const ActivityPill = memo(function ActivityPill({ useChat, useProjection,
   return (
     // The counts head the dialog, so a cut-off reading stays complete once the dialog opens.
     <DialogPill {...content} title={t('stats.dialog.title')} titleValue={counts}>
-      <dl className={dialogCss.details} data-session-stats-details>
-        {stats.llmMs > 0 && (
-          <>
-            <dt>{t('stats.dialog.llmTime')}</dt>
-            <dd>{formatDuration(stats.llmMs, t)}</dd>
-          </>
-        )}
-        {stats.toolMs > 0 && (
-          <>
-            <dt>{t('stats.dialog.toolTime')}</dt>
-            <dd>{formatDuration(stats.toolMs, t)}</dd>
-          </>
-        )}
-        {stats.ttftSteps > 0 && (
-          <>
-            <dt>{t('stats.dialog.ttft')}</dt>
-            <dd>{formatDuration(stats.ttftMs / stats.ttftSteps, t)}</dd>
-          </>
-        )}
-        {speed !== null && (
-          <>
-            <dt>{t('stats.dialog.speed')}</dt>
-            <dd>{speed}</dd>
-          </>
-        )}
-      </dl>
+      <ActivityDetails stats={stats} speed={speed} t={t} />
     </DialogPill>
   )
 })
 
 /** Whole-log token total and cache hit; Compact keeps only the cache hit. */
-export const UsagePill = memo(function UsagePill({ useProjection, usePerformanceUsage, t }: StatPillProps) {
+export const UsagePill = memo(function UsagePill({ useChat, useProjection, usePerformanceUsage, t }: StatPillProps) {
+  const narrow = useNarrowViewport()
   const mode = usePerformanceUsage(value => value)
   const usage = useProjection('tokenUsage')
+  const stats = useSessionStats(useChat, useProjection)
   // Gated on actual token activity: a session whose steps all settled without
   // billing (e.g. every request failed) shows no usage pill.
   if (usage === undefined || (billedInputTokens(usage) === 0 && usage.outputTokens === 0)) return null
   const cacheHit = cacheHitPercent(usage)
   const cacheHitText = cacheHit !== null ? t('stats.cacheHit', { percent: cacheHit }) : null
   const icon = <IconDatabaseOutlineRegular />
-  if (mode === 'compact') {
+  if (!narrow && mode === 'compact') {
     return cacheHitText === null ? null : <PlainPill stat="usage" icon={icon} {...reading(cacheHitText, null)} />
   }
   // Same aggregate as the Turn pill's totalTokens: every prompt-side billing bucket plus output.
   const total = billedInputTokens(usage) + usage.outputTokens
   const totalText = t('message.turnUsage.count', { count: formatTokens(total, t) })
+  const counts = t('stats.counts', { turns: stats.turns, steps: stats.steps })
+  const speed = stats.decodeMs > 0 ? decodeSpeed(stats, t) : null
+  const hasActivityRows = stats.llmMs > 0 || stats.toolMs > 0 || stats.ttftSteps > 0 || speed !== null
+  const labelReading = narrow
+    ? reading(totalText, cacheHit !== null ? `${cacheHit}%` : null)
+    : reading(totalText, cacheHitText)
   return (
     <DialogPill
       stat="usage"
       icon={icon}
-      {...reading(totalText, cacheHitText)}
+      mobile={narrow}
+      {...labelReading}
       title={t('stats.dialog.usageTitle')}
-      titleValue={exactCount(total, t)}
+      titleValue={narrow && stats.steps > 0 ? `${counts} · ${exactCount(total, t)}` : exactCount(total, t)}
     >
+      {narrow && stats.steps > 0 && (
+        <dl className={dialogCss.details} data-mobile-session-stats>
+          <dt>{t('stats.dialog.title')}</dt>
+          <dd>{counts}</dd>
+        </dl>
+      )}
+      {narrow && hasActivityRows && <ActivityDetails stats={stats} speed={speed} t={t} />}
       {/* jscpd:ignore-start -- the session-total bucket rows deliberately mirror
           TurnUsagePanel's per-turn dl: same skin, different data contract (the
           buckets are always present here; per-turn fields are optional). A

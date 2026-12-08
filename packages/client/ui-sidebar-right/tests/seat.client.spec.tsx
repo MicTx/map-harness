@@ -148,8 +148,8 @@ async function mountSeat(viewportWidth = 1440, canShow = true, entryCount = 0, o
     runtime.slots.register({ name: 'sidebar.right.pane.tab.title', key: 'test/text' }, Title)
   })
   const view = runtime.renderSlot('rightbar', { width: 420, viewportWidth, canShow })
-  const registerPage = (kind: string, multiple = false): void => {
-    runtime.ctx.sidebarRightTabs.register({ id: `test/${kind}`, kind, multiple, title: () => kind })
+  const registerPage = (kind: string, multiple = false, options: { narrowLayout?: 'stacked'; keepMounted?: boolean } = {}): void => {
+    runtime.ctx.sidebarRightTabs.register({ id: `test/${kind}`, kind, multiple, ...options, title: () => kind })
     runtime.slots.register({ name: 'sidebar.right.pane.tab', key: `test/${kind}` }, Body)
   }
   const instance = runtime.storeOf('rightbar.session', reference) as ReturnType<ReturnType<typeof createSidebarRightStore>['create']>
@@ -679,6 +679,73 @@ describe('RightbarSeat presentation', () => {
     expect(h.instance.getSnapshot()).toBe(stored)
     expect(element(h.view.container, '[data-tab-body]')).toBe(body)
     expect(h.frame.openRightbar).toHaveBeenLastCalledWith(true, false)
+  })
+
+  it('stacks an opted-in docked page on a narrow Web frame through fullscreen and width changes', async () => {
+    const h = await mountSeat(390, false)
+    act(() => { h.registerPage('companion', false, { narrowLayout: 'stacked', keepMounted: true }) })
+    act(() => { h.controller.openTab('companion') })
+    const companion = h.controller.active()!
+    const signal = h.bodies.get(companion.id)!.tab.signal
+    const panel = element(h.view.container, '[data-sidebar-right-panel]')
+    expect(panel.hasAttribute('data-rightbar-row')).toBe(true)
+    expect(panel.dataset['sidebarRightPanel']).toBe('stacked')
+    expect(element(h.view.container, `[data-tab-body="${companion.id}"]`).closest('[data-sidebar-right-tab]')?.getAttribute('style') ?? '').toContain('contain: layout')
+    expect(h.frame.openRightbar).toHaveBeenLastCalledWith(false, false)
+    expect(h.layout().mode).toBe('push')
+    expect(h.layout().expanded).toBe(true)
+
+    fireEvent.click(element(h.view.container, '[data-sidebar-right-mode]'))
+    expect(h.layout().mode).toBe('fullscreen')
+    expect(panel.dataset['sidebarRightPanel']).toBe('fullscreen')
+    expect(element(h.view.container, `[data-tab-body="${companion.id}"]`).closest('[data-sidebar-right-tab]')?.getAttribute('style') ?? '').toContain('contain: layout')
+    expect(panel.hasAttribute('data-rightbar-row')).toBe(false)
+    expect(h.frame.openRightbar).toHaveBeenLastCalledWith(false, true)
+    fireEvent.click(element(h.view.container, '[data-sidebar-right-mode]'))
+    expect(h.layout().mode).toBe('push')
+    expect(h.layout().expanded).toBe(true)
+    expect(panel.dataset['sidebarRightPanel']).toBe('stacked')
+    expect(panel.hasAttribute('data-rightbar-row')).toBe(true)
+    expect(h.frame.openRightbar).toHaveBeenLastCalledWith(false, false)
+
+    const text = h.open('ordinary.txt')
+    expect(h.controller.active()?.id).toBe(text.id)
+    expect(panel.dataset['sidebarRightPanel']).toBe('fullscreen')
+    expect(element(h.view.container, `[data-tab-body="${text.id}"]`).closest('[data-sidebar-right-tab]')?.getAttribute('style') ?? '').not.toContain('contain: layout')
+    expect(panel.hasAttribute('data-rightbar-row')).toBe(false)
+    expect(h.frame.openRightbar).toHaveBeenLastCalledWith(false, true)
+    expect(h.layout().tabs[companion.id]).toBeDefined()
+
+    act(() => { h.controller.focus(companion.id) })
+    expect(panel.dataset['sidebarRightPanel']).toBe('stacked')
+    expect(panel.hasAttribute('data-rightbar-row')).toBe(true)
+    h.view.update({ width: 420, viewportWidth: 768, canShow: true })
+    expect(panel.dataset['sidebarRightPanel']).toBe('push')
+    expect(panel.hasAttribute('data-rightbar-row')).toBe(false)
+    expect(element(h.view.container, `[data-tab-body="${companion.id}"]`).closest('[data-sidebar-right-tab]')?.getAttribute('style') ?? '').not.toContain('contain: layout')
+    expect(h.frame.openRightbar).toHaveBeenLastCalledWith(true, false)
+    expect(h.bodies.get(companion.id)?.tab.signal).toBe(signal)
+  })
+
+  it('keeps a retained background page from replacing the foreground automatic fullscreen report', async () => {
+    const h = await mountSeat(900)
+    act(() => { h.registerPage('companion', false, { narrowLayout: 'stacked', keepMounted: true }) })
+    act(() => { h.controller.openTab('companion') })
+    await act(async () => { await h.runtime.sessions.add({ id: OTHER }) })
+    act(() => { h.selectSession(OTHER) })
+    act(() => { h.registerPage('ordinary', false, { keepMounted: true }) })
+    act(() => { h.controller.openTab('ordinary') })
+    act(() => { h.selectSession(SESSION) })
+
+    h.view.update({ width: 420, viewportWidth: 390, canShow: false })
+
+    const foreground = element(h.view.container, `[data-sidebar-right-session="${SESSION}"] [data-sidebar-right-panel]`)
+    expect(foreground.dataset['sidebarRightPanel']).toBe('stacked')
+    expect(element(h.view.container, `[data-sidebar-right-session="${OTHER}"] [data-sidebar-right-panel]`).dataset['sidebarRightPanel']).toBe('fullscreen')
+    fireEvent.click(element(h.view.container, `[data-sidebar-right-session="${SESSION}"] [data-sidebar-right-mode]`))
+
+    expect(h.layout().expanded).toBe(true)
+    expect(h.layout().mode).toBe('fullscreen')
   })
 
   it('closes on automatic fullscreen exit and stays closed after widening', async () => {

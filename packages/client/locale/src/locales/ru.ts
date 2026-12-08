@@ -44,4 +44,5 @@ export const ru = {
   'markdown.truncatedCharacters': '… обрезано до {total} символов',
   'number.thousand': '{value}K',
   'number.million': '{value}M',
+  'layout.resizeStack': 'Изменить размер панелей',
 } satisfies Record<keyof typeof en, string>

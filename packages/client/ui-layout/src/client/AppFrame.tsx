@@ -15,11 +15,11 @@
  * shares — zero cordis or framework imports, zero self-made hooks.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import type {
   HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore,
 } from '@deepseek-ai/dsh-client-ui-slots'
-import { CENTER_MIN, clampWidth, computeColumns, RIGHTBAR_DEFAULT_RATIO, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN, SIDEBAR_AUTO_COLLAPSE, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT, SIDEBAR_DRAWER_BREAKPOINT } from './columns.ts'
+import { CENTER_MIN, clampWidth, computeColumns, resolveSheetSnap, RIGHTBAR_DEFAULT_RATIO, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN, SHEET_DEFAULT_SNAP, SHEET_SNAP_DVH, SIDEBAR_AUTO_COLLAPSE, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT, SIDEBAR_DRAWER_BREAKPOINT, type SheetSnap } from './columns.ts'
 import { DocumentTitle } from './DocumentTitle.tsx'
 import type { createLayoutStore } from './stores.ts'
 import css from './AppFrame.module.css'
@@ -39,7 +39,14 @@ export type AppFrameProps =
 
 /** Center column grid item (session-body building block). */
 function CenterColumn(props: { children?: ReactNode; inert: boolean }) {
-  return <div className={css.centerCol} {...{ inert: props.inert ? '' : undefined }}>{props.children}</div>
+  return <div className={css.centerCol} data-center-col="" {...{ inert: props.inert ? '' : undefined }}>{props.children}</div>
+}
+
+/** Publish the live `--sheet-height` token on both frame and document root for plugin avoidance. */
+function applySheetHeight(frame: HTMLDivElement | null, value: string): void {
+  /* v8 ignore next -- the frame div renders unconditionally whenever sheet handlers run. */
+  if (frame !== null) frame.style.setProperty('--sheet-height', value)
+  document.documentElement.style.setProperty('--sheet-height', value)
 }
 
 /** Subscribe to the main key without subscribing the column frame to each panel id. */
@@ -59,43 +66,66 @@ function RightbarColumn(props: { children?: ReactNode; inert: boolean }) {
   return <div className={css.rightbarCol} data-rightbar-col {...{ inert: props.inert ? '' : undefined }}>{props.children}</div>
 }
 
+interface DragHandleProps {
+  axis: 'x' | 'y'
+  side: 'sidebar' | 'rightbar' | 'stack'
+  left?: number | undefined
+  className?: string | undefined
+  inert?: boolean | undefined
+  role?: 'separator' | undefined
+  'aria-orientation'?: 'horizontal' | 'vertical' | undefined
+  'aria-label'?: string | undefined
+  'aria-valuemin'?: number | undefined
+  'aria-valuemax'?: number | undefined
+  'aria-valuenow'?: number | undefined
+  tabIndex?: number | undefined
+  onStart: () => void
+  onDrag: (delta: number) => void
+  onEnd: (delta: number | null) => void
+  onKeyDown?: ((event: React.KeyboardEvent<HTMLDivElement>) => void) | undefined
+  children?: ReactNode
+}
+
 /**
- * One drag handle: pointer capture, rAF-throttled dx reports against the drag-start origin.
- * `side` keys the hover-reveal CSS to the owning column.
+ * One drag handle: pointer capture, rAF-throttled delta reports against the drag-start origin.
+ * `side` keys the hover-reveal CSS to the owning column or stacked split.
  */
-function DragHandle(props: { side: 'sidebar' | 'rightbar'; left: number; onStart: () => void; onDrag: (dx: number) => void; onEnd: () => void }) {
+function DragHandle(props: DragHandleProps) {
   const [dragging, setDragging] = useState(false)
   const origin = useRef(0)
   const latest = useRef(0)
   const frame = useRef<number | null>(null)
   const capture = useRef<{ element: HTMLDivElement; id: number } | null>(null)
+  const axisRef = useRef(props.axis)
+  axisRef.current = props.axis
   const callbacks = useRef({ onStart: props.onStart, onDrag: props.onDrag, onEnd: props.onEnd })
   callbacks.current = { onStart: props.onStart, onDrag: props.onDrag, onEnd: props.onEnd }
 
-  const endDrag = useCallback(() => {
+  const endDrag = useCallback((delta: number | null = null) => {
     const active = capture.current
     if (active === null) return
     capture.current = null
     if (frame.current !== null) { cancelAnimationFrame(frame.current); frame.current = null }
     if (active.element.hasPointerCapture(active.id)) active.element.releasePointerCapture(active.id)
     setDragging(false)
-    callbacks.current.onEnd()
+    callbacks.current.onEnd(delta)
   }, [])
-  useEffect(() => endDrag, [endDrag])
+  useEffect(() => () => { endDrag() }, [endDrag])
 
   const onPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || capture.current !== null) return
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
     capture.current = { element: e.currentTarget, id: e.pointerId }
-    origin.current = e.clientX
-    latest.current = e.clientX
+    const coord = axisRef.current === 'y' ? e.clientY : e.clientX
+    origin.current = coord
+    latest.current = coord
     callbacks.current.onStart()
     setDragging(true)
   }, [])
   const onPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (capture.current?.id !== e.pointerId) return
-    latest.current = e.clientX
+    latest.current = axisRef.current === 'y' ? e.clientY : e.clientX
     frame.current ??= requestAnimationFrame(() => {
       frame.current = null
       callbacks.current.onDrag(latest.current - origin.current)
@@ -103,25 +133,38 @@ function DragHandle(props: { side: 'sidebar' | 'rightbar'; left: number; onStart
   }, [])
   const onPointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (capture.current?.id !== e.pointerId) return
-    callbacks.current.onDrag(e.clientX - origin.current)
-    endDrag()
+    const delta = (axisRef.current === 'y' ? e.clientY : e.clientX) - origin.current
+    callbacks.current.onDrag(delta)
+    endDrag(delta)
   }, [endDrag])
   const onPointerCancel = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (capture.current?.id === e.pointerId) endDrag()
+    if (capture.current?.id === e.pointerId) endDrag(null)
   }, [endDrag])
 
   return (
     <div
-      className={css.handle}
-      style={{ left: props.left }}
+      className={props.className ?? css.handle}
+      style={props.left === undefined ? undefined : { left: props.left }}
       data-side={props.side}
+      data-stack-handle={props.side === 'stack' || undefined}
       data-dragging={dragging || undefined}
+      role={props.role}
+      aria-orientation={props['aria-orientation']}
+      aria-label={props['aria-label']}
+      aria-valuemin={props['aria-valuemin']}
+      aria-valuemax={props['aria-valuemax']}
+      aria-valuenow={props['aria-valuenow']}
+      tabIndex={props.tabIndex}
+      {...{ inert: props.inert ? '' : undefined }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
       onLostPointerCapture={onPointerCancel}
-    />
+      onKeyDown={props.onKeyDown}
+    >
+      {props.children}
+    </div>
   )
 }
 
@@ -204,6 +247,14 @@ export function AppFrame({
   // it stays frozen for the whole gesture so dx deltas do not compound.
   const sidebarBase = useRef(0)
   const rightbarBase = useRef(0)
+  const sheetBase = useRef(0)
+  const sheetFrameHeight = useRef(0)
+  const sheetDragRatio = useRef(SHEET_SNAP_DVH[SHEET_DEFAULT_SNAP] / 100)
+  const sheetMoved = useRef(false)
+  const sheetTapAt = useRef<number | null>(null)
+  const sheetSnapRef = useRef(layoutInfo.sheetSnap)
+  sheetSnapRef.current = layoutInfo.sheetSnap
+  const [keyboardInset, setKeyboardInset] = useState(0)
   // Track-level transitions pause for the whole gesture: eased tracks would
   // detach the column edge from the pointer (AppFrame.module.css).
   const [dragging, setDragging] = useState(false)
@@ -258,6 +309,94 @@ export function AppFrame({
   const onRightbarDrag = useCallback((dx: number) => {
     actions.setRightbar(rightbarBase.current - dx)
   }, [actions])
+  useLayoutEffect(() => {
+    if (!drawer) return
+    applySheetHeight(frameRef.current, `${SHEET_SNAP_DVH[layoutInfo.sheetSnap]}dvh`)
+    return () => {
+      document.documentElement.style.removeProperty('--sheet-height')
+    }
+  }, [drawer, layoutInfo.sheetSnap])
+  useEffect(() => {
+    if (!drawer) {
+      setKeyboardInset(0)
+      return
+    }
+    const visualViewport = window.visualViewport
+    if (visualViewport == null) return
+    const update = (): void => {
+      const inset = Math.max(0, Math.round(window.innerHeight - (visualViewport.height + visualViewport.offsetTop)))
+      setKeyboardInset(inset > 100 ? inset : 0)
+    }
+    update()
+    visualViewport.addEventListener('resize', update)
+    visualViewport.addEventListener('scroll', update)
+    return () => {
+      visualViewport.removeEventListener('resize', update)
+      visualViewport.removeEventListener('scroll', update)
+    }
+  }, [drawer])
+  const onSheetStart = useCallback(() => {
+    const frame = frameRef.current
+    /* v8 ignore next -- the frame div renders unconditionally whenever the sheet handle is mounted. */
+    if (frame === null) return
+    const center = frame.querySelector<HTMLElement>('[data-center-col]')
+    /* v8 ignore next -- CenterColumn renders unconditionally inside the frame. */
+    if (center === null) return
+    sheetBase.current = center.getBoundingClientRect().height
+    sheetFrameHeight.current = frame.clientHeight
+    sheetDragRatio.current = SHEET_SNAP_DVH[sheetSnapRef.current] / 100
+    sheetMoved.current = false
+    setDragging(true)
+  }, [])
+  const onSheetDrag = useCallback((dy: number) => {
+    if (Math.abs(dy) >= 4) sheetMoved.current = true
+    if (sheetFrameHeight.current <= 0 || !sheetMoved.current) return
+    const ratio = Math.min(0.88, Math.max(0.16, (sheetBase.current - dy) / sheetFrameHeight.current))
+    sheetDragRatio.current = ratio
+    applySheetHeight(frameRef.current, `${Math.round(ratio * sheetFrameHeight.current)}px`)
+  }, [])
+  const onSheetEnd = useCallback((delta: number | null) => {
+    setDragging(false)
+    if (delta === null) {
+      sheetTapAt.current = null
+      applySheetHeight(frameRef.current, `${SHEET_SNAP_DVH[sheetSnapRef.current]}dvh`)
+      return
+    }
+    if (sheetMoved.current) {
+      sheetTapAt.current = null
+      if (sheetFrameHeight.current <= 0) {
+        applySheetHeight(frameRef.current, `${SHEET_SNAP_DVH[sheetSnapRef.current]}dvh`)
+        return
+      }
+      const next = resolveSheetSnap(sheetSnapRef.current, sheetDragRatio.current, delta)
+      applySheetHeight(frameRef.current, `${SHEET_SNAP_DVH[next]}dvh`)
+      actions.setSheetSnap(next)
+      return
+    }
+    if (sheetSnapRef.current === 'collapsed') {
+      sheetTapAt.current = null
+      actions.setSheetSnap('half')
+      return
+    }
+    const now = performance.now()
+    if (sheetTapAt.current !== null && now - sheetTapAt.current < 350) {
+      sheetTapAt.current = null
+      actions.setSheetSnap(SHEET_DEFAULT_SNAP)
+    } else {
+      sheetTapAt.current = now
+    }
+  }, [actions])
+  const onSheetKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    const current = sheetSnapRef.current
+    let next: SheetSnap
+    if (e.key === 'ArrowUp') next = current === 'collapsed' ? 'half' : 'full'
+    else if (e.key === 'ArrowDown') next = current === 'full' ? 'half' : 'collapsed'
+    else if (e.key === 'Home') next = 'collapsed'
+    else if (e.key === 'End') next = 'full'
+    else return
+    e.preventDefault()
+    actions.setSheetSnap(next)
+  }, [actions])
   const productTitle = process.env.DSH_CLIENT_TITLE ?? t('brand.localBuild')
   // The rendered template lets the grid solve the squeeze natively: the centre
   // declares its protected minimum and the right column bids up to the clamped
@@ -292,15 +431,20 @@ export function AppFrame({
       style={{
         ...(windowsTitlebar
           ? { '--dsh-windows-sidebar-width': `${cols.sidebar}px` } : {}),
+        '--sheet-height': `${SHEET_SNAP_DVH[layoutInfo.sheetSnap]}dvh`,
+        ...(drawer && keyboardInset > 0
+          ? { '--dsh-sheet-keyboard-inset': `${keyboardInset}px` } : {}),
         gridTemplateColumns:
           `${cols.sidebar}px minmax(${cols.rightbar === 0 ? 0 : CENTER_MIN}px, 1fr) minmax(0px, ${rightbarMax}px)`,
-      }}
+      } as CSSProperties}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
       data-sidebar-drawer={drawer || undefined}
       data-sidebar-instant={drawer && sidebarCollapsed && sidebarTransition.instant || undefined}
       data-rightbar-collapsed={cols.rightbar === 0 || undefined}
       data-rightbar-fullscreen={layoutInfo.rightbarFullscreen || undefined}
       data-rightbar-instant={layoutInfo.rightbarInstant || undefined}
+      data-sheet-snap={drawer ? layoutInfo.sheetSnap : undefined}
+      data-sheet-keyboard={drawer && keyboardInset > 0 || undefined}
       data-dragging={dragging || undefined}
       data-animating={animateTracks || undefined}
     >
@@ -334,9 +478,30 @@ export function AppFrame({
         </div>
       )}
       {/* The collapsed rail is fixed-width: no resize handle while closed. */}
-      {!drawer && !centeredSidebar && !sidebarCollapsed && <DragHandle side="sidebar" left={cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
+      {!drawer && !centeredSidebar && !sidebarCollapsed && <DragHandle axis="x" side="sidebar" left={cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
       {layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && normal.rightbar > 0 && (
-        <DragHandle side="rightbar" left={viewport - normal.rightbar} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
+        <DragHandle axis="x" side="rightbar" left={viewport - normal.rightbar} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
+      )}
+      {drawer && (
+        <DragHandle
+          axis="y"
+          side="stack"
+          className={css.stackHandle}
+          inert={drawerOpen}
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label={t('layout.resizeStack')}
+          aria-valuemin={16}
+          aria-valuemax={88}
+          aria-valuenow={SHEET_SNAP_DVH[layoutInfo.sheetSnap]}
+          tabIndex={0}
+          onStart={onSheetStart}
+          onDrag={onSheetDrag}
+          onEnd={onSheetEnd}
+          onKeyDown={onSheetKeyDown}
+        >
+          <span className={css.stackGrip} />
+        </DragHandle>
       )}
     </div>
   )

@@ -39,7 +39,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '../contract/slots.ts'
 import type { DockIntents, DockMode, DockSurfaceProps, FloatRect, TabId, TabRecord, TabRenderer } from '@deepseek-ai/dsh-client-ui-dockkit'
-import { canSplit, dockPaneIds, DockLayout, findPaneContentTab } from '@deepseek-ai/dsh-client-ui-dockkit'
+import { canSplit, dockPaneIds, DockLayout, findPaneContentTab, getPane } from '@deepseek-ai/dsh-client-ui-dockkit'
 import type { HalvesFit, LayoutState, PaneId } from '@deepseek-ai/dsh-client-ui-dockkit'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { GUIDE_KIND, pageAddress } from '../contract/seed.ts'
@@ -89,11 +89,11 @@ export interface SidebarRightInjected {
    */
   readonly measureRoom: (canSplitPane: (paneId: PaneId) => boolean) => void
   /**
-   * Record whether the frame width this seat renders at presents an expanded panel fullscreen automatically.
+   * Record whether this seat's current rendering presents an expanded panel fullscreen automatically.
    *
    * The fullscreen command reads the latest report: while it holds, the command
    * closes the panel instead of switching its recorded mode.
-   * @param autoFullscreen - whether the frame is narrower than the automatic fullscreen width.
+   * @param autoFullscreen - whether this seat applies the automatic fullscreen rule.
    */
   readonly reportAutoFullscreen: (autoFullscreen: boolean) => void
   /**
@@ -149,7 +149,8 @@ interface PanelProps {
   readonly useFlash: RightbarSeatProps['useFlash']
   readonly occurrence: SidebarRightInjected['occurrence']
   readonly fullscreen: boolean
-  readonly autoFullscreen: boolean
+  readonly stacked: boolean
+  readonly stackedType: boolean
   readonly active: boolean
   readonly retainTab: RightbarSeatProps['retainTab']
   /** Receives the kit's room-rule readings for the service's `split`. */
@@ -191,7 +192,7 @@ export function intentsFor(sessionId: SessionId, actions: Store['actions'], open
 }
 
 /** One tab's slot dispatch: which seat, and what to render when no type registered. */
-interface TabSlotProps extends Pick<PanelProps, 'renderSlot' | 'occurrence' | 'useTabTypes' | 'useTabNavigation' | 'useStore' | 'fullscreen' | 'active' | 'retainTab' | 'shortcuts'> {
+interface TabSlotProps extends Pick<PanelProps, 'renderSlot' | 'occurrence' | 'useTabTypes' | 'useTabNavigation' | 'useStore' | 'fullscreen' | 'stackedType' | 'active' | 'retainTab' | 'shortcuts'> {
   readonly tab: TabRecord
   readonly seat: 'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title'
   readonly fallback: ReactNode
@@ -201,7 +202,8 @@ interface TabSlotProps extends Pick<PanelProps, 'renderSlot' | 'occurrence' | 'u
  * Dispatch one tab's body or title with stable framework hooks and record lifetime.
  */
 function TabSlot({
-  renderSlot, occurrence, useTabTypes, useTabNavigation, useStore, fullscreen, shortcuts, active, retainTab, tab, seat, fallback,
+  renderSlot, occurrence, useTabTypes, useTabNavigation, useStore, fullscreen, stackedType, shortcuts, active,
+  retainTab, tab, seat, fallback,
 }: TabSlotProps): ReactNode {
   const { id, signal, tabActions } = occurrence(tab)
   const definition = useTabTypes(types => types.find(definition => definition.kind === tab.kind))
@@ -221,7 +223,18 @@ function TabSlot({
   const content = renderSlot(seat, {}, { entryKey: definition?.id ?? tab.kind, fallback, hookContext })
   return seat === 'sidebar.right.pane.tab.title'
     ? <span key={id} className={css.tabTitle} data-sidebar-right-tab={tab.id} data-sidebar-right-occurrence={id}>{content}</span>
-    : <div key={id} className={css.tabBody} data-sidebar-right-tab={tab.id} data-sidebar-right-occurrence={id}>{content}</div>
+    : (
+      <div
+        key={id}
+        className={css.tabBody}
+        // Make the opted-in body the containing block for its fixed-position descendants.
+        style={stackedType && definition?.narrowLayout === 'stacked' ? { contain: 'layout' } : undefined}
+        data-sidebar-right-tab={tab.id}
+        data-sidebar-right-occurrence={id}
+      >
+        {content}
+      </div>
+    )
 }
 
 /**
@@ -335,17 +348,18 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
   } else if (opening && !panel.active) {
     setOpening(false)
   }
+  // Fullscreen is 1px wider than the viewport: the first column's divider,
+  // which separates the panel from the conversation, sits past the window's
+  // left edge where the frame clips it, and slides into view with the panel.
+  const panelWidth = fullscreen ? 'calc(100vw + 1px)' : panel.stacked ? '100%' : `${width}px`
   return (
     <div
       ref={panelRef}
       className={css.panel}
-      // Fullscreen is 1px wider than the viewport: the first column's divider,
-      // which separates the panel from the conversation, sits past the window's
-      // left edge where the frame clips it, and slides into view with the panel.
-      style={{ width: fullscreen ? 'calc(100vw + 1px)' : width,
-        '--dsh-sidebar-width': fullscreen ? 'calc(100vw + 1px)' : `${width}px` } as CSSProperties}
+      style={{ width: panelWidth, '--dsh-sidebar-width': panelWidth } as CSSProperties}
       data-sidebar-right-session={sessionId}
-      data-sidebar-right-panel={fullscreen ? 'fullscreen' : 'push'}
+      data-sidebar-right-panel={fullscreen ? 'fullscreen' : panel.stacked ? 'stacked' : 'push'}
+      data-rightbar-row={panel.stacked && panel.active && expanded || undefined}
       data-sidebar-right-open={expanded || undefined}
       data-sidebar-right-opening={opening || undefined}
       onTransitionEnd={opening ? () => { setOpening(false) } : undefined}
@@ -398,25 +412,35 @@ export function RightbarSeat({
   const shortcuts = useShortcuts(entries => entries)
   const surface = useStore(state => state.bySession[sessionId])
   const shown = active && surface !== undefined && surface.layout.expanded
-  const autoFullscreen = viewportWidth < 768
-  const fullscreen = autoFullscreen || surface?.layout.mode === 'fullscreen'
+  const narrow = viewportWidth < 768
+  const webFrame = !document.documentElement.hasAttribute('data-platform')
+  const layout = surface?.layout
+  const prefersStack = useTabTypes(types => narrow && webFrame && layout !== undefined && dockPaneIds(layout).some((id) => {
+    const tabId = getPane(layout, id).activeTabId
+    return tabId !== undefined && types.find(type => type.kind === layout.tabs[tabId]?.kind)?.narrowLayout === 'stacked'
+  }))
+  const autoFullscreen = narrow && !prefersStack
+  const fullscreen = autoFullscreen || layout?.mode === 'fullscreen'
+  const stacked = prefersStack && !fullscreen
   const panelRef = useRef<HTMLDivElement | null>(null)
   // A reading never re-renders anything: the service applies it when it splits.
   const reportRoom = useCallback((fits: ReadonlyMap<PaneId, HalvesFit>): void => {
     measureRoom(paneId => fits.get(paneId)?.row !== false)
   }, [measureRoom])
-  const track = shown && !autoFullscreen
+  const track = shown && !narrow
 
   useEffect(() => {
     if (active && surface === undefined) actions.open(sessionId)
   }, [actions, sessionId, surface, active])
 
   useLayoutEffect(() => {
-    if (shown && !fullscreen && !canShow) actions.setExpanded(sessionId, false)
-  }, [actions, sessionId, shown, fullscreen, canShow])
+    if (shown && !narrow && !fullscreen && !canShow) actions.setExpanded(sessionId, false)
+  }, [actions, sessionId, shown, narrow, fullscreen, canShow])
 
   // Read only when the fullscreen command runs, after this commit has settled.
-  useLayoutEffect(() => { reportAutoFullscreen(autoFullscreen) }, [reportAutoFullscreen, autoFullscreen])
+  // Retained background seats render at the same width but must not replace the
+  // foreground seat's report.
+  useLayoutEffect(() => { if (active) reportAutoFullscreen(autoFullscreen) }, [reportAutoFullscreen, autoFullscreen, active])
 
   // The open/close slide needs no pulse of its own: the shell's window drag
   // watcher (ui-web) measures the marked rows every frame the surface moves and
@@ -459,7 +483,7 @@ export function RightbarSeat({
   const panel: PanelProps = {
     sessionId, actions, t, renderSlot, surface, openTab, closeTab, getTabTriggerProps, tabMenuOpen, useTabTypes, useTabNavigation,
     useStore, useFlash, occurrence,
-    fullscreen, autoFullscreen, reportRoom, active, retainTab, shortcuts, splitPane, toggleFullscreen,
+    fullscreen, stacked, stackedType: prefersStack, reportRoom, active, retainTab, shortcuts, splitPane, toggleFullscreen,
   }
   return <SidebarPanel {...panel} width={width} panelRef={panelRef} />
 }
