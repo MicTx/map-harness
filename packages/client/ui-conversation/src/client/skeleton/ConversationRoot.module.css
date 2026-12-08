@@ -645,3 +645,41 @@
 .embeddedBody[data-content-phase='settling'] .composerSeat {
   visibility: hidden;
 }
+
+:global([data-sheet-snap]:has([data-rightbar-row])) .header {
+  min-height: 0;
+  padding: 6px 12px 0 48px;
+}
+
+:global([data-sheet-snap]:has([data-rightbar-row])) .tabs {
+  margin-top: 4px;
+  padding-left: 0;
+}
+
+:global([data-sheet-snap]:has([data-rightbar-row])) .tab {
+  min-height: 28px;
+  padding: 4px var(--dsh-tab-hit-inline) 6px;
+}
+
+:global([data-sheet-snap]:has([data-rightbar-row])) .composerSeat {
+  --dsh-composer-text-max-height: 112px;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+
+:global([data-sheet-snap='collapsed']:has([data-rightbar-row])) .header,
+:global([data-sheet-keyboard]:has([data-rightbar-row])) .header {
+  display: none;
+}
+
+:global([data-sheet-snap='collapsed']:has([data-rightbar-row])) .viewArea {
+  display: none;
+}
+
+:global([data-sheet-snap='collapsed']:has([data-rightbar-row])) .scrollBody {
+  justify-content: flex-end;
+  padding-top: 0;
+}
+
+:global([data-sheet-snap='collapsed']:has([data-rightbar-row])) .composerSeat {
+  padding-bottom: max(4px, env(safe-area-inset-bottom));
+}

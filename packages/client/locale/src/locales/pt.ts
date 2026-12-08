@@ -44,4 +44,5 @@ export const pt = {
   'markdown.truncatedCharacters': '… truncado em {total} caracteres',
   'number.thousand': '{value}K',
   'number.million': '{value}M',
+  'layout.resizeStack': 'Redimensionar painéis',
 } satisfies Record<keyof typeof en, string>

@@ -18,6 +18,32 @@ import { WaybackPanel, useWaybackCatalog } from '../wayback-panel.tsx'
 import { EyeButton } from './LayerListSection.tsx'
 import { PanelTableHeader } from './PanelTableHeader.tsx'
 
+function ImageryIcon({ kind }: { readonly kind: 'labels' | 'recent' | 'early' }): ReactNode {
+  if (kind === 'labels') {
+    return (
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="2" y="3" width="12" height="10" rx="2" />
+        <path d="M5 6.8h6M5 9.8h4" />
+      </svg>
+    )
+  }
+  if (kind === 'recent') {
+    return (
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="2" y="2.5" width="12" height="11" rx="2" />
+        <circle cx="6" cy="6.5" r="1.2" />
+        <path d="M2.5 11.5 6.5 8l3 2.5 2-1.8 2 2.3" />
+      </svg>
+    )
+  }
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 5v3.2l2.2 1.3" />
+    </svg>
+  )
+}
+
 /**
  * Render a shared modal dialog wrapper for basemap/label/historical imagery controls.
  * @param props - dialog title, locale helper, close handler, and contents.
@@ -182,7 +208,7 @@ export function BasemapSection({
               <div data-map-panel-row="" data-mapbox-panel-row="" data-state={imageryDisplay.labelsVisible ? 'visible' : 'hidden'}>
                 <span role="cell" data-map-panel-main-cell="">
                   <span data-map-panel-handle="" aria-hidden="true" />
-                  <span data-map-panel-type="" role="img" aria-label={t('panel.badge.imagery')}>{t('panel.badge.imagery')}</span>
+                  <span data-map-panel-swatch="" data-kind="imagery" role="img" aria-label={t('panel.badge.imagery')}><ImageryIcon kind="labels" /></span>
                   <span data-map-panel-identity="">
                     <span data-map-panel-name-row="">
                       <span data-map-panel-name="" title={t('panel.imagery.tab.labels')}>{t('panel.imagery.tab.labels')}</span>
@@ -190,7 +216,7 @@ export function BasemapSection({
                         {t(imageryDisplay.labelsVisible ? 'panel.state.visible' : 'panel.state.hidden')}
                       </small>
                     </span>
-                    <span data-map-panel-chip=""><small>{currentLabel?.title ?? t('panel.source.off')}</small></span>
+                    <span data-map-panel-chip=""><small title={currentLabel?.title ?? t('panel.source.off')}>{currentLabel?.title ?? t('panel.source.off')}</small></span>
                   </span>
                 </span>
                 <span role="cell" data-map-panel-action-cell="">
@@ -211,7 +237,7 @@ export function BasemapSection({
               <div data-map-panel-row="" data-mapbox-panel-row="" data-state={imageryDisplay.recentVisible ? 'visible' : 'hidden'}>
                 <span role="cell" data-map-panel-main-cell="">
                   <span data-map-panel-handle="" aria-hidden="true" />
-                  <span data-map-panel-type="" role="img" aria-label={t('panel.badge.imagery')}>{t('panel.badge.imagery')}</span>
+                  <span data-map-panel-swatch="" data-kind="imagery" role="img" aria-label={t('panel.badge.imagery')}><ImageryIcon kind="recent" /></span>
                   <span data-map-panel-identity="">
                     <span data-map-panel-name-row="">
                       <span data-map-panel-name="" title={t('panel.imagery.tab.recent')}>{t('panel.imagery.tab.recent')}</span>
@@ -219,7 +245,7 @@ export function BasemapSection({
                         {t(imageryDisplay.recentVisible ? 'panel.state.visible' : 'panel.state.hidden')}
                       </small>
                     </span>
-                    <span data-map-panel-chip=""><small>{currentBase?.title ?? t('panel.imagery.sourceNone')} · {Math.round(imageryDisplay.recentOpacity * 100)}%</small></span>
+                    <span data-map-panel-chip=""><small title={`${currentBase?.title ?? t('panel.imagery.sourceNone')} · ${Math.round(imageryDisplay.recentOpacity * 100)}%`}>{currentBase?.title ?? t('panel.imagery.sourceNone')} · {Math.round(imageryDisplay.recentOpacity * 100)}%</small></span>
                   </span>
                 </span>
                 <span role="cell" data-map-panel-action-cell="">
@@ -240,7 +266,7 @@ export function BasemapSection({
               <div data-map-panel-row="" data-mapbox-panel-row="" data-state={imageryDisplay.earlyVisible ? 'visible' : 'hidden'}>
                 <span role="cell" data-map-panel-main-cell="">
                   <span data-map-panel-handle="" aria-hidden="true" />
-                  <span data-map-panel-type="" role="img" aria-label={t('panel.badge.imagery')}>{t('panel.badge.imagery')}</span>
+                  <span data-map-panel-swatch="" data-kind="imagery" role="img" aria-label={t('panel.badge.imagery')}><ImageryIcon kind="early" /></span>
                   <span data-map-panel-identity="">
                     <span data-map-panel-name-row="">
                       <span data-map-panel-name="" title={t('panel.imagery.tab.early')}>{t('panel.imagery.tab.early')}</span>
@@ -248,7 +274,7 @@ export function BasemapSection({
                         {t(imageryDisplay.earlyVisible ? 'panel.state.visible' : 'panel.state.hidden')}
                       </small>
                     </span>
-                    <span data-map-panel-chip=""><small>{imageryDisplay.earlySource?.title ?? t('panel.imagery.sourceNone')}</small></span>
+                    <span data-map-panel-chip=""><small title={imageryDisplay.earlySource?.title ?? t('panel.imagery.sourceNone')}>{imageryDisplay.earlySource?.title ?? t('panel.imagery.sourceNone')}</small></span>
                   </span>
                 </span>
                 <span role="cell" data-map-panel-action-cell="">

@@ -128,7 +128,7 @@ function tracks(frame: HTMLElement): number[] {
   return [Number(match[1]), rightbar]
 }
 
-function handleFor(frame: HTMLElement, side: 'sidebar' | 'rightbar'): HTMLElement {
+function handleFor(frame: HTMLElement, side: 'sidebar' | 'rightbar' | 'stack'): HTMLElement {
   const handle = frame.querySelector<HTMLElement>(`[data-side="${side}"]`)
   if (handle === null) throw new Error(`missing ${side} resize handle`)
   return handle
@@ -138,11 +138,22 @@ function pointer(handle: Element, type: string, clientX: number, pointerId = 1, 
   act(() => { handle.dispatchEvent(new PointerEvent(type, { pointerId, clientX, button, bubbles: true })) })
 }
 
+function pointerY(handle: Element, type: string, clientY: number, pointerId = 1, button = 0): void {
+  act(() => { handle.dispatchEvent(new PointerEvent(type, { pointerId, clientY, button, bubbles: true })) })
+}
+
 function drag(handle: Element, fromX: number, toX: number): void {
   pointer(handle, 'pointerdown', fromX)
   pointer(handle, 'pointermove', toX)
   act(flushFrames)
   pointer(handle, 'pointerup', toX)
+}
+
+function dragY(handle: Element, fromY: number, toY: number): void {
+  pointerY(handle, 'pointerdown', fromY)
+  pointerY(handle, 'pointermove', toY)
+  act(flushFrames)
+  pointerY(handle, 'pointerup', toY)
 }
 
 beforeEach(() => {
@@ -795,5 +806,146 @@ describe('sidebar drawer', () => {
     resize(767)
     expect(sidebarOwner().collapsed).toBe(true)
     expect(tracks(frame)).toEqual([0, 0])
+  })
+})
+
+describe('bottom sheet handle and keyboard adaptation', () => {
+  it('renders the sheet separator only in narrow drawer mode, syncs --sheet-height, and steps via keyboard', () => {
+    const wide = mountFrame(1024)
+    expect(wide.frame.querySelector('[data-stack-handle]')).toBeNull()
+    expect(wide.frame.getAttribute('data-sheet-snap')).toBeNull()
+    expect(document.documentElement.style.getPropertyValue('--sheet-height')).toBe('')
+
+    frameWidth = 390
+    const { frame, instance } = mountFrame(390)
+    const handle = handleFor(frame, 'stack')
+    expect(handle.hasAttribute('data-stack-handle')).toBe(true)
+    expect(handle.getAttribute('role')).toBe('separator')
+    expect(handle.getAttribute('aria-orientation')).toBe('horizontal')
+    expect(handle.getAttribute('aria-label')).toBe('layout.resizeStack')
+    expect(handle.getAttribute('aria-valuemin')).toBe('16')
+    expect(handle.getAttribute('aria-valuemax')).toBe('88')
+    expect(handle.getAttribute('aria-valuenow')).toBe('48')
+    expect(handle.tabIndex).toBe(0)
+    expect(handle.hasAttribute('inert')).toBe(false)
+    expect(frame.getAttribute('data-sheet-snap')).toBe('half')
+    expect(frame.style.getPropertyValue('--sheet-height')).toBe('48dvh')
+    expect(document.documentElement.style.getPropertyValue('--sheet-height')).toBe('48dvh')
+
+    fireEvent.keyDown(handle, { key: 'ArrowUp' })
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('full')
+    expect(handle.getAttribute('aria-valuenow')).toBe('88')
+    expect(document.documentElement.style.getPropertyValue('--sheet-height')).toBe('88dvh')
+
+    fireEvent.keyDown(handle, { key: 'ArrowDown' })
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('half')
+    expect(handle.getAttribute('aria-valuenow')).toBe('48')
+
+    fireEvent.keyDown(handle, { key: 'ArrowDown' })
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('collapsed')
+    expect(handle.getAttribute('aria-valuenow')).toBe('16')
+
+    fireEvent.keyDown(handle, { key: 'ArrowUp' })
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('half')
+
+    fireEvent.keyDown(handle, { key: 'End' })
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('full')
+    expect(handle.getAttribute('aria-valuenow')).toBe('88')
+
+    fireEvent.keyDown(handle, { key: 'Home' })
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('collapsed')
+    expect(handle.getAttribute('aria-valuenow')).toBe('16')
+
+    const ignored = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, bubbles: true })
+    act(() => { handle.dispatchEvent(ignored) })
+    expect(ignored.defaultPrevented).toBe(false)
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('collapsed')
+
+    act(() => { instance.actions.toggleSidebar() })
+    expect(handle.hasAttribute('inert')).toBe(true)
+
+    resize(1024)
+    expect(document.documentElement.style.getPropertyValue('--sheet-height')).toBe('')
+  })
+
+  it('snaps via vertical pointer drag, expands on collapsed tap, resets on double tap, and restores on cancel', () => {
+    frameWidth = 390
+    const { frame, instance } = mountFrame(390)
+    const handle = handleFor(frame, 'stack')
+    const centerCol = frame.querySelector<HTMLElement>('[data-center-col]')!
+
+    // Zero frame clientHeight keeps the snap untouched even after moving.
+    dragY(handle, 400, 100)
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('half')
+
+    replaceProperty(frame, 'clientHeight', 800)
+    vi.spyOn(centerCol, 'getBoundingClientRect').mockReturnValue({
+      width: 390, height: 384, top: 416, left: 0, right: 390, bottom: 800,
+      x: 0, y: 416, toJSON: () => ({}),
+    })
+
+    let now = 1_000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+
+    // Drag upward from half (384px) by -280px -> 664px (~83%) -> snaps to full.
+    pointerY(handle, 'pointerdown', 416)
+    expect(frame.hasAttribute('data-dragging')).toBe(true)
+    pointerY(handle, 'pointermove', 136)
+    act(flushFrames)
+    expect(document.documentElement.style.getPropertyValue('--sheet-height')).toBe('664px')
+    pointerY(handle, 'pointerup', 136)
+    expect(frame.hasAttribute('data-dragging')).toBe(false)
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('full')
+    expect(document.documentElement.style.getPropertyValue('--sheet-height')).toBe('88dvh')
+
+    // A slow second tap (> 350ms) does not reset from full to half.
+    dragY(handle, 96, 96)
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('full')
+    now = 1_500
+    dragY(handle, 96, 96)
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('full')
+
+    // A fast second tap (< 350ms) resets to the 48dvh default.
+    now = 1_700
+    dragY(handle, 96, 97)
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('half')
+
+    // Single tap while collapsed expands to half.
+    fireEvent.keyDown(handle, { key: 'Home' })
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('collapsed')
+    dragY(handle, 672, 672)
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('half')
+
+    // A cancelled drag restores `--sheet-height` and clears tap history.
+    fireEvent.keyDown(handle, { key: 'End' })
+    pointerY(handle, 'pointerdown', 96)
+    pointerY(handle, 'pointermove', 200)
+    act(flushFrames)
+    pointerY(handle, 'pointercancel', 200)
+    expect(instance.getSnapshot().layoutInfo.sheetSnap).toBe('full')
+    expect(document.documentElement.style.getPropertyValue('--sheet-height')).toBe('88dvh')
+  })
+
+  it('adapts the sheet bottom offset to visualViewport keyboard changes', () => {
+    const viewport = Object.assign(new EventTarget(), { height: 844, offsetTop: 0 })
+    vi.stubGlobal('innerHeight', 844)
+    vi.stubGlobal('visualViewport', viewport)
+    frameWidth = 390
+    const { frame } = mountFrame(390)
+    expect(frame.hasAttribute('data-sheet-keyboard')).toBe(false)
+
+    act(() => {
+      viewport.height = 500
+      viewport.dispatchEvent(new Event('resize'))
+    })
+    expect(frame.hasAttribute('data-sheet-keyboard')).toBe(true)
+    expect(frame.style.getPropertyValue('--dsh-sheet-keyboard-inset')).toBe('344px')
+
+    act(() => {
+      viewport.height = 844
+      viewport.dispatchEvent(new Event('scroll'))
+    })
+    expect(frame.hasAttribute('data-sheet-keyboard')).toBe(false)
+    expect(frame.style.getPropertyValue('--dsh-sheet-keyboard-inset')).toBe('')
   })
 })

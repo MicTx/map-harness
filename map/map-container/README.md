@@ -27,6 +27,8 @@ The session's live map: the model reads and changes one map state through the `m
 
 Mount the plugin in a composition whose Agent preset exposes the map tools and whose web client loads the map tab.
 
+In sidebar right-panel presentations (`[data-sidebar-right-panel]`), the map hides the Esri attribution footer and `[data-mapbox-ctrl-bottom-right]` and suppresses desktop `[data-mapbox-ctrl-top-right]` controls, while aligning all three panel tabs (`Imagery`, `Layers`, `Annotations`) on uniform `24×24px` symbol, name, and action-button rows. On Web frames narrower than 768px (`[data-rightbar-row]`), the map fills the L0 backdrop behind the conversation's three-snap bottom sheet (`--sheet-height`), renders `40×40px` circular top-right Layers and Compass FABs, anchors the scale bar at `bottom: calc(var(--sheet-height) + var(--dsh-sheet-keyboard-inset, 0px) + 8px)`, and opens a movable header-draggable `min(260px, 76vw)` L4 layer popover dismissed on outside `pointerdown` or `Escape`.
+
 ### When to choose it
 
 Choose it for sessions that need one shared map state: the model writes through `map_*` tools and the person edits through the layer panel. Omit the map profile when a session should not expose or capture a map; without this package the tools have no map service to resolve.

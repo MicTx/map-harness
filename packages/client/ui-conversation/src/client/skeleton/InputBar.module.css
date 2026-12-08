@@ -470,3 +470,39 @@
 .activity { display: flex; align-items: center; flex: none; }
 .activity:empty { display: none; }
 .activityExpanded { flex: 1; min-width: 0; }
+
+@media (max-width: 767px) {
+  .scroll {
+    max-height: 112px;
+    overflow-y: auto;
+  }
+
+  .row {
+    gap: 8px;
+  }
+
+  .add,
+  .primary {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+:global([data-sheet-snap='collapsed']:has([data-rightbar-row])) .dock {
+  display: none;
+}
+
+:global([data-sheet-snap='collapsed']:has([data-rightbar-row])) .card {
+  gap: 4px;
+  padding-top: 6px;
+}
+
+:global([data-sheet-snap='collapsed']:has([data-rightbar-row])) .scroll {
+  max-height: 44px;
+}
+
+:global([data-sheet-snap='collapsed']:has([data-rightbar-row])) .row {
+  padding: 0 8px 4px;
+}

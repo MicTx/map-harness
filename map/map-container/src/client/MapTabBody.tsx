@@ -312,6 +312,26 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
 
   useEffect(() => installMapTheme(), [])
   useEffect(() => {
+    const frame = holder.current?.closest('[data-sheet-snap]')
+    const activeMobileSheet = frame?.querySelector('[data-rightbar-row]') != null
+    if (!panelOpen || !activeMobileSheet) return
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (target.closest('[data-map-panel], [data-map-mobile-layers-fab], [role="dialog"], [role="menu"], [role="listbox"]')) return
+      setPanelOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setPanelOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [panelOpen, compactPanels])
+  useEffect(() => {
     const element = holder.current?.parentElement
     if (element === null || element === undefined) return
     const observer = new ResizeObserver(entries => {
@@ -327,6 +347,10 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
     return () => observer.disconnect()
   }, [loadAttempt, sessionId, tab.id])
 
+  const toggleLayers = (): void => {
+    panelTouched.current = true
+    setPanelOpen(open => !open)
+  }
   const panel = (
     <UnifiedMapPanel
       key={sessionId}
@@ -375,7 +399,7 @@ export function MapTabBody({ useTabInfo, useProjection, useResource, sessionId, 
             style={attributionHeight === null ? undefined : ({ '--map-attribution-height': `${attributionHeight}px` } as CSSProperties)}
           >
             <div data-map-panel-lane="">{panel}</div>
-            <MapboxControls occurrence={occurrenceOf} t={t} onAttributionHeightChange={setAttributionHeight} />
+            <MapboxControls occurrence={occurrenceOf} t={t} onAttributionHeightChange={setAttributionHeight} layersOpen={panelOpen} onToggleLayers={toggleLayers} />
             {inspection !== null && <FeatureCard inspection={inspection} onClose={closeInspection} t={t} />}
           </div>
         </>

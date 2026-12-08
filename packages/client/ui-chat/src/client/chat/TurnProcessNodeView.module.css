@@ -54,6 +54,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+@media (max-width: 767px) {
+  .root {
+    height: auto;
+    min-height: 24px;
+    padding: 2px 0 4px;
+    font-size: 12px;
+  }
+
+  .label {
+    line-height: 18px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .root,
   .chevron {

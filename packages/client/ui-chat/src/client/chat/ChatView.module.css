@@ -37,6 +37,12 @@
   container-type: inline-size;
 }
 
+@media (max-width: 767px) {
+  :global([data-sheet-snap]:has([data-rightbar-row])) .scroll {
+    padding: 8px 12px;
+  }
+}
+
 .scroll,
 :global([data-conversation-scroll]):has(.root) {
   overscroll-behavior-y: none;

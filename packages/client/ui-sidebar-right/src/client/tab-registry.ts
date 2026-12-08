@@ -106,6 +106,8 @@ export interface SidebarRightTabDefinition {
   readonly multiple?: boolean
   /** Lazily keep a visited body mounted through hiding, Session changes and docking; default false. */
   readonly keepMounted?: boolean
+  /** Show this docked page above the conversation in a narrow Web frame unless fullscreen is selected. */
+  readonly narrowLayout?: 'stacked'
   /**
    * Resource-address globs this type recognizes; omit for a page type, which is
    * opened by kind and recognizes no address.

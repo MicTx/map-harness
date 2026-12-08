@@ -40,7 +40,10 @@ export function usePanelGeometry(
 
   const startPanelGesture = (event: ReactPointerEvent<HTMLElement>, direction: ResizeDirection | null): void => {
     if (event.button !== 0) return
-    if (direction === null && event.target instanceof Element && event.target.closest('button, input, select, a') !== null) return
+    const target = event.target instanceof Element ? event.target : null
+    if (direction === null && target?.closest('input, select, a, button:not([role="tab"])') != null) return
+    const startedOnTab = direction === null && target?.closest('button[role="tab"]') != null
+    const moveThreshold = startedOnTab ? 6 : 4
     const panel = panelRef.current
     const anchor = dragAnchorOf(panel)
     if (panel === null || anchor === null) return
@@ -57,11 +60,16 @@ export function usePanelGeometry(
     const restore = panelRect
     const wasUserPositioned = userPositionedRef.current
     let moved = false
+    const stopTabClick = (clickEvent: MouseEvent): void => {
+      clickEvent.preventDefault()
+      clickEvent.stopPropagation()
+    }
     const onMove = (moveEvent: PointerEvent): void => {
       if (moveEvent.pointerId !== pointerId) return
       const dx = moveEvent.clientX - start.x
       const dy = moveEvent.clientY - start.y
-      if (!moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return
+      if (!moved && Math.abs(dx) < moveThreshold && Math.abs(dy) < moveThreshold) return
+      if (!moved && startedOnTab) view.addEventListener('click', stopTabClick, { capture: true, once: true })
       moved = true
       userPositionedRef.current = true
       const bounds = panelBounds(anchor)
@@ -77,6 +85,7 @@ export function usePanelGeometry(
       view.removeEventListener('pointerup', onFinish)
       view.removeEventListener('pointercancel', onFinish)
       view.removeEventListener('blur', cleanup)
+      if (startedOnTab) view.setTimeout(() => view.removeEventListener('click', stopTabClick, true), 0)
       gestureCleanup.current = null
     }
     const onFinish = (finishEvent: PointerEvent): void => {

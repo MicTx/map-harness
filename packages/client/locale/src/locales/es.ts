@@ -44,4 +44,5 @@ export const es = {
   'markdown.truncatedCharacters': '… truncado a {total} caracteres',
   'number.thousand': '{value}K',
   'number.million': '{value}M',
+  'layout.resizeStack': 'Cambiar el tamaño de los paneles',
 } satisfies Record<keyof typeof en, string>

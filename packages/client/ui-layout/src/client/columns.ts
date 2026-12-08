@@ -29,6 +29,35 @@ export const RIGHTBAR_MIN = 300
 export const RIGHTBAR_MAX_RATIO = 0.7
 /** First-open right panel preference as a fraction of the frame. */
 export const RIGHTBAR_DEFAULT_RATIO = 0.45
+/** Discrete snap states for the narrow Web bottom sheet. */
+export type SheetSnap = 'collapsed' | 'half' | 'full'
+/** Dynamic viewport height percentages (`dvh`) for each mobile bottom-sheet snap. */
+export const SHEET_SNAP_DVH: Readonly<Record<SheetSnap, number>> = {
+  collapsed: 16,
+  half: 48,
+  full: 88,
+}
+/** Initial snap state when opening a stacked map on a narrow Web frame. */
+export const SHEET_DEFAULT_SNAP: SheetSnap = 'half'
+/** Ordered snap progression from lowest (collapsed) to tallest (full). */
+export const SHEET_SNAP_ORDER: readonly SheetSnap[] = ['collapsed', 'half', 'full']
+/** Vertical flick distance in px that steps to the adjacent snap even before midpoint crossing. */
+export const SHEET_FLICK_THRESHOLD_PX = 40
+
+/**
+ * Resolve the target bottom-sheet snap after a vertical drag release.
+ * @param current - snap active when the drag began.
+ * @param ratio - dragged height fraction of the frame (`0.16–0.88`).
+ * @param deltaY - pointer Y displacement from start (`< 0` dragged upward).
+ * @returns resolved discrete snap state.
+ */
+export function resolveSheetSnap(current: SheetSnap, ratio: number, deltaY: number): SheetSnap {
+  const nearest: SheetSnap = ratio < 0.32 ? 'collapsed' : ratio > 0.68 ? 'full' : 'half'
+  if (nearest !== current || Math.abs(deltaY) < SHEET_FLICK_THRESHOLD_PX) return nearest
+  if (current === 'collapsed') return deltaY < 0 ? 'half' : 'collapsed'
+  if (current === 'full') return deltaY > 0 ? 'half' : 'full'
+  return deltaY < 0 ? 'full' : 'collapsed'
+}
 
 /**
  * Clamp a panel width into its contract range.

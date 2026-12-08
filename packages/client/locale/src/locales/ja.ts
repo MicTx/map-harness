@@ -44,4 +44,5 @@ export const ja = {
   'markdown.truncatedCharacters': '… {total}文字で切り捨て',
   'number.thousand': '{value}K',
   'number.million': '{value}M',
+  'layout.resizeStack': 'ペインのサイズを変更',
 } satisfies Record<keyof typeof en, string>

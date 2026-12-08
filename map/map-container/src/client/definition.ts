@@ -21,6 +21,7 @@ export function mapTabDefinition(title: () => string = () => MAP_TAB_TITLE): Sid
     kind: MAP_TAB_KIND,
     multiple: false,
     keepMounted: true,
+    narrowLayout: 'stacked',
     patterns: ['dsh-resource://map/**'],
     priority: 'fallback',
     canOpen: () => true,
