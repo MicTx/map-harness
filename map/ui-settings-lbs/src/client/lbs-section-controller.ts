@@ -13,7 +13,7 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // forwarded update event).
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { SettingsFormActions, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { SettingsFormActions, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { LbsSettingsLocaleKey } from './locales.ts'
 
 /** One vendor row the page edits. */

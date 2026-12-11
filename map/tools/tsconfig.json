@@ -8,6 +8,7 @@
     "src"
   ],
   "references": [
+    { "path": "../tool-runtime" },
     {
       "path": "../../vendor/cordis"
     },
@@ -21,7 +22,7 @@
       "path": "../../packages/core/tools"
     },
     {
-      "path": "../../packages/core/tool-executor-ptc"
+      "path": "../../packages/core/tool-registry-ptc"
     },
     {
       "path": "../../packages/ptc-runtime/ptc-runtime"

@@ -23,7 +23,7 @@ async function setupRig(t, prefix) {
     rmSync(root, { recursive: true, force: true })
   })
   await rig.ctx.plugin(catalogPlugin, { root: join(root, 'catalog') })
-  return { root, rig, session: rig.session('merge-session') }
+  return { root, rig, session: await rig.session('merge-session') }
 }
 
 async function registerJson(rig, session, root, callId, filename, name, collection, crs) {

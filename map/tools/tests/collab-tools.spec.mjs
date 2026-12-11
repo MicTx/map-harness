@@ -5,10 +5,12 @@
  * product's serial commit path — handler-side engine checks, then the fold's
  * own CAS — against accepted `tool/call` + `tool/result` events.
  */
+import { createMapTestSession } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SessionId } from '../../../packages/core/session/lib/index.js'
+import SessionStore from '../../../packages/core/session-store/lib/index.js'
+import { SessionId } from '../../../packages/core/session/lib/index.js'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
 import { createToolResultMessage } from '../../../packages/llm/llm/lib/index.js'
 import * as mapContainerPlugin from '../../map-container/src/plugin.ts'
@@ -31,8 +33,8 @@ async function collabRig() {
   return {
     ctx,
     collab: ctx.get('spatialCollab'),
-    session(id) {
-      return ctx.sessions.create(SessionId(id ?? `collab-rig-${rigCounter += 1}`), {})
+    async session(id) {
+      return await createMapTestSession(ctx, SessionId(id ?? `collab-rig-${rigCounter += 1}`), {})
     },
     call(session, callId, name, args) {
       turn += 1
@@ -94,7 +96,7 @@ function encodedSeedPatch() {
 test('map_apply_patch accepts a string-encoded patch and refuses a malformed one by name', async () => {
   const rig = await collabRig()
   try {
-    const session = rig.session()
+    const session = await rig.session()
     const encoded = encodedSeedPatch()
     assert.equal(typeof encoded, 'string')
     const proposed = await patchWithoutFold(rig, session, 'p-string', {
@@ -125,7 +127,7 @@ test('map_apply_patch accepts a string-encoded patch and refuses a malformed one
 test('map_apply_patch refuses a caller-supplied display digest that does not match the layer data', async () => {
   const rig = await collabRig()
   try {
-    const session = rig.session()
+    const session = await rig.session()
     await assert.rejects(
       () => patchWithoutFold(rig, session, 'p-stale-digest', {
         patch: [{ kind: 'upsert-layer', layer: {
@@ -145,7 +147,7 @@ test('map_apply_patch refuses a caller-supplied display digest that does not mat
 test('map_apply_patch admits GeoJSON before returning a foldable meta', async () => {
   const rig = await collabRig()
   try {
-    const session = rig.session()
+    const session = await rig.session()
     await assert.rejects(
       () => patchWithoutFold(rig, session, 'p-invalid-geojson', {
         patch: [{ kind: 'upsert-layer', layer: {
@@ -189,7 +191,7 @@ async function undoAndFold(rig, session, callId, args = {}) {
 test('map_apply_patch proposes one atomic patch that folds once, with the operation ledgered for undo', async () => {
   const rig = await collabRig()
   try {
-    const session = rig.session()
+    const session = await rig.session()
     const call = rig.call(session, 'p1', 'map_apply_patch', {
       patch: [
         { kind: 'upsert-layer', layer: { id: 'point', name: 'point', sourceCrs: 'EPSG:4326', opacity: 1, visible: true, data: pointCollection() } },
@@ -248,7 +250,7 @@ test('map_apply_patch proposes one atomic patch that folds once, with the operat
 test('a stale expected_revision conflicts with the current face and never folds', async () => {
   const rig = await collabRig()
   try {
-    const session = rig.session()
+    const session = await rig.session()
     await patchAndFold(rig, session, 'p1', {
       patch: [{ kind: 'upsert-layer', layer: { id: 'a', name: 'a', sourceCrs: 'EPSG:4326', opacity: 1, visible: true, data: pointCollection([1, 1]) } }],
       expected_revision: 0,
@@ -272,7 +274,7 @@ test('a stale expected_revision conflicts with the current face and never folds'
 test('a delete against an already-deleted layer conflicts; the old patch is never auto-replayed', async () => {
   const rig = await collabRig()
   try {
-    const session = rig.session()
+    const session = await rig.session()
     await patchAndFold(rig, session, 'p1', {
       patch: [
         { kind: 'upsert-layer', layer: { id: 'roads', name: 'roads', sourceCrs: 'EPSG:4326', opacity: 1, visible: true, data: pointCollection([2, 2]) } },
@@ -301,7 +303,7 @@ test('a delete against an already-deleted layer conflicts; the old patch is neve
 test('a same-layer update with a stale digest expectation conflicts after another writer touched the layer', async () => {
   const rig = await collabRig()
   try {
-    const session = rig.session()
+    const session = await rig.session()
     await patchAndFold(rig, session, 'p1', {
       patch: [{ kind: 'upsert-layer', layer: { id: 'point', name: 'point', sourceCrs: 'EPSG:4326', opacity: 1, visible: true, data: pointCollection([3, 3]) } }],
       expected_revision: 0,
@@ -330,7 +332,7 @@ test('a same-layer update with a stale digest expectation conflicts after anothe
 test('writer lifecycle: explicit writers, permission revoke, disconnect, and reconnect gate every commit', async () => {
   const rig = await collabRig()
   try {
-    const session = rig.session()
+    const session = await rig.session()
     rig.collab.join(session, { id: 'client-a', label: 'rightbar' })
 
     const args = {
@@ -373,7 +375,7 @@ test('writer lifecycle: explicit writers, permission revoke, disconnect, and rec
 test('map_undo walks back multi-step history, each undo a NEW revision with the original log preserved', async () => {
   const rig = await collabRig()
   try {
-    const session = rig.session()
+    const session = await rig.session()
     // rev0 → rev1: add layer.
     await patchAndFold(rig, session, 'u-add', {
       patch: [{ kind: 'upsert-layer', layer: { id: 'point', name: 'point', sourceCrs: 'EPSG:4326', opacity: 1, visible: true, data: pointCollection([7, 7]) } }],
@@ -426,7 +428,7 @@ test('map_undo walks back multi-step history, each undo a NEW revision with the 
 test('map_undo rebinds a removed layer inverse to the new undo call', async () => {
   const rig = await collabRig()
   try {
-    const session = rig.session()
+    const session = await rig.session()
     await patchAndFold(rig, session, 'r-add', {
       patch: [{ kind: 'upsert-layer', layer: { id: 'point', name: 'point', sourceCrs: 'EPSG:4326', opacity: 1, visible: true, data: pointCollection([8, 8]) } }],
       expected_revision: 0,
@@ -448,7 +450,7 @@ test('map_undo rebinds a removed layer inverse to the new undo call', async () =
 test('map_undo conflicts instead of overwriting when the affected slice moved on', async () => {
   const rig = await collabRig()
   try {
-    const session = rig.session()
+    const session = await rig.session()
     // op1: add point at [3,3] (rev0 → 1).
     await patchAndFold(rig, session, 'c1', {
       patch: [{ kind: 'upsert-layer', layer: { id: 'point', name: 'point', sourceCrs: 'EPSG:4326', opacity: 1, visible: true, data: pointCollection([3, 3]) } }],
@@ -478,7 +480,7 @@ test('undo history survives recovery: a fresh process refolds the same audit and
   let sessionId
   let liveOperations
   try {
-    const session = rig.session('collab-recover')
+    const session = await rig.session('collab-recover')
     await patchAndFold(rig, session, 'r1', {
       patch: [{ kind: 'upsert-layer', layer: { id: 'point', name: 'point', sourceCrs: 'EPSG:4326', opacity: 1, visible: true, data: pointCollection([5, 5]) } }],
       expected_revision: 0,
@@ -497,7 +499,7 @@ test('undo history survives recovery: a fresh process refolds the same audit and
 
   const recovered = await collabRig()
   try {
-    const session = recovered.ctx.sessions.create(sessionId, { seed: stored })
+    const session = await createMapTestSession(recovered.ctx, sessionId, { seed: stored })
     const state = rig2State(recovered, session)
     assert.deepEqual(state.operations.map(op => ({ ...op })), liveOperations, 'the audit ledger refolds identically')
     // Undo still targets the recorded operations after recovery.
@@ -517,7 +519,7 @@ function rig2State(rig, session) {
 test('layer management lifecycle: rename, hide, reorder, delete, and undo keep one stable layerId', async () => {
   const rig = await collabRig()
   try {
-    const session = rig.session()
+    const session = await rig.session()
     // Seed two layers through the same upsert channel a client uses.
     await patchAndFold(rig, session, 'seed-1', {
       patch: [
@@ -603,7 +605,7 @@ test('layer management lifecycle: rename, hide, reorder, delete, and undo keep o
 test('map_get_state reports the AOI content digest that map_apply_patch accepts as expect.aoiDigest', async () => {
   const rig = await collabRig()
   try {
-    const session = rig.session()
+    const session = await rig.session()
     // No AOI yet: the field is null, not an object with a null digest.
     const empty = await mapGetState.execute({}, rig.exec(session))
     assert.equal(empty.aoi, null)

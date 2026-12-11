@@ -4,9 +4,9 @@
  * @module @map-harness/map-container/client/panel/BasemapSection
  */
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { BasemapSource } from '@map-harness/map-layers'
-import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { blendEarlyImagery } from '../../imagery-display.ts'
 import type { ImageryDisplayState } from '../../protocol.ts'
 import type { WaybackCatalogRelease } from '../../wayback-catalog-codec.ts'

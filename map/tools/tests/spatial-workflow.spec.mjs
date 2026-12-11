@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import * as JsonlSessionPersistence from '../../../packages/session/session-persistence-jsonl/lib/index.js'
-import SessionStore from '../../../packages/core/session/lib/index.js'
+import SessionStore from '../../../packages/core/session-store/lib/index.js'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
 import { createToolResultMessage, createUserMessage, createAssistantMessage } from '../../../packages/llm/llm/lib/index.js'
 import { mapRig } from '../../map-container/tests/map-rig.mjs'
@@ -45,7 +45,7 @@ async function workflowEnv(t) {
   await rig.ctx.plugin(catalogPlugin, { root: join(root, 'catalog') })
   await rig.ctx.plugin(spatialContextPlugin)
   await rig.ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'none' })
-  const session = rig.session('workflow')
+  const session = await rig.session('workflow')
   const persistence = rig.ctx.sessionPersistence
   const writer = await persistence.create(session.header)
   t.after(async () => { await writer.close() })

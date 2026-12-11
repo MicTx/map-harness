@@ -1,8 +1,8 @@
 /** Download actions for the exported artifact versions of one completed turn. */
 import { useState, type ReactNode } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { downloadMapArtifact, type ArtifactDownloadOutcome } from './artifact-download.ts'
 import type { TurnExport } from './turn-exports.ts'
 

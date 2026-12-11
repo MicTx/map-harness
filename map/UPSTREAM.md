@@ -1,6 +1,6 @@
 # 上游更新流程（deepseek-harness → map harness）
 
-当前上游基线：GitHub `master` 提交 `39163dd30f703a79079e2d2446545cff3c453738`（包版本 `0.2.2-rc.3`，2026-11-14 导入；不冒充已发布 tag）。同步前用 `git ls-remote --symref https://github.com/deepseek-ai/deepseek-harness.git HEAD` 解析默认分支和提交，不假设分支名为 `main`。
+当前上游基线为 DeepSeek Harness 的 `dsh-v0.2.3-alpha.4`，提交 `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`。同步前用 `git ls-remote --symref https://github.com/deepseek-ai/deepseek-harness.git HEAD` 解析默认分支和提交，不假设分支名为 `main`。
 
 本仓库的上游文件区（`packages/`、`apps/`、`vendor/`、`scripts/`、`docs/`、`snapshots/`、`native/`、`python/`、`benchmarks/`、`website/`、`.agents/`、`.github/`、根级上游配置）保持 deepseek-harness 原样；本仓库自有层全部在 `map/`。兼容性补丁位于 `packages/client/tsdown.client.ts`：上游 `0.2.0-rc.2` 的 CSS virtual id 在安装 `@tsdown/css` 后可能重新附加 `?inline`，补丁在读取前剥离该 query，并保留 inline 默认导出。上游更新时按本流程执行，并重新验证各项补丁是否仍需要；资源生命周期修复、前置要求说明、`scripts/` 自有修改与根级门面文件见下文白名单。
 
@@ -101,6 +101,16 @@ git diff --name-only <upstream-base-commit> -- ':!map' ':!.spec' ':!.gitignore' 
 - 上游移除 `ctx.root` 后，Map MCP 的 Context 读取改为 `ctx.get(...) ?? ctx[Context.root].get(...)`；`map_set_imagery` 同步进入 spatial-context 的帧工具名表。
 - Web 工作台界面已在同步前由本仓库提交移除，组合验收操作统一地图卡的三个折叠分区；底层 `spatial-viz` 分类、渲染回执与像素验证仍保留。
 - 导入期间新增的 `map-user-state` 录制与其余 Map Session 原件逐字节保留；仅凭当前写入器刷新预期输出。宿主在 `map_observe` 的认领和附件异步阶段重新校验已接纳的来源描述符，来源发生漂移时不发布观察记录。
+
+## 导入记录（2026-12-11，0.2.3-alpha.4）
+
+- 以 `39163dd30f703a79079e2d2446545cff3c453738` 为显式合并基点，对当前 Map 分支和新发布树做三方合并。Map 自有 Session JSONL 按原字节保留，回放使用单独的 writer 比较文件。
+- `@deepseek-ai/dsh-session` 现在提供接口和事件类型，运行时由 `@deepseek-ai/dsh-session-store` 和 Session 数据提供者组成。Map 的增量用户消息扫描在接口和实现两侧同步维护。
+- `tool-registry-native` 和 `tool-registry-ptc` 取代旧 executor 配置行。Map 挂载按会话过滤的工具注册表，执行仍经过上游按模型步骤固定入口的共享调度器。
+- Web 连接继续注入 Map 浏览器存储命名空间。连接重试参数由上游同步配置提供，GIS 下载和移动端地图分屏补丁重放到新的客户端导出路径。
+- Map 构建阶段仅在其包目录内按依赖顺序运行。上游 Web 测试对 Map 的类型依赖经过工作区全图会形成任务环。
+- 社区构建允许 Shiki Log 语法高亮的精确 JS 产物路径。对应 source map 和其他日志路径仍属私有。
+- 源码构建使用 Node.js 24.22.3 及以上的 24.x，或 26.13.1 及以上版本，并要求分发包包含 Node-API 头文件。Windows 打包使用上游应用运行时锁定的 24.22.3。
 
 ## 更新步骤
 

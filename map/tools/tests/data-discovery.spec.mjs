@@ -17,7 +17,7 @@ async function discoveryRig(t) {
   })
   rig = await mapRig({ cwd: root })
   await rig.ctx.plugin(catalogPlugin, { root: join(root, 'catalog') })
-  const session = rig.session('discover')
+  const session = await rig.session('discover')
   let serial = 0
   return {
     rig, session,
@@ -113,7 +113,7 @@ test('discovery excludes revoked, recalled, foreign-domain and foreign-session m
   await catalog.setObjectState({ subject: HOST_SUBJECT, objectKind: 'resource', ref: revoked, state: 'revoked' })
   assert.deepEqual((await f.search({ limit: 1 })).resources.map(value => value.ref), [visible])
   assert.equal((await f.search({ query: 'private_field' })).resources.length, 0)
-  assert.equal((await f.search({}, f.rig.session('other'))).resources.length, 0)
+  assert.equal((await f.search({}, await f.rig.session('other'))).resources.length, 0)
   assert.equal((await catalog.searchResources({ authorization: 'other', search: {} })).resources.length, 0)
   await f.rig.ctx.spatialCatalog.recallCopies({ subject: HOST_SUBJECT, scope: { kind: 'object', objectKind: 'resource', ref: visible }, origin: 'test' })
   assert.equal((await f.search({})).resources.length, 0)

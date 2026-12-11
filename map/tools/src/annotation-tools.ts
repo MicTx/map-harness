@@ -15,6 +15,7 @@ import { serviceOf } from './service-context.ts'
 import { SpatialError } from './spatial-errors.ts'
 import { renderJson } from './output.ts'
 import { modelSymbolOf } from './layer-tools.ts'
+import { resolveExecutionMapState, resolvePendingMapMutation } from './shadow-execution.ts'
 
 /** Edit annotations and settle visual candidates under the agent's identity. */
 export const mapEditAnnotation = defineTool({
@@ -37,15 +38,16 @@ export const mapEditAnnotation = defineTool({
     const session = sessionOf(exec)
     const map = serviceOf<MapContainerService>(exec, 'map')
     if (map === undefined) throw new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', 'The map service is unavailable.')
-    const pending = map.pendingCallOf(session, exec.callId)
-    if (pending === undefined || pending.name !== 'map_edit_annotation') {
-      throw new SpatialError('INVALID_ARGUMENT', 'map_edit_annotation requires its accepted tool call.')
-    }
+    const pending = resolvePendingMapMutation(exec, map, session, 'map_edit_annotation', {
+      nestedError: () => new SpatialError('INVALID_ARGUMENT', 'map_edit_annotation requires a native tool call.'),
+      missingError: () => new SpatialError('INVALID_ARGUMENT', 'map_edit_annotation requires its accepted tool call.'),
+      mismatchError: () => new SpatialError('INVALID_ARGUMENT', 'map_edit_annotation requires its accepted tool call.'),
+    })
     const { change, expected_revision: revision } = args as { change?: unknown; expected_revision?: unknown }
     if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
       throw new SpatialError('INVALID_ARGUMENT', 'expected_revision must be a nonnegative integer.')
     }
-    const state = map.stateOf(session)
+    const state = resolveExecutionMapState(exec, map, session)
     if (revision !== state.revision) throw new SpatialError('STALE_OBSERVATION', 'The map changed; read its current revision.')
     const operationId = `agent-ann-${createHash('sha256').update(`${session.id}\n${pending.callId}\n${pending.callSeq}`).digest('hex').slice(0, 24)}`
     const decodedChange = decodeJsonParam(change, 'change')

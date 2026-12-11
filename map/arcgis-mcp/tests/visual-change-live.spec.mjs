@@ -176,7 +176,7 @@ test('the recording relay preserves both dual-image uploads without a real model
     const adapter = new DeepSeekAdapter({
       options: () => resolveAdapterOptions({ baseURL: `http://127.0.0.1:${port}/anthropic`, models: [{
         id: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash', inputModalities: ['text', 'image'],
-        systemPromptUpdate: 'in-history', toolUpdate: 'addition-only', imagePixelBudget: 'low', imageMaxBytes: 2 * 1024 * 1024,
+        systemPromptUpdate: 'in-history', toolUpdate: 'addition-only', imagePixelBudget: 'low', imageTargetBytes: 2 * 1024 * 1024,
       }] }),
       resolveAuth: async () => ({ headers: { 'x-api-key': 'relay-test' } }), resolveUserId: () => 'test-user',
       resolveAttachments: () => store, resolveImageAccess: () => ({ readonlyPath: '/workspace/image.png' }),

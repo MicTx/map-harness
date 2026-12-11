@@ -6,9 +6,10 @@
  */
 import type { SubagentRuntime } from '@deepseek-ai/dsh-subagent'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
+import { MAP_MUTATION_TOOL_NAMES, MAP_PENDING_TOOL_NAMES } from '@map-harness/map-container'
 import { serviceOf } from './service-context.ts'
-import { isLeadOnlyMapTool } from './spatial-catalog.ts'
 import { SpatialError } from './spatial-errors.ts'
+import type { SpatialToolName } from './spatial-catalog.ts'
 
 function unwrapProxyTargetName(name: string, rawArguments: unknown): string {
   if (name !== 'spatial_tool_call') return name
@@ -24,6 +25,24 @@ function unwrapProxyTargetName(name: string, rawArguments: unknown): string {
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return name
   const target = (parsed as { readonly name?: unknown }).name
   return typeof target === 'string' && target.length > 0 ? target : name
+}
+
+/** Lead-only spatial tools denied to subagent teammates to keep visible map state Lead-owned. */
+export const LEAD_ONLY_MAP_TOOL_NAMES: ReadonlySet<SpatialToolName> = new Set([
+  ...MAP_MUTATION_TOOL_NAMES,
+  ...MAP_PENDING_TOOL_NAMES,
+  'map_observe',
+  'map_save',
+  'decision_update',
+])
+
+/**
+ * Whether a tool name modifies or captures Lead-owned map or decision state.
+ * @param name - candidate tool name.
+ * @returns `true` when subagent callers must be denied.
+ */
+export function isLeadOnlyMapTool(name: string): boolean {
+  return (LEAD_ONLY_MAP_TOOL_NAMES as ReadonlySet<string>).has(name)
 }
 
 /** The live session object owned by an agent tool execution. */
@@ -79,13 +98,14 @@ export function resolveMapReadSession(exec: Pick<ToolExecution, 'agent'>): MapTo
 /**
  * ToolRuntime guard enforcing teammate read-only access to the Lead's visible
  * map: subagent callers are denied on {@link LEAD_ONLY_MAP_TOOL_NAMES} while
- * keeping read, compute, catalog, and `map_run_code` tools available.
+ * keeping read, compute, catalog, and `map_run_code` tools available. Mixed
+ * `spatial_pipeline` batches are reserved for the Lead.
  * @param exec - pending tool execution metadata.
  * @returns denial message for Lead-only tools called by a subagent, or `undefined`.
  */
 export function teammateMapWriteGuard(exec: Pick<ToolExecution, 'agent' | 'name' | 'arguments'>): string | undefined {
   const targetName = unwrapProxyTargetName(exec.name, exec.arguments)
-  if (isSubagentCaller(exec) && isLeadOnlyMapTool(targetName)) {
+  if (isSubagentCaller(exec) && (targetName === 'spatial_pipeline' || isLeadOnlyMapTool(targetName))) {
     return TEAMMATE_MAP_WRITE_DENIAL
   }
   return undefined

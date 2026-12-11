@@ -50,6 +50,7 @@ import { admitCameraChange, type SourceVerificationFace } from './basemap-admiss
 import { assertHeatmapAdmissible, modelSymbolOf } from './layer-tools.ts'
 import { decodeJsonParam } from './json-param.ts'
 import { bboxOf, renderJson, round6, type LayerSummary } from './output.ts'
+import { resolveExecutionMapState, resolvePendingMapMutation } from './shadow-execution.ts'
 
 /**
  * Reach the projection read face from the tool's execution context.
@@ -128,15 +129,10 @@ function requirePendingMutation(
   session: ToolSession,
   name: 'map_add_layer' | 'map_remove_layer' | 'map_set_view' | 'map_set_mode' | 'map_draw' | 'map_fit_view' | 'map_set_basemap' | 'map_set_imagery',
 ): MapPendingCall {
-  exec.signal.throwIfAborted()
-  const pending = service.pendingCallOf(session, exec.callId)
-  if (pending === undefined) {
-    throw new Error('map mutation requires its accepted tool/call in the session log before execution')
-  }
-  if (pending.name !== name) {
-    throw new Error(`session call ${exec.callId} is paired with tool ${pending.name}, not ${name}`)
-  }
-  return pending
+  return resolvePendingMapMutation(exec, service, session, name, {
+    missingError: () => new Error('map mutation requires its accepted tool/call in the session log before execution'),
+    mismatchError: actual => new Error(`session call ${exec.callId} is paired with tool ${actual}, not ${name}`),
+  })
 }
 
 /**
@@ -323,7 +319,7 @@ export const mapAddLayer = defineTool({
     // File IO is the one async window in a mutation body: recheck the caller
     // cancellation so an aborted execution never returns a foldable candidate.
     exec.signal.throwIfAborted()
-    const state = service.stateOf(session)
+    const state = resolveExecutionMapState(exec, service, session)
     const layer: MapProjectedLayer = {
       id: layerId_,
       name: layerName,
@@ -372,7 +368,7 @@ export const mapRemoveLayer = defineTool({
     const session = sessionOf(exec)
     const service = mapServiceOf(exec)
     const pending = requirePendingMutation(exec, service, session, 'map_remove_layer')
-    const state = service.stateOf(session)
+    const state = resolveExecutionMapState(exec, service, session)
     const change = { op: 'remove-layer', layerId } as const
     const targetRevision = validateMapChangeCandidate(state, change)
     const present = state.layers.some(layer => layer.id === layerId)
@@ -425,7 +421,7 @@ export const mapSetView = defineTool({
     const session = sessionOf(exec)
     const service = mapServiceOf(exec)
     const pending = requirePendingMutation(exec, service, session, 'map_set_view')
-    const state = service.stateOf(session)
+    const state = resolveExecutionMapState(exec, service, session)
     const current = state.view
     const view = {
       center: [round6(center[0]), round6(center[1])] as [number, number],
@@ -478,7 +474,7 @@ export const mapSetMode = defineTool({
     const service = mapServiceOf(exec)
     const pending = requirePendingMutation(exec, service, session, 'map_set_mode')
     const change = { op: 'set-mode', mode } as const
-    const state = service.stateOf(session)
+    const state = resolveExecutionMapState(exec, service, session)
     admitCameraChange(state, change, sourceServiceOf(exec))
     const targetRevision = validateMapChangeCandidate(state, change)
     const meta: JsonValue = JSON.parse(JSON.stringify(buildMapChangeMeta(pending.callSeq, targetRevision, change)))
@@ -621,7 +617,7 @@ export const mapSetBasemap = defineTool({
     const service = mapServiceOf(exec)
     const pending = requirePendingMutation(exec, service, session, 'map_set_basemap')
     const sources = requireSourceService(exec)
-    const state = service.stateOf(session)
+    const state = resolveExecutionMapState(exec, service, session)
     const initialRevision = state.revision
     let current = state.basemap
     if (current === null) {
@@ -677,7 +673,7 @@ export const mapSetBasemap = defineTool({
     } catch (error) {
       sourceFailure(error)
     }
-    const live = service.stateOf(session)
+    const live = resolveExecutionMapState(exec, service, session)
     if (live.revision !== initialRevision) {
       throw new SpatialError('SOURCE_CHANGED', 'the map changed while the map source was verified; retry the selection')
     }
@@ -770,7 +766,7 @@ export const mapSetImagery = defineTool({
     const session = sessionOf(exec)
     const service = mapServiceOf(exec)
     const pending = requirePendingMutation(exec, service, session, 'map_set_imagery')
-    const state = service.stateOf(session)
+    const state = resolveExecutionMapState(exec, service, session)
     const current = state.imageryDisplay
     let earlySource = current.earlySource
     if (releaseId === null) {
@@ -841,7 +837,7 @@ export const mapGetState = defineTool({
   async execute(_args, exec) {
     const session = resolveMapReadSession(exec)
     const service = mapServiceOf(exec)
-    const state: MapProjectionState = service.stateOf(session)
+    const state: MapProjectionState = resolveExecutionMapState(exec, service, session)
     let effectiveBasemap = state.basemap
     if (effectiveBasemap === null) {
       const sources = sourceServiceOf(exec) as MapSourceServiceFace | undefined
@@ -972,7 +968,7 @@ export const mapFitView = defineTool({
     const session = sessionOf(exec)
     const service = mapServiceOf(exec)
     const pending = requirePendingMutation(exec, service, session, 'map_fit_view')
-    const state = service.stateOf(session)
+    const state = resolveExecutionMapState(exec, service, session)
 
     let extent: [number, number, number, number]
     let source: { kind: 'bbox'; bbox: [number, number, number, number] } | { kind: 'layer'; layer_id: string; bbox: [number, number, number, number] } | { kind: 'aoi'; bbox: [number, number, number, number] }
@@ -1136,7 +1132,7 @@ export const mapDraw = defineTool({
     const decodedCoordinates = decodeJsonParam(coordinates, 'coordinates')
     const data = drawnCollectionOf(kind, decodedCoordinates, label ?? layerName)
     assertDisplaySupported(data)
-    const state = service.stateOf(session)
+    const state = resolveExecutionMapState(exec, service, session)
     const layer: MapProjectedLayer = {
       id: layerId ?? `drawn-${kind}`,
       name: layerName,

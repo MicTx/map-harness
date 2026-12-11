@@ -16,7 +16,7 @@ const REQUESTED = new Set([
   '@deepseek-ai/dsh-client-ui-conversation',
   '@deepseek-ai/dsh-client-locale',
   '@deepseek-ai/dsh-client-ui-tool',
-  '@deepseek-ai/dsh-client-ui-primitives',
+  '@deepseek-ai/dsh-client-ui-primitives/client',
   // Platform module rows: the single React copy lives in the UI tree.
   'react',
   'react/jsx-runtime',

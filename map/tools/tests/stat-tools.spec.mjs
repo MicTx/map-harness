@@ -74,7 +74,7 @@ async function statRig(label) {
     async register(name, collection, sessionId = 'stat') {
       const path = join(dir, `${name}.geojson`)
       writeFileSync(path, JSON.stringify(collection))
-      const session = rig.session(sessionId)
+      const session = await rig.session(sessionId)
       rig.call(session, `reg-${name}`, 'catalog_register', { path, name })
       return catalogRegister.execute({ path, name }, rig.exec(session, { callId: `reg-${name}` }))
     },
@@ -89,7 +89,7 @@ test('stats_zonal computes the analytic zone means and carries the durable spati
   const rig = await statRig('zonal')
   try {
     const { resource } = await rig.register('units', gridCollection())
-    const session = rig.rig.session('stat')
+    const session = await rig.rig.session('stat')
     rig.rig.call(session, 'sz-1', 'stats_zonal', { goal_revision: 1, resource_ref: resource.ref, field: 'value', zone_field: 'zone' })
     const result = await statsZonal.execute(
       { goal_revision: 1, resource_ref: resource.ref, field: 'value', zone_field: 'zone' },
@@ -124,7 +124,7 @@ test('stats_autocorrelation and stats_hotspot reproduce the seeded package answe
   const rig = await statRig('weighted')
   try {
     const { resource } = await rig.register('units', gridCollection())
-    const session = rig.rig.session('stat')
+    const session = await rig.rig.session('stat')
     const args = { goal_revision: 1, resource_ref: resource.ref, field: 'value', band_meters: 1500, permutations: 199, seed: 20260924, multiple_testing: 'fdr-bh' }
     rig.rig.call(session, 'sa-1', 'stats_autocorrelation', args)
     const moran = await statsAutocorrelation.execute(args, rig.rig.exec(session, { callId: 'sa-1' }))
@@ -151,7 +151,7 @@ test('the pattern tools report coverage, stability, and broken chains from the f
   const rig = await statRig('patterns')
   try {
     const { resource } = await rig.register('tracks', trackCollection())
-    const session = rig.rig.session('stat')
+    const session = await rig.rig.session('stat')
 
     const changeArgs = {
       goal_revision: 1, resource_ref: resource.ref, field: 'value', time_field: 'time',
@@ -197,7 +197,7 @@ test('invalid specs are refused with every issue and not_applicable is an honest
   const rig = await statRig('refusals')
   try {
     const { resource } = await rig.register('units', gridCollection())
-    const session = rig.rig.session('stat')
+    const session = await rig.rig.session('stat')
 
     // A time-forward violation: the comparison window overlaps the baseline.
     const bad = {

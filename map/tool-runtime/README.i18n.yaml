@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write map/tool-runtime/README.md
+/:
+  en: da1d4702c47fedd8
+  zh: fcf766176458fd4e
+/map-harness-tool-runtime:
+  en: 25e3720dc05d5ddc
+  zh: 01c49fbb0c4a20d4
+/map-harness-tool-runtime/summary:
+  en: 67189da079223843
+  zh: ea87d869a5b8cd23
+/map-harness-tool-runtime/table-of-contents:
+  en: b563e4ec4727d0de
+  zh: 44ebe7ceeda3dff6
+/map-harness-tool-runtime/use-this-package:
+  en: 27c849e2b4297836
+  zh: 7ab743a5986a3818
+/map-harness-tool-runtime/use-this-package/when-to-choose-it:
+  en: f5f5ef79009a9dab
+  zh: 47e694774746d22b
+/map-harness-tool-runtime/use-this-package/minimal-configuration:
+  en: e001601f2f9779b1
+  zh: 077d3703b8c82774
+/map-harness-tool-runtime/understand-the-implementation:
+  en: e0ecfa2ec07c3938
+  zh: a94e639b9651a787
+/map-harness-tool-runtime/further-exploration:
+  en: 52b6956b6f61b74c
+  zh: d868b9d8377cc3b0
+/map-harness-tool-runtime/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/map-harness-tool-runtime/model-experience/progressive-tool-activation-and-pipeline-execution:
+  en: 1b8f4d62f1d5a9cd
+  zh: 2005bf1e59731224
+/map-harness-tool-runtime/model-experience/progressive-tool-activation-and-pipeline-execution/request-context-and-condition:
+  en: 8b77273766e893f3
+  zh: 7ba37a61f4478be5
+/map-harness-tool-runtime/model-experience/progressive-tool-activation-and-pipeline-execution/what-the-model-sees:
+  en: 6c0a92315ff36c76
+  zh: b95782374c9b9d99
+/map-harness-tool-runtime/model-experience/progressive-tool-activation-and-pipeline-execution/token-effect:
+  en: dd28914f3c1c6d77
+  zh: 66233b8528ef2827
+/map-harness-tool-runtime/model-experience/progressive-tool-activation-and-pipeline-execution/kv-cache-effect:
+  en: 861e4711649064ec
+  zh: d057e8cc6d281ed7
+/map-harness-tool-runtime/known-limitations-and-deferred-work:
+  en: dcfb0d9e38483066
+  zh: 7736919e1201a43a

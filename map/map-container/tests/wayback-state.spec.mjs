@@ -31,7 +31,7 @@ const recent = waybackDescriptor({
 test('a fixed historical release survives projection rebuild without replaying external work', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('wayback-restore')
+    const session = await rig.session('wayback-restore')
     const before = rig.state(session)
     const call = rig.call(session, 'wayback-select', 'map_set_basemap', { source_id: 'esri-wayback', release_id: 10 })
     const change = { op: 'set-basemap', selection: { schemaVersion: 1, basemap: selected, labels: null } }
@@ -61,7 +61,7 @@ test('a fixed historical release survives projection rebuild without replaying e
 test('a prepared earlier/recent pair is versioned, persisted and does not switch the map', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('wayback-comparison')
+    const session = await rig.session('wayback-comparison')
     const before = rig.state(session)
     const record = parseUserChangeRecord({
       operationId: 'prepare-history', targetRevision: 0,
@@ -137,7 +137,7 @@ test('older durable formats refuse comparison operations and malformed pairs', (
 test('comparison submission rejects a forged or unverified source before the Session changes', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('wayback-refusal')
+    const session = await rig.session('wayback-refusal')
     let checks = 0
     const host = {
       agentOf: async () => ({ session, inject: message => session.append('agent/inbox/spliced', { target: 'next-step', start: 0, inserted: [message] }) }),
@@ -168,7 +168,7 @@ test('comparison submission rejects a forged or unverified source before the Ses
 test('accepted comparison retries idempotently and stale writes cannot replace it', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('wayback-idempotency')
+    const session = await rig.session('wayback-idempotency')
     const host = {
       agentOf: async () => ({ session, inject: message => session.append('agent/inbox/spliced', { target: 'next-step', start: 0, inserted: [message] }) }),
       stateOf: () => rig.state(session),
@@ -200,7 +200,7 @@ test('accepted comparison retries idempotently and stale writes cannot replace i
 test('concurrent retries of a comparison commit only one notice', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('wayback-concurrent-retry')
+    const session = await rig.session('wayback-concurrent-retry')
     const bothEntered = Promise.withResolvers()
     const resume = Promise.withResolvers()
     let entered = 0
@@ -242,7 +242,7 @@ test('concurrent retries of a comparison commit only one notice', async () => {
 test('comparison is rejected before persistence when local evidence does not match', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('wayback-local-refusal')
+    const session = await rig.session('wayback-local-refusal')
     let injected = false
     const host = {
       agentOf: async () => ({ session, inject: () => { injected = true } }),
@@ -269,7 +269,7 @@ test('comparison is rejected before persistence when local evidence does not mat
 test('comparison is rejected if the viewport changes while the sources are prepared', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('wayback-viewport-race')
+    const session = await rig.session('wayback-viewport-race')
     let cameraRevision = 1
     let prepared = 0
     let injected = false

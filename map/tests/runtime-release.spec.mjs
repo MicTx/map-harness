@@ -135,9 +135,9 @@ test('setup accepts only http(s) registries and reads MAPHARNESS_REGISTRY', () =
 })
 
 test('setup supports exactly the workspace Node engines range', () => {
-  assert.equal(JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).engines.node, '>=24.9.0')
-  for (const version of ['24.9.0', '24.10.0', '25.2.1', '26.0.0']) assert.equal(nodeSupported(version), true, version)
-  for (const version of ['20.18.0', '22.19.0', '22.20.1', '23.5.0', '24.0.0', '24.8.9']) assert.equal(nodeSupported(version), false, version)
+  assert.equal(JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).engines.node, '^24.22.3 || >=26.13.1')
+  for (const version of ['24.22.3', '24.23.0', '26.13.1', '26.14.0', '27.0.0']) assert.equal(nodeSupported(version), true, version)
+  for (const version of ['20.18.0', '22.19.0', '22.20.1', '23.5.0', '24.0.0', '24.22.2', '25.2.1', '26.0.0', '26.13.0', '26.13.1-rc.1']) assert.equal(nodeSupported(version), false, version)
 })
 
 test('the mirror order tries mainland China mirrors before the official registry', () => {

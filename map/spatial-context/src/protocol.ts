@@ -156,6 +156,18 @@ export const FRAME_SPATIAL_TOOL_NAMES = [
 /** One spatial tool name the frame folds. */
 export type FrameSpatialToolName = typeof FRAME_SPATIAL_TOOL_NAMES[number]
 
+/** Batch pipeline coordinator tool name tracked in `pendingCalls`. */
+export const SPATIAL_PIPELINE_TOOL_NAME = 'spatial_pipeline' as const
+
+/** Durable `tool/result.meta` kind produced by `spatial_pipeline`. */
+export const SPATIAL_PIPELINE_BATCH_META_KIND = 'spatial-pipeline-batch' as const
+
+/** Current wire schema version for {@link SpatialPipelineBatchMeta}. */
+export const SPATIAL_PIPELINE_BATCH_SCHEMA_VERSION = 1 as const
+
+/** Any tool name tracked in `pendingCalls`: spatial tools plus `spatial_pipeline`. */
+export type PendingFrameToolName = FrameSpatialToolName | typeof SPATIAL_PIPELINE_TOOL_NAME
+
 /** Maximum serialized spatial meta bytes retained per fold diagnostic line. */
 const MAX_LIMITATION_LINES = 8
 
@@ -167,7 +179,7 @@ export interface PendingFrameCall {
   readonly callId: string
   /** Seq of the accepted `tool/call`. */
   readonly callSeq: number
-  readonly name: FrameSpatialToolName
+  readonly name: PendingFrameToolName
 }
 
 /**
@@ -283,7 +295,7 @@ export const spatialContextStateSchema: z.ZodType<SpatialContextState> = z.objec
   pendingCalls: z.array(z.object({
     callId: z.string().min(1),
     callSeq: z.number().int().nonnegative(),
-    name: z.enum(FRAME_SPATIAL_TOOL_NAMES),
+    name: z.enum([...FRAME_SPATIAL_TOOL_NAMES, SPATIAL_PIPELINE_TOOL_NAME]),
   }).strict()),
   budget: z.object({
     stepsUsed: z.number().int().nonnegative(),
@@ -400,20 +412,25 @@ function foldInjection(state: SpatialContextState, event: {
   return { ...state, injections, budget: foldContextBytes(state.budget, bytes) }
 }
 
+/** Append one seen tool name to the bounded first-seen list. */
+function recordSeenTool(seenTools: readonly string[], name: string): readonly string[] {
+  return seenTools.includes(name) ? seenTools : bounded([...seenTools, name], MAX_SEEN_TOOLS)
+}
+
 /** Track one accepted spatial tool call (pending until its result settles). */
 function foldToolCall(state: SpatialContextState, event: {
   readonly seq: number
   readonly data: { readonly callId: string; readonly name: string }
 }): SpatialContextState {
-  if (!(FRAME_SPATIAL_TOOL_NAMES as readonly string[]).includes(event.data.name)) return state
-  const seenTools = state.seenTools.includes(event.data.name)
-    ? state.seenTools
-    : bounded([...state.seenTools, event.data.name], MAX_SEEN_TOOLS)
+  const isSpatialTool = (FRAME_SPATIAL_TOOL_NAMES as readonly string[]).includes(event.data.name)
+  const isPipeline = event.data.name === SPATIAL_PIPELINE_TOOL_NAME
+  if (!isSpatialTool && !isPipeline) return state
+  const seenTools = isSpatialTool ? recordSeenTool(state.seenTools, event.data.name) : state.seenTools
   const hasObservedMap = state.hasObservedMap || event.data.name === 'map_observe'
   const entry: PendingFrameCall = {
     callId: event.data.callId,
     callSeq: event.seq,
-    name: event.data.name as FrameSpatialToolName,
+    name: event.data.name as PendingFrameToolName,
   }
   const next: SpatialContextState = { ...state, seenTools, hasObservedMap }
   if (state.pendingCalls.length + 1 > MAX_PENDING_FRAME_CALLS) {
@@ -487,6 +504,52 @@ function planOfUpdate(
   }
 }
 
+/** Per-step durable metadata summary stored inside `spatial-pipeline-batch` v1. */
+export interface FramePipelineStepMeta {
+  readonly id: string
+  readonly tool: string
+  readonly capability: 'read' | 'map-mutation' | 'publish' | 'unsupported'
+  readonly wave: number
+  readonly status: 'succeeded' | 'failed' | 'skipped'
+  readonly durationMs: number
+  readonly meta?: unknown
+  readonly error?: string
+}
+
+/** Durable `tool/result.meta` payload emitted by `spatial_pipeline`. */
+export interface FramePipelineBatchMeta {
+  readonly kind: typeof SPATIAL_PIPELINE_BATCH_META_KIND
+  readonly schemaVersion: typeof SPATIAL_PIPELINE_BATCH_SCHEMA_VERSION
+  readonly outerCallSeq?: number
+  readonly atomicity: 'atomic' | 'best-effort'
+  readonly ok: boolean
+  readonly rolledBack: boolean
+  readonly initialRevision: number
+  readonly finalRevision: number
+  readonly steps: readonly FramePipelineStepMeta[]
+}
+
+const framePipelineBatchMetaSchema: z.ZodType<FramePipelineBatchMeta> = z.object({
+  kind: z.literal(SPATIAL_PIPELINE_BATCH_META_KIND),
+  schemaVersion: z.literal(SPATIAL_PIPELINE_BATCH_SCHEMA_VERSION),
+  outerCallSeq: z.number().int().nonnegative().exactOptional(),
+  atomicity: z.enum(['atomic', 'best-effort']),
+  ok: z.boolean(),
+  rolledBack: z.boolean(),
+  initialRevision: z.number().int().nonnegative(),
+  finalRevision: z.number().int().nonnegative(),
+  steps: z.array(z.object({
+    id: z.string().min(1),
+    tool: z.string().min(1),
+    capability: z.enum(['read', 'map-mutation', 'publish', 'unsupported']),
+    wave: z.number().int().nonnegative(),
+    status: z.enum(['succeeded', 'failed', 'skipped']),
+    durationMs: z.number().nonnegative(),
+    meta: z.unknown().exactOptional(),
+    error: z.string().exactOptional(),
+  }).readonly()).readonly(),
+}).readonly()
+
 /** Inputs to settling one paired spatial `tool/result` (mirrors the map protocol). */
 export interface SettleFrameResultInput {
   /** Seq of the `tool/result` event being folded. */
@@ -499,6 +562,84 @@ export interface SettleFrameResultInput {
   readonly meta: unknown
   /** The call seq the event itself cites (`sourceEventSeqs[0]`), when present. */
   readonly citedCallSeq: number | undefined
+  /** Optional explicit evidence identifier (used when multiple batch steps share one result seq). */
+  readonly evidenceId?: string
+}
+
+/**
+ * Settle one paired `spatial_pipeline` batch result: validate `spatial-pipeline-batch` v1,
+ * record `seenTools` for executed spatial steps, sequentially fold each succeeded step with
+ * non-null `meta` using step-scoped evidence ids, and account for total batch meta bytes once.
+ */
+function settlePipelineBatchResult(state: SpatialContextState, input: SettleFrameResultInput): SpatialContextState {
+  const { resultSeq, pending, isError, meta, citedCallSeq } = input
+  if (isError) {
+    const entry: EvidenceEntry = {
+      evidenceId: input.evidenceId ?? evidenceIdOf(resultSeq),
+      seq: resultSeq,
+      kind: 'failed-tool',
+      tool: pending.name,
+      status: 'failed',
+      limitations: [typeof meta === 'object' && meta !== null ? 'failed tool result; any carried meta is not applicable' : 'failed tool result'],
+    }
+    return { ...state, evidence: admitEvidence(state, entry) }
+  }
+  if (meta === undefined) return state
+  if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) {
+    return withDiagnostic(state, resultSeq, 'invalid-meta')
+  }
+  const header = meta as { kind?: unknown; schemaVersion?: unknown }
+  if (header.kind !== SPATIAL_PIPELINE_BATCH_META_KIND) {
+    return withDiagnostic(state, resultSeq, 'unknown-kind')
+  }
+  if (typeof header.schemaVersion === 'number' && header.schemaVersion !== SPATIAL_PIPELINE_BATCH_SCHEMA_VERSION) {
+    return withDiagnostic(state, resultSeq, 'unknown-schema-version')
+  }
+  const parsed = framePipelineBatchMetaSchema.safeParse(meta)
+  if (!parsed.success) {
+    return withDiagnostic(state, resultSeq, 'invalid-meta')
+  }
+  const batch = parsed.data
+  if (batch.outerCallSeq !== undefined && batch.outerCallSeq !== pending.callSeq) {
+    return withDiagnostic(state, resultSeq, 'call-pairing')
+  }
+  if (citedCallSeq !== undefined && citedCallSeq !== pending.callSeq) {
+    return withDiagnostic(state, resultSeq, 'call-pairing')
+  }
+  const batchMetaBytes = Buffer.byteLength(JSON.stringify(meta), 'utf8')
+  if (!batch.ok || batch.rolledBack) {
+    return { ...state, budget: foldConsumption(state.budget, batchMetaBytes, 0) }
+  }
+
+  let current = state
+  for (const step of batch.steps) {
+    const isSpatialTool = (FRAME_SPATIAL_TOOL_NAMES as readonly string[]).includes(step.tool)
+    if (step.status !== 'skipped' && isSpatialTool) {
+      current = { ...current, seenTools: recordSeenTool(current.seenTools, step.tool) }
+    }
+    if (step.status !== 'succeeded' || step.meta === undefined || step.meta === null || !isSpatialTool) {
+      continue
+    }
+    const stepPending: PendingFrameCall = {
+      callId: pending.callId,
+      callSeq: pending.callSeq,
+      name: step.tool as FrameSpatialToolName,
+    }
+    current = settleFrameResult(current, {
+      resultSeq,
+      pending: stepPending,
+      isError: false,
+      meta: step.meta,
+      citedCallSeq: pending.callSeq,
+      evidenceId: evidenceIdOf(resultSeq, step.id),
+    })
+  }
+  const foldedStepMetaBytes = current.budget.metaBytes - state.budget.metaBytes
+  const envelopeBytes = Math.max(0, batchMetaBytes - foldedStepMetaBytes)
+  if (envelopeBytes > 0) {
+    current = { ...current, budget: foldConsumption(current.budget, envelopeBytes, 0) }
+  }
+  return current
 }
 
 /**
@@ -512,10 +653,14 @@ export interface SettleFrameResultInput {
  * @returns the next state.
  */
 export function settleFrameResult(state: SpatialContextState, input: SettleFrameResultInput): SpatialContextState {
+  if (input.pending.name === SPATIAL_PIPELINE_TOOL_NAME) {
+    return settlePipelineBatchResult(state, input)
+  }
   const { resultSeq, pending, isError, meta, citedCallSeq } = input
+  const evidenceId = input.evidenceId ?? evidenceIdOf(resultSeq)
   if (isError) {
     const entry: EvidenceEntry = {
-      evidenceId: evidenceIdOf(resultSeq),
+      evidenceId,
       seq: resultSeq,
       kind: 'failed-tool',
       tool: pending.name,
@@ -530,20 +675,20 @@ export function settleFrameResult(state: SpatialContextState, input: SettleFrame
     return settleDecisionChange(state, resultSeq, pending, meta, citedCallSeq, metaBytes)
   }
   if (pending.name.startsWith('geo_') && pending.name !== 'geo_line_of_sight') {
-    return settleAnalysis(state, resultSeq, pending, meta, metaBytes)
+    return settleAnalysis(state, resultSeq, pending, meta, metaBytes, evidenceId)
   }
   if (pending.name.startsWith('catalog_')) {
-    return settleCatalog(state, resultSeq, pending, meta, metaBytes)
+    return settleCatalog(state, resultSeq, pending, meta, metaBytes, evidenceId)
   }
   if (pending.name === 'map_save') {
-    return settleSave(state, resultSeq, pending, meta, metaBytes)
+    return settleSave(state, resultSeq, pending, meta, metaBytes, evidenceId)
   }
   // The wider analysis families fold through their real meta protocols: the
   // bounded family readers decode the exact producer record, and the ledger
   // entry carries the record's own status and refs — never an invented one.
   const familyReader = familyReaderOf(pending.name)
   if (familyReader !== undefined) {
-    return settleFamily(state, resultSeq, pending, meta, metaBytes, familyReader)
+    return settleFamily(state, resultSeq, pending, meta, metaBytes, familyReader, evidenceId)
   }
   // Map mutations fold their meta bytes into the budget (display copies are
   // the largest metas) but leave evidence to the mapContainer projection.
@@ -570,6 +715,7 @@ function settleFamily(
   meta: unknown,
   metaBytes: number,
   reader: (meta: unknown) => AnalysisFamilyRead | undefined,
+  evidenceId: string,
 ): SpatialContextState {
   const read = reader(meta)
   if (read === undefined) {
@@ -581,7 +727,7 @@ function settleFamily(
     ? boundedLimitations(['作业未终态，不计成功', ...read.limitations])
     : boundedLimitations(read.limitations)
   const entry: EvidenceEntry = {
-    evidenceId: evidenceIdOf(resultSeq),
+    evidenceId,
     seq: resultSeq,
     kind: 'analysis-result',
     tool: pending.name,
@@ -640,6 +786,7 @@ function settleAnalysis(
   pending: PendingFrameCall,
   meta: unknown,
   metaBytes: number,
+  evidenceId: string,
 ): SpatialContextState {
   const read = readAnalysisResult(meta)
   if (read === undefined) {
@@ -647,7 +794,7 @@ function settleAnalysis(
   }
   const firstRefInput = read.inputs.find((input): input is Extract<typeof input, { resourceRef: string }> => 'resourceRef' in input)
   const entry: EvidenceEntry = {
-    evidenceId: evidenceIdOf(resultSeq),
+    evidenceId,
     seq: resultSeq,
     kind: 'analysis-result',
     tool: pending.name,
@@ -668,6 +815,7 @@ function settleCatalog(
   pending: PendingFrameCall,
   meta: unknown,
   metaBytes: number,
+  evidenceId: string,
 ): SpatialContextState {
   const read = readCatalogResult(meta)
   if (read === undefined) {
@@ -681,7 +829,7 @@ function settleCatalog(
   resources = bounded(resources, MAX_RESOURCE_CANDIDATES)
   const first = read.resources[0]
   const entry: EvidenceEntry = {
-    evidenceId: evidenceIdOf(resultSeq),
+    evidenceId,
     seq: resultSeq,
     kind: 'catalog-result',
     tool: pending.name,
@@ -700,13 +848,14 @@ function settleSave(
   pending: PendingFrameCall,
   meta: unknown,
   metaBytes: number,
+  evidenceId: string,
 ): SpatialContextState {
   const read = readSaveReceipt(meta)
   if (read === undefined) {
     return withDiagnostic(state, resultSeq, 'invalid-meta')
   }
   const entry: EvidenceEntry = {
-    evidenceId: evidenceIdOf(resultSeq),
+    evidenceId,
     seq: resultSeq,
     kind: 'map-save-receipt',
     tool: pending.name,

@@ -1,3 +1,4 @@
+import runtimeLock from '../../scripts/primary-runtime/lock.json' with { type: 'json' }
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -97,7 +98,7 @@ function createTarget(root, target, { extraFile = false, linkReadme = false, noL
   }
   const record = {
     format: 'map-harness-native-1', version, target, executable, sha256: digest(serviceBytes),
-    engine: { node: 'v24.21.0', v8: 'test', platform, arch: architecture },
+    engine: { node: `v${runtimeLock.nodeVersion}`, v8: 'test', platform, arch: architecture },
     webService: { format: webServiceFormat, mode: 'web', profile: 'map-web' },
     coreModules: 1, sourceCoreFiles: 0, notices, noticesSha256: digest(noticesBytes), resources, sourceDigest,
     smokes: { config: true, worker: true, system: true, terminal: true, mapBrowser: true },
@@ -123,7 +124,7 @@ function createTarget(root, target, { extraFile = false, linkReadme = false, noL
   const qualification = {
     format: 'map-harness-web-qualification-1', product: 'map-harness', version, target, archive: archiveName,
     archiveSha256: digest(readFileSync(archive)), manifestSha256: digest(manifestBytes), buildRecordSha256: digest(recordBytes), sourceDigest,
-    runtime: { platform, arch: architecture, node: 'v24.21.0', v8: 'test', cwdOutsideCheckout: true },
+    runtime: { platform, arch: architecture, node: `v${runtimeLock.nodeVersion}`, v8: 'test', cwdOutsideCheckout: true },
     checks: { browserScenario: { passed: true }, restartDataPreservation: { passed: true },
       cleanExit: { passed: true }, noResidualProcesses: { passed: true } },
   }

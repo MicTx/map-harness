@@ -55,6 +55,7 @@ import { displayDigestOf, legendOf } from './display.ts'
 import { SpatialError } from './spatial-errors.ts'
 import { serviceOf } from './service-context.ts'
 import { bboxOf, renderJson, round6 } from './output.ts'
+import { resolveExecutionMapState, resolvePendingMapMutation } from './shadow-execution.ts'
 import { buildTerrainLosMeta, buildTerrainSlopeMeta, type TerrainSlopeHeadline } from './terrain-meta.ts'
 
 /** The bounded read cap for one resolved terrain resource (same budget as registration). */
@@ -94,15 +95,10 @@ function requirePendingTerrainMutation(
   session: NonNullable<ToolRunContext['agent']>['session'],
   name: 'terrain_add_layer',
 ): MapPendingCall {
-  exec.signal.throwIfAborted()
-  const pending = service.pendingCallOf(session, exec.callId)
-  if (pending === undefined) {
-    throw new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', 'terrain_add_layer requires its accepted tool/call in the session log before execution')
-  }
-  if (pending.name !== name) {
-    throw new SpatialError('INVALID_ARGUMENT', `session call ${exec.callId} is paired with tool ${pending.name}, not ${name}`)
-  }
-  return pending
+  return resolvePendingMapMutation(exec, service, session, name, {
+    missingError: () => new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', 'terrain_add_layer requires its accepted tool/call in the session log before execution'),
+    mismatchError: actual => new SpatialError('INVALID_ARGUMENT', `session call ${exec.callId} is paired with tool ${actual}, not ${name}`),
+  })
 }
 
 /** Resolve one required nonempty string argument. */
@@ -239,7 +235,7 @@ export const terrainAddLayer = defineTool({
         sourcePointCount: surface.pointCount,
       },
     }
-    const state = service.stateOf(session)
+    const state = resolveExecutionMapState(exec, service, session)
     const change = { op: 'add-layer', layer } as const
     const targetRevision = validateMapChangeCandidate(state, change)
     const replacing = state.layers.some(existing => existing.id === layer.id)

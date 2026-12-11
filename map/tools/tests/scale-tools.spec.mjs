@@ -36,8 +36,8 @@ async function scaleRig(label) {
   await rig.ctx.plugin(spatialCatalogPlugin, { root: join(dir, 'catalog') })
   let callCounter = 0
   const sessions = new Map()
-  function sessionOf_(id) {
-    if (!sessions.has(id)) sessions.set(id, rig.session(id))
+  async function sessionOf_(id) {
+    if (!sessions.has(id)) sessions.set(id, await rig.session(id))
     return sessions.get(id)
   }
   return {
@@ -47,7 +47,7 @@ async function scaleRig(label) {
     async register(name, collection) {
       const path = join(dir, `${name}.geojson`)
       writeFileSync(path, JSON.stringify(collection))
-      const session = sessionOf_('scale')
+      const session = await sessionOf_('scale')
       const callId = `reg-${name}-${callCounter += 1}`
       rig.call(session, callId, 'catalog_register', { path, name })
       const { resource } = await catalogRegister.execute({ path, name }, rig.exec(session, { callId }))
@@ -72,7 +72,7 @@ test('scale_ingest copies a registered version into the immutable chunked store,
   const env = await scaleRig('ingest')
   try {
     const resource = await env.register('grid-src', gridCollection(10))
-    const session = env.sessionOf('scale')
+    const session = await env.sessionOf('scale')
     const { result } = await env.run(session, scaleIngest, { ...INGEST_ARGS, source_ref: resource.ref, chunk_rows: 4, time_field: 'observed_at' })
     assert.match(result.scale_ref, /^scl-grid@[0-9a-f]{12}$/)
     assert.equal(result.source.ref, resource.ref)
@@ -100,7 +100,7 @@ test('scale_ingest copies a registered version into the immutable chunked store,
 test('scale_ingest refuses unregistered sources and invalid resource ids without storing anything', async () => {
   const env = await scaleRig('ingest-bad')
   try {
-    const session = env.sessionOf('scale')
+    const session = await env.sessionOf('scale')
     await assert.rejects(
       env.run(session, scaleIngest, { ...INGEST_ARGS, source_ref: 'res-ghost@v1' }),
       /CATALOG_NOT_FOUND/,
@@ -119,7 +119,7 @@ test('scale_read folds a query, caps its sample, and range reads resume by curso
   const env = await scaleRig('read')
   try {
     const resource = await env.register('grid-src', gridCollection(16))
-    const session = env.sessionOf('scale')
+    const session = await env.sessionOf('scale')
     const { result: ingested } = await env.run(session, scaleIngest, { source_ref: resource.ref, resource_id: 'grid', chunk_rows: 4 })
 
     const query = await env.run(session, scaleRead, {
@@ -164,7 +164,7 @@ test('scale_scan runs the worker, publishes the digest-pinned artifact, and rebu
   const env = await scaleRig('scan')
   try {
     const resource = await env.register('grid-src', gridCollection(64))
-    const session = env.sessionOf('scale')
+    const session = await env.sessionOf('scale')
     const { result: ingested } = await env.run(session, scaleIngest, { source_ref: resource.ref, resource_id: 'grid', chunk_rows: 8 })
     const { result: scan, seq } = await env.run(session, scaleScan, {
       resource_ref: ingested.scale_ref, field: 'value', op: '>=', value: 32,
@@ -204,7 +204,7 @@ test('a pre-aborted scale_scan refuses before any fold or publish', async () => 
   const env = await scaleRig('aborted')
   try {
     const resource = await env.register('grid-src', gridCollection(16))
-    const session = env.sessionOf('scale')
+    const session = await env.sessionOf('scale')
     const { result: ingested } = await env.run(session, scaleIngest, { source_ref: resource.ref, resource_id: 'grid', chunk_rows: 8 })
     const controller = new AbortController()
     controller.abort()

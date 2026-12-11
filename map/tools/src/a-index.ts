@@ -10,9 +10,9 @@
 import { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-ptc-runtime'
+import type {} from '@map-harness/tool-runtime'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
-import { withPresentation } from './presentation/index.ts'
 import { withSpatialToolTelemetry } from './telemetry.ts'
 import { mapAddLayer, mapRemoveLayer, mapSetView, mapSetMode, mapGetState, mapFitView, mapDraw, mapLocate, mapListBasemaps, mapSetBasemap, mapSetImagery } from './map-tools.ts'
 import { layerSetState, layerSetStyle } from './layer-tools.ts'
@@ -46,8 +46,10 @@ import { streamOpen, streamAdvance, streamPause, streamResume, streamMaterialize
 import { scaleIngest, scaleRead, scaleScan } from './scale-tools.ts'
 import { createSpatialMcpToolDefinitions } from './mcp-tools.ts'
 import { ARCGIS_MCP_SERVICE, type ArcgisMcpService } from './mcp-service.ts'
-import { createMapRunCodeTool } from './ptc-tool.ts'
-import { SPATIAL_MCP_TOOL_NAMES, type SpatialToolName } from './spatial-catalog.ts'
+import { createMapRunCodeTool, mapRunCodeRegistry } from './ptc-tool.ts'
+import type { SpatialToolName } from './spatial-catalog.ts'
+import { createSpatialToolPacks, SPATIAL_TOOL_PACKS } from './packs.ts'
+import { createMapFeedbackProvider, createMapShadowAdapter } from './shadow-adapter.ts'
 import { teammateMapWriteGuard } from './team-scope.ts'
 import {
   CORE_SPATIAL_TOOL_SET,
@@ -73,89 +75,6 @@ export const Config = z.object({
 /** Required host services: the tool registry the tools register into. */
 export const inject = ['tools']
 
-/**
- * Direct compatibility path for compositions without the internal MCP
- * provider: one handler per unified catalog name. The Record key type is
- * the fixed catalog name union, so adding a name to SPATIAL_MCP_TOOL_NAMES
- * without registering its handler here fails the build instead of drifting.
- */
-export const DIRECT_SPATIAL_HANDLERS: Record<SpatialToolName, ToolDefinition> = {
-  map_add_layer: mapAddLayer,
-  map_draw: mapDraw,
-  map_refine_aoi: mapRefineAoi,
-  map_remove_layer: mapRemoveLayer,
-  map_set_view: mapSetView,
-  map_fit_view: mapFitView,
-  map_set_mode: mapSetMode,
-  map_set_basemap: mapSetBasemap,
-  map_set_imagery: mapSetImagery,
-  map_use: mapUse,
-  map_markup: mapMarkup,
-  map_edit_annotation: mapEditAnnotation,
-  map_list_basemaps: mapListBasemaps,
-  map_get_state: mapGetState,
-  map_locate: mapLocate,
-  map_observe: mapObserve,
-  map_compare_views: mapCompareViews,
-  map_mark_changes: mapMarkChanges,
-  geo_buffer: geoBuffer,
-  geo_area: geoArea,
-  geo_intersect: geoIntersect,
-  geo_distance: geoDistance,
-  geo_union: geoUnion,
-  geo_difference: geoDifference,
-  geo_perimeter: geoPerimeter,
-  geo_point_line_distance: geoPointLineDistance,
-  geo_nearest: geoNearest,
-  geo_contour: geoContour,
-  catalog_register: catalogRegister,
-  catalog_merge: catalogMerge,
-  catalog_resolve: catalogResolve,
-  map_save: mapSave,
-  data_import: dataImport,
-  data_export: dataExport,
-  decision_update: decisionUpdate,
-  run_submit: runSubmit,
-  run_get: runGet,
-  run_cancel: runCancel,
-  stats_zonal: statsZonal,
-  stats_autocorrelation: statsAutocorrelation,
-  stats_hotspot: statsHotspot,
-  pattern_change: patternChange,
-  pattern_cluster: patternCluster,
-  pattern_flow: patternFlow,
-  attribution_association: attributionAssociation,
-  attribution_explain: attributionExplain,
-  attribution_effect: attributionEffect,
-  forecast_validate: forecastValidate,
-  forecast_fit: forecastFit,
-  forecast_predict: forecastPredict,
-  scenario_compare: scenarioCompare,
-  location_allocate: locationAllocate,
-  viz_recommend: vizRecommend,
-  viz_create_style: vizCreateStyle,
-  viz_density: vizDensity,
-  viz_export_kml: vizExportKml,
-  viz_classify: vizClassify,
-  viz_compare: vizCompare,
-  viz_aggregate: vizAggregate,
-  map_apply_patch: mapApplyPatch,
-  map_undo: mapUndo,
-  layer_set_state: layerSetState,
-  layer_set_style: layerSetStyle,
-  terrain_add_layer: terrainAddLayer,
-  geo_line_of_sight: geoLineOfSight,
-  terrain_viewshed: terrainViewshed,
-  terrain_slope: terrainSlope,
-  stream_open: streamOpen,
-  stream_advance: streamAdvance,
-  stream_pause: streamPause,
-  stream_resume: streamResume,
-  stream_materialize: streamMaterialize,
-  scale_ingest: scaleIngest,
-  scale_read: scaleRead,
-  scale_scan: scaleScan,
-}
 
 /** Resolve the spatial catalog for this agent composition. */
 function resolveSpatialTools(
@@ -164,7 +83,7 @@ function resolveSpatialTools(
 ): readonly ToolDefinition[] {
   const tools = service !== undefined
     ? createSpatialMcpToolDefinitions(ctx, service)
-    : SPATIAL_MCP_TOOL_NAMES.map((toolName) => withPresentation(DIRECT_SPATIAL_HANDLERS[toolName]))
+    : SPATIAL_TOOL_PACKS.flatMap(pack => pack.tools.map(spec => spec.definition))
   return tools.map(tool => withSpatialToolTelemetry(ctx, tool))
 }
 
@@ -214,9 +133,7 @@ export function apply(ctx: Context, config: MapToolsConfig = {}): void {
     if (ptcCtxRef === undefined) return
     const targetCtx = ptcCtxRef
     const mapRunCode = createMapRunCodeTool(targetCtx, targetCtx.ptcRuntime, spatialTools)
-    ptcDisposer = targetCtx.tools.register(mapRunCode, {
-      when: ({ agent }) => agent === undefined || targetCtx.get('agentPresets', false)?.composedPreset(agent.ctx) !== 'ptc',
-    })
+    ptcDisposer = targetCtx.tools.include(mapRunCodeRegistry(targetCtx, mapRunCode))
   }
 
   const mountSurface = (): void => {
@@ -224,7 +141,26 @@ export function apply(ctx: Context, config: MapToolsConfig = {}): void {
     spatialTools = resolveSpatialTools(ctx, activeService)
     const exposedTools = selectExposedTools(spatialTools, toolSurface)
     try {
-      for (const tool of exposedTools) surfaceDisposers.push(ctx.tools.register(tool))
+      const runtime = ctx.get('toolRuntime') ?? ctx[Context.root].get('toolRuntime')
+      if (runtime !== undefined) {
+        if (toolSurface === 'compact') {
+          surfaceDisposers.push(ctx.tools.register(createSpatialToolSearchTool(spatialTools)))
+          surfaceDisposers.push(ctx.tools.register(createSpatialToolCallTool(spatialTools)))
+        }
+        const byName = Object.fromEntries(spatialTools.map(tool => [tool.name, tool]))
+        for (const pack of createSpatialToolPacks(byName)) {
+          const tools = pack.tools.map(spec =>
+            toolSurface === 'full' || CORE_SPATIAL_TOOL_SET.has(spec.definition.name as SpatialToolName)
+              ? { ...spec, exposure: 'core' as const }
+              : spec,
+          )
+          surfaceDisposers.push(runtime.registerPack({ ...pack, tools }))
+        }
+        surfaceDisposers.push(runtime.setMapShadowAdapter(createMapShadowAdapter(ctx)))
+        surfaceDisposers.push(runtime.setMapFeedbackProvider(createMapFeedbackProvider()))
+      } else {
+        for (const tool of exposedTools) surfaceDisposers.push(ctx.tools.register(tool))
+      }
       surfaceDisposers.push(ctx.tools.guard(teammateMapWriteGuard))
       mountPtcTool()
     } catch (error: unknown) {
@@ -481,3 +417,5 @@ export {
   resolveProxiedSpatialToolCall,
   type ToolSurfaceMode,
 } from './tool-discovery.ts'
+
+export { DIRECT_SPATIAL_HANDLERS, SPATIAL_TOOL_PACKS, isSpatialToolConcurrencySafe } from './packs.ts'

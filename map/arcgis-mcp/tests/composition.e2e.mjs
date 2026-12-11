@@ -449,9 +449,15 @@ async function chooseMapPreset(page) {
 /** Expand the resident card and select the requested tab. */
 async function openUnifiedMapPanel(scope, section) {
   const panel = scope.locator('[data-map-panel][data-map-panel-surface="unified"]:visible').first()
+  const mobileToggle = scope.locator('[data-map-mobile-layers-fab]:visible').first()
+  await panel.or(mobileToggle).first().waitFor({ timeout: 30_000 })
+  if (await mobileToggle.isVisible()) {
+    if (await mobileToggle.getAttribute('aria-expanded') === 'false') await mobileToggle.click()
+  } else {
+    const chevron = panel.locator('[data-map-panel-collapse]')
+    if (await chevron.getAttribute('aria-expanded') === 'false') await chevron.click()
+  }
   await panel.waitFor({ timeout: 30_000 })
-  const chevron = panel.locator('[data-map-panel-collapse]')
-  if (await chevron.getAttribute('aria-expanded') === 'false') await chevron.click()
   if (section !== undefined) {
     const tab = panel.locator(`[data-map-panel-tab="${section}"]`).locator('..')
     if (await tab.getAttribute('aria-selected') === 'false') await tab.click()
@@ -463,8 +469,13 @@ async function openUnifiedMapPanel(scope, section) {
 /** Collapse the card to its header without unmounting it. */
 async function closeUnifiedMapPanel(scope) {
   const panel = scope.locator('[data-map-panel][data-map-panel-surface="unified"]:visible').first()
-  const chevron = panel.locator('[data-map-panel-collapse]')
-  if (await chevron.getAttribute('aria-expanded') === 'true') await chevron.click()
+  const mobileToggle = scope.locator('[data-map-mobile-layers-fab]:visible').first()
+  if (await mobileToggle.isVisible()) {
+    if (await mobileToggle.getAttribute('aria-expanded') === 'true') await mobileToggle.click()
+  } else {
+    const chevron = panel.locator('[data-map-panel-collapse]')
+    if (await chevron.getAttribute('aria-expanded') === 'true') await chevron.click()
+  }
   await panel.locator('[data-map-panel-body]').waitFor({ state: 'hidden' })
 }
 
@@ -2688,7 +2699,9 @@ test('implicit viewport context: a user drag posts no chat message, and the next
     await settle(1_000)
 
     // Collapse the resident card before measuring bare-canvas gestures.
-    await page.setViewportSize({ width: 700, height: 800 })
+    await page.setViewportSize({ width: 900, height: 800 })
+    const fullscreen = page.locator('[data-sidebar-right-mode="fullscreen"]:visible').first()
+    if (await fullscreen.isVisible()) await fullscreen.click()
     await page.waitForFunction(() => document.querySelector('[data-map-overlay-content]')?.getAttribute('data-map-rail') === 'wide',
       undefined, { timeout: 15_000 })
     const wideBand = await mapBand.boundingBox()
@@ -4112,13 +4125,31 @@ test('user annotations: draw, edit, undo, export, and recover in a second Loader
     await page.waitForFunction(() => document.body.hasAttribute('data-ds-dark-theme'))
     const darkTheme = await page.evaluate(() => getComputedStyle(document.querySelector('[data-map-container]')).getPropertyValue('--map-bg').trim())
     assert.notEqual(darkTheme, lightTheme)
-    const narrowCanvasBox = await page.locator('[data-map-container]:not([data-map-view])').boundingBox()
-    assert.ok(narrowCanvasBox)
     await openUnifiedMapPanel(page, 'annotation')
     const annotationGroup = page.locator('[data-map-panel-annotations]')
-    await annotationGroup.getByRole('button', { name: /绘制点标记/ }).tap()
+    const drawPoint = annotationGroup.getByRole('button', { name: /绘制点标记/ })
+    await drawPoint.tap()
+    await annotationGroup.locator('button[aria-pressed="true"]').waitFor()
     await closeUnifiedMapPanel(page)
-    await page.touchscreen.tap(narrowCanvasBox.x + narrowCanvasBox.width * 0.3, narrowCanvasBox.y + narrowCanvasBox.height * 0.72)
+    // The mobile sheet clips the SDK surface behind its title and controls.
+    const hit = await page.waitForFunction(() => {
+      for (const element of document.querySelectorAll('[data-map-container] .esri-view-surface')) {
+        const bounds = element.getBoundingClientRect()
+        const left = Math.max(0, bounds.left)
+        const top = Math.max(0, bounds.top)
+        const right = Math.min(window.innerWidth, bounds.right)
+        const bottom = Math.min(window.innerHeight, bounds.bottom)
+        if (right <= left || bottom <= top) continue
+        const x = left + (right - left) * 0.3
+        for (const fraction of [0.76, 0.85, 0.65, 0.55, 0.45]) {
+          const y = top + (bottom - top) * fraction
+          if (document.elementFromPoint(x, y)?.closest('.esri-view-surface') === element) return { x, y }
+        }
+      }
+      return false
+    })
+    const point = await hit.jsonValue()
+    await page.touchscreen.tap(point.x, point.y)
     await openUnifiedMapPanel(page, 'annotation')
     await page.getByRole('button', { name: /未命名标记/ }).first().waitFor({ timeout: 30_000 })
     const narrowPanel = await annotationGroup.evaluate(element => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth }))
@@ -4142,7 +4173,6 @@ test('user annotations: draw, edit, undo, export, and recover in a second Loader
     await page.setViewportSize({ width: 1024, height: 768 })
 
     const visibleMap = page.locator('[data-map-container]:visible')
-    await closeUnifiedMapPanel(visibleMap)
     await openUnifiedMapPanel(visibleMap, 'annotation')
     await visibleMap.getByRole('button', { name: /未命名标记/ }).first().waitFor({ timeout: 30_000 })
     await visibleMap.getByRole('button', { name: /未命名标记/ }).first().click()
@@ -4519,19 +4549,12 @@ test('layer workbench: dialogue exports reach the browser and survive an app res
     }
 
     await page.setViewportSize({ width: 390, height: 844 })
-    const narrowCardGeometry = await shapeCard.evaluate(element => {
+    await page.waitForFunction(element => {
       const box = element.getBoundingClientRect()
-      return {
-        left: box.left,
-        right: box.right,
-        viewport: document.documentElement.clientWidth,
-        scrollWidth: document.documentElement.scrollWidth,
-      }
-    })
-    assert.ok(narrowCardGeometry.right > narrowCardGeometry.left, 'export card remains rendered at narrow width')
-    assert.ok(narrowCardGeometry.left >= -1)
-    assert.ok(narrowCardGeometry.right <= narrowCardGeometry.viewport + 1)
-    assert.ok(narrowCardGeometry.scrollWidth <= narrowCardGeometry.viewport + 1, 'export card does not create horizontal overflow')
+      const viewport = document.documentElement.clientWidth
+      return box.width > 0 && box.left >= -1 && box.right <= viewport + 1
+        && document.documentElement.scrollWidth <= viewport + 1
+    }, await shapeCard.elementHandle()) // The responsive shell applies its geometry after the viewport change.
     await page.setViewportSize({ width: 1280, height: 800 })
 
     // M2: the whole-map export publishes one artifact per layer; the refs ride

@@ -44,7 +44,7 @@
     "@deepseek-ai/dsh-ptc-runtime": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-subagent": "workspace:*",
-    "@deepseek-ai/dsh-tool-executor-ptc": "workspace:*",
+    "@deepseek-ai/dsh-tool-registry-ptc": "workspace:*",
     "@deepseek-ai/dsh-tool-subagent": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*",
@@ -65,6 +65,7 @@
     "zod": "^4.4.3"
   },
   "dependencies": {
+    "@map-harness/tool-runtime": "workspace:*",
     "@map-harness/map-layers": "workspace:*",
     "@map-harness/spatial-collab": "workspace:*",
     "@map-harness/spatial-connect": "workspace:*",

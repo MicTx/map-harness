@@ -73,7 +73,7 @@ flowchart TB
 
 ## 快速开始
 
-Map Harness 从源码工作副本运行。需要 Node.js `>=24.9.0`、`package.json` 中 `packageManager` 锁定的 pnpm 版本，以及在 Linux 与 macOS 上用于编译 `@deepseek-ai/node-addon-system` 原生插件的 C 编译器。
+Map Harness 从源码工作副本运行。需要 Node.js `^24.22.3 || >=26.13.1`、`package.json` 中 `packageManager` 锁定的 pnpm 版本，以及在 Linux 与 macOS 上用于编译 `@deepseek-ai/node-addon-system` 原生插件的 C 编译器。
 
 ```sh
 pnpm install                       # install workspace dependencies

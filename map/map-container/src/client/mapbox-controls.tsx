@@ -5,7 +5,7 @@
  * @module @map-harness/map-container/client/mapbox-controls
  */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { MapControlState, MapOccurrence } from './face.ts'
 
 /** Props for the Mapbox-compatible control groups. */

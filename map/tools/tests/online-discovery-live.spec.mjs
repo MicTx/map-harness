@@ -19,7 +19,7 @@ test('live Tianditu geocoding, POIs and reverse lookup publish immutable resourc
   rig = await mapRig({ cwd: root })
   await rig.ctx.plugin(catalogPlugin, { root: join(root, 'catalog') })
   rig.ctx.effect(() => rig.ctx.reflect.provide('spatialSearch', service))
-  const session = rig.session('live-search')
+  const session = await rig.session('live-search')
   for (const [index, online] of [
     { kind: 'geocode', query: '北京市天安门' },
     { kind: 'search', query: '医院', bbox: [116.35, 39.85, 116.45, 39.95], limit: 2 },

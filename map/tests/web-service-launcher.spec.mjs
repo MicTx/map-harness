@@ -1,3 +1,4 @@
+import runtimeLock from '../../scripts/primary-runtime/lock.json' with { type: 'json' }
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -28,7 +29,7 @@ function fixture(t, name = 'map-web-launcher') {
     format: 'map-harness-native-1',
     version: '0.1.13',
     target,
-    engine: { node: 'v24.21.0', platform: 'darwin', arch: 'arm64' },
+    engine: { node: `v${runtimeLock.nodeVersion}`, platform: 'darwin', arch: 'arm64' },
     executable: 'map-harness',
     sha256: sha(readFileSync(service)),
     webService: { format: 1, mode: 'web', profile: 'map-web' },

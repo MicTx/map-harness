@@ -1,4 +1,5 @@
 /** Opt-in real-model qualification with isolated scenes and a recording-only upstream relay. */
+import { createMapTestSession } from '../../tests/support/sessions.mjs'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
 import { createHash } from 'node:crypto'
@@ -9,7 +10,8 @@ import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import { spawn } from 'node:child_process'
 import sharp from 'sharp'
-import SessionStore, { SessionId } from '../../../packages/core/session/lib/index.js'
+import SessionStore from '../../../packages/core/session-store/lib/index.js'
+import { SessionId } from '../../../packages/core/session/lib/index.js'
 import * as JsonlSessionPersistence from '../../../packages/session/session-persistence-jsonl/lib/index.js'
 import { createMessage, createToolResultMessage } from '../../../packages/llm/llm/lib/index.js'
 import { PUBLIC_BASE_URL, requestModelListing } from '../../../packages/llm/llm-deepseek/lib/index.js'
@@ -54,7 +56,7 @@ async function seedScene(home, workspace, layout) {
   try {
     await ctx.plugin(SessionStore)
     await ctx.plugin(JsonlSessionPersistence, { root: join(home, 'sessions') })
-    const session = ctx.sessions.create(SessionId(`visual-${layout.seed}`), { meta: { cwd: workspace, agentPreset: 'map-analyst' } })
+    const session = await createMapTestSession(ctx, SessionId(`visual-${layout.seed}`), { meta: { cwd: workspace, agentPreset: 'map-analyst' } })
     session.append('session/title', { title, messageSeqs: [], source: { kind: 'user' } })
     session.append('turn/start', { turn: 1 })
     session.append('step/start', { turn: 1, step: 1 })

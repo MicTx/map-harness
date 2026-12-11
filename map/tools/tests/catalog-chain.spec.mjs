@@ -70,7 +70,7 @@ test('register → resolve returns the frozen schema, both feature refs, and the
   const chain = await chainRig('resolve')
   try {
     const path = chain.write('points.geojson', TWO_POINTS)
-    const session = chain.rig.session('resolve')
+    const session = await chain.rig.session('resolve')
     chain.rig.call(session, 'c-reg', 'catalog_register', { path, name: 'points' })
     const registered = await catalogRegister.execute({ path, name: 'points' }, chain.rig.exec(session, { callId: 'c-reg' }))
     assert.equal(registered.status, 'succeeded')
@@ -104,7 +104,7 @@ test('register → resolve returns the frozen schema, both feature refs, and the
 test('catalog_resolve query returns governed semantic definitions without adding a tool', async () => {
   const chain = await chainRig('semantic-query')
   try {
-    const session = chain.rig.session('semantic-query')
+    const session = await chain.rig.session('semantic-query')
     const catalog = chain.rig.ctx.get('spatialCatalog').forSession(session.id)
     await catalog.registerSemanticDefinition({
       sessionId: session.id,
@@ -131,7 +131,7 @@ test('the ref-driven chain computes the SECOND point, publishes its artifact, an
   const chain = await chainRig('second-point')
   try {
     const path = chain.write('points.geojson', TWO_POINTS)
-    const session = chain.rig.session('chain')
+    const session = await chain.rig.session('chain')
 
     const regCall = chain.rig.call(session, 'c1', 'catalog_register', { path, name: 'points' })
     const registered = await catalogRegister.execute({ path, name: 'points' }, chain.rig.exec(session, { callId: 'c1' }))
@@ -198,7 +198,7 @@ test('path and ref are mutually exclusive and selector errors refuse loudly', as
   const chain = await chainRig('mutex')
   try {
     const path = chain.write('points.geojson', TWO_POINTS)
-    const session = chain.rig.session('mutex')
+    const session = await chain.rig.session('mutex')
     const regCall = chain.rig.call(session, 'c1', 'catalog_register', { path, name: 'points' })
     const registered = await catalogRegister.execute({ path, name: 'points' }, chain.rig.exec(session, { callId: 'c1' }))
     chain.rig.result(session, regCall, { text: 'ok' })
@@ -244,7 +244,7 @@ test('the legacy path branch keeps its semantics while the ref branch survives s
   const chain = await chainRig('overwrite')
   try {
     const path = chain.write('points.geojson', TWO_POINTS)
-    const session = chain.rig.session('overwrite')
+    const session = await chain.rig.session('overwrite')
     const regCall = chain.rig.call(session, 'c1', 'catalog_register', { path, name: 'points' })
     const registered = await catalogRegister.execute({ path, name: 'points' }, chain.rig.exec(session, { callId: 'c1' }))
     chain.rig.result(session, regCall, { text: 'ok' })
@@ -281,7 +281,7 @@ test('invalid CRS refuses registration before any durable state', async () => {
   const chain = await chainRig('crs')
   try {
     const path = chain.write('points.geojson', TWO_POINTS)
-    const session = chain.rig.session('crs')
+    const session = await chain.rig.session('crs')
     chain.rig.call(session, 'c1', 'catalog_register', { path, crs: 'EPSG:999999' })
     await assert.rejects(
       catalogRegister.execute({ path, crs: 'EPSG:999999' }, chain.rig.exec(session, { callId: 'c1' })),
@@ -313,7 +313,7 @@ test('unsupported geometries analyze but are refused at display admission', asyn
       features: [{ type: 'Feature', id: 'mp', geometry: { type: 'MultiPoint', coordinates: [[0, 0], [1, 1]] }, properties: {} }],
     }
     const path = chain.write('multi.geojson', multi)
-    const session = chain.rig.session('multi')
+    const session = await chain.rig.session('multi')
     chain.rig.call(session, 'c1', 'catalog_register', { path, name: 'multi' })
     const registered = await catalogRegister.execute({ path, name: 'multi' }, chain.rig.exec(session, { callId: 'c1' }))
     assert.equal(registered.status, 'succeeded', 'Multi* data registers for analysis')
@@ -339,7 +339,7 @@ test('map_save fixes the accepted prefix, confirms artifacts, and reports stages
   const chain = await chainRig('save')
   try {
     const path = chain.write('points.geojson', TWO_POINTS)
-    const session = chain.rig.session('save')
+    const session = await chain.rig.session('save')
     const regCall = chain.rig.call(session, 'c1', 'catalog_register', { path, name: 'points' })
     const registered = await catalogRegister.execute({ path, name: 'points' }, chain.rig.exec(session, { callId: 'c1' }))
     chain.rig.result(session, regCall, { text: 'ok' })
@@ -410,7 +410,7 @@ test('map_add_layer with both path and ref refuses; the ref path layer carries c
   const chain = await chainRig('identity')
   try {
     const path = chain.write('points.geojson', TWO_POINTS)
-    const session = chain.rig.session('identity')
+    const session = await chain.rig.session('identity')
     const regCall = chain.rig.call(session, 'c1', 'catalog_register', { path, name: 'points' })
     const registered = await catalogRegister.execute({ path, name: 'points' }, chain.rig.exec(session, { callId: 'c1' }))
     chain.rig.result(session, regCall, { text: 'ok' })
@@ -449,7 +449,7 @@ test('legacy layers keep folding beside versioned layers in one projection', asy
   const chain = await chainRig('mixed')
   try {
     const path = chain.write('points.geojson', TWO_POINTS)
-    const session = chain.rig.session('mixed')
+    const session = await chain.rig.session('mixed')
     const regCall = chain.rig.call(session, 'c1', 'catalog_register', { path, name: 'points' })
     const registered = await catalogRegister.execute({ path, name: 'points' }, chain.rig.exec(session, { callId: 'c1' }))
     chain.rig.result(session, regCall, { text: 'ok' })
@@ -477,7 +477,7 @@ test('legacy layers keep folding beside versioned layers in one projection', asy
 test('catalog_register and catalog_merge reject negative, fractional, and non-numeric retry_of values', async () => {
   const chain = await chainRig('retry-validation')
   try {
-    const session = chain.rig.session('retry-validation')
+    const session = await chain.rig.session('retry-validation')
     for (const badRetry of [-1, 1.5]) {
       chain.rig.call(session, `reg-${String(badRetry)}`, 'catalog_register', { retry_of: badRetry })
       await assert.rejects(

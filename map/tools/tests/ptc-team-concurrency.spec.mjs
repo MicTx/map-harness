@@ -181,7 +181,7 @@ test('map_run_code runs concurrent Promise.all spatial reads, catalog_register, 
   for (const name of CONCURRENCY_SAFE_SPATIAL_TOOLS) {
     assert.equal(ctx.tools.get(name)?.isConcurrencySafe?.({}), true, `${name} must declare isConcurrencySafe`)
   }
-  assert.equal(ctx.tools.get('map_add_layer')?.isConcurrencySafe, undefined, 'mutating tools remain exclusive')
+  assert.equal(ctx.tools.get('map_add_layer')?.isConcurrencySafe?.({}), false, 'mutating tools remain exclusive')
   assert.ok(ctx.tools.get(MAP_RUN_CODE_TOOL_NAME), 'map_run_code registers when ptcRuntime is mounted')
 
   let turnStep = 0

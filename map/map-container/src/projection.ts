@@ -21,7 +21,7 @@ import { applyMapInteractionEvent, unwrapSpatialToolCall } from './interaction-p
 import { MAP_INTERACTION_NOTICE, mapInteractionNoticeSchema, mapInteractionStateSchema, mapUseMetaSchema, stopMapInteraction, type MapInteractionState } from './interaction-protocol.ts'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import type {} from '@deepseek-ai/dsh-tool-executor-ptc/types'
+import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import {
   MAP_DELEGATED_OBSERVATION_SCHEMA_VERSION,
   MAP_OBSERVATION_META_KIND,
@@ -56,6 +56,8 @@ import {
   MAP_PROJECTION_STATE_VERSION,
   MAX_MAP_DIAGNOSTICS,
   MAX_PENDING_MAP_CALLS,
+  SPATIAL_PIPELINE_TOOL_NAME,
+  decodeSpatialPipelineBatchMeta,
   initialMapProjectionState,
   buildMapChangeMeta,
   mapProjectionStateSchema,
@@ -69,6 +71,7 @@ import {
   settleVisualChangeResult,
   type MapDiagnostic,
   type MapPendingToolName,
+  type MapTrackedPendingToolName,
   type MapPendingCall,
   type MapProjectionState,
 } from './protocol.ts'
@@ -145,6 +148,103 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
 }
 
 const MUTATION_NAMES: readonly string[] = [...MAP_MUTATION_TOOL_NAMES, ...MAP_PENDING_TOOL_NAMES]
+const MAP_MUTATION_NAME_SET: ReadonlySet<string> = new Set(MAP_MUTATION_TOOL_NAMES)
+
+/**
+ * Settle one paired `spatial_pipeline` result against the accepted map state.
+ * Validates the `spatial-pipeline-batch` v1 metadata envelope, refuses error
+ * or rolled-back/incomplete batches without mutating the map, and otherwise
+ * folds each succeeded step sequentially while citing `pending.callSeq`.
+ * @param state - accepted projection state with the pending call removed.
+ * @param input - settled batch result identity, error flag, meta, and citations.
+ * @returns the next projection state.
+ */
+export function settleSpatialPipelineBatchResult(
+  state: MapProjectionState,
+  input: {
+    readonly resultSeq: number
+    readonly pending: MapPendingCall
+    readonly isError: boolean
+    readonly meta: unknown
+    readonly citedCallSeqs?: readonly number[]
+  },
+): MapProjectionState {
+  const { resultSeq, pending, isError, meta, citedCallSeqs } = input
+  if (meta === undefined) return state
+  const decoded = decodeSpatialPipelineBatchMeta(meta)
+  if (decoded.status !== 'ok') {
+    return diagnostic(state, resultSeq, isError && decoded.code === 'unknown-kind' ? 'failed-result' : decoded.code)
+  }
+  const batch = decoded.meta
+  if (batch.outerCallSeq !== undefined && batch.outerCallSeq !== pending.callSeq) {
+    return diagnostic(state, resultSeq, 'call-pairing')
+  }
+  if (citedCallSeqs !== undefined && (citedCallSeqs.length !== 1 || citedCallSeqs[0] !== pending.callSeq)) {
+    return diagnostic(state, resultSeq, 'call-pairing')
+  }
+  if (isError) {
+    return diagnostic(state, resultSeq, 'failed-result')
+  }
+  if (!batch.ok || batch.rolledBack) {
+    return state
+  }
+
+  let current = state
+  for (const step of batch.steps) {
+    if (step.status !== 'succeeded' || step.meta === undefined || step.meta === null) {
+      continue
+    }
+    if (step.tool === 'map_edit_annotation') {
+      const annotationMeta = decodeAgentAnnotationMeta(step.meta)
+      if (annotationMeta === undefined || annotationMeta.sourceCallSeq !== pending.callSeq) {
+        current = diagnostic(current, resultSeq, 'call-pairing')
+        continue
+      }
+      current = settleAgentAnnotation(current, annotationMeta, pending.callId, resultSeq)
+      continue
+    }
+    if (step.tool === 'map_markup') {
+      const stepPending: MapPendingCall = { callId: pending.callId, callSeq: pending.callSeq, name: 'map_markup' }
+      current = settleVisualProposalResult(current, {
+        resultSeq,
+        pending: stepPending,
+        isError: false,
+        meta: step.meta,
+        citedCallSeq: pending.callSeq,
+        citedCallSeqs: [pending.callSeq],
+      })
+      continue
+    }
+    if (step.tool === 'map_mark_changes') {
+      const stepPending: MapPendingCall = { callId: pending.callId, callSeq: pending.callSeq, name: 'map_mark_changes' }
+      current = settleVisualChangeResult(current, {
+        resultSeq,
+        pending: stepPending,
+        isError: false,
+        meta: step.meta,
+        citedCallSeq: pending.callSeq,
+        citedCallSeqs: [pending.callSeq],
+      })
+      continue
+    }
+    if (MAP_MUTATION_NAME_SET.has(step.tool)) {
+      const stepPending: MapPendingCall = {
+        callId: pending.callId,
+        callSeq: pending.callSeq,
+        name: step.tool as MapPendingToolName,
+      }
+      current = settleMapResult(current, {
+        resultSeq,
+        pending: stepPending,
+        isError: false,
+        meta: step.meta,
+        citedCallSeq: pending.callSeq,
+        citedCallSeqs: [pending.callSeq],
+      })
+    }
+  }
+  return current
+}
 
 /** How many operation summaries the wire exposes to the browser history face. */
 const WIRE_OPERATION_SUMMARIES = 12
@@ -420,8 +520,8 @@ function foldMapToolStart(
     const timeoutMs = observeTimeoutMsOf(rawArgs)
     return { ...state, observationRequest: { callId, requestSeq: seq, revision: state.revision, expiresAtMs: time + timeoutMs } }
   }
-  if (!MUTATION_NAMES.includes(name)) return state
-  const entry: MapPendingCall = { callId, callSeq: seq, name: name as MapPendingToolName }
+  if (!MUTATION_NAMES.includes(name) && name !== SPATIAL_PIPELINE_TOOL_NAME) return state
+  const entry: MapPendingCall = { callId, callSeq: seq, name: name as MapTrackedPendingToolName }
   if (state.pendingCalls.length + 1 > MAX_PENDING_MAP_CALLS) {
     // Damaged or adversarial logs must not grow pending calls without
     // bound: evict the oldest into a bounded diagnostic; its later result
@@ -541,6 +641,15 @@ function foldMapToolResult(
   const citedCallSeq = requireCitations && sourceEventSeqs !== undefined ? sourceEventSeqs[0] : undefined
   const citedCallSeqsProp = requireCitations && sourceEventSeqs !== undefined ? { citedCallSeqs: sourceEventSeqs } : {}
   const settledPending = pending as MapPendingCall
+  if (pending?.name === SPATIAL_PIPELINE_TOOL_NAME) {
+    return settleSpatialPipelineBatchResult(cleared, {
+      resultSeq: seq,
+      pending: settledPending,
+      isError: resultIsError,
+      meta,
+      ...(requireCitations && sourceEventSeqs !== undefined ? { citedCallSeqs: sourceEventSeqs } : {}),
+    })
+  }
   if (pending?.name === 'map_markup') {
     return settleVisualProposalResult(cleared, {
       resultSeq: seq,

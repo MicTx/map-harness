@@ -15,11 +15,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { zipSync } from 'fflate'
-import { assertCommunityEnvironment, assertPublicBuild, isPrivate, isPublicSourcePath, MAX_GIT_OUTPUT_BYTES, stagedFiles } from './public-release-privacy.mjs'
+import { assertCommunityEnvironment, assertPublicBuild, isPrivate, isPublicSourcePath, LOG_GRAMMAR_CHUNK, MAX_GIT_OUTPUT_BYTES, stagedFiles } from './public-release-privacy.mjs'
 import { assertRuntimeContent, FACADE_READMES, isDevelopmentFile, runtimeBytes, runtimePackageManifests, runtimeTrackedFiles } from './release-content.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const ZIP_MTIME = new Date('1980-01-01T00:00:00Z')
+const LOG_GRAMMAR_SOURCE_MAP = `${LOG_GRAMMAR_CHUNK}.map`
 
 /**
  * Split tracked paths into the publishable source list and the privacy
@@ -87,6 +88,7 @@ export function publicReleaseInputs(root, tracked) {
   }
   const walk = path => readdirSync(join(root, path), { withFileTypes: true }).flatMap(entry => {
     const child = `${path}/${entry.name}`
+    if (child === LOG_GRAMMAR_SOURCE_MAP) return []
     if (isPrivate(child)) throw new Error(`Private path ${child} cannot enter public build outputs.`)
     if (SKIP_SEGMENTS.has(entry.name) || isDevelopmentFile(child)) return []
     if (entry.isSymbolicLink()) throw new Error('Symbolic links cannot enter public build outputs.')
@@ -100,9 +102,10 @@ function copyOutput(sourceRoot, stage, root) {
   cpSync(join(root, sourceRoot), join(stage, sourceRoot), {
     recursive: true,
     filter: source => {
-      const parts = relative(root, source).split(sep)
-      if (isPrivate(parts.join('/'))) throw new Error('Private path cannot enter runtime staging.')
-      return !parts.some(part => SKIP_SEGMENTS.has(part)) && !isDevelopmentFile(parts.join('/'))
+      const file = relative(root, source).split(sep).join('/')
+      if (file === LOG_GRAMMAR_SOURCE_MAP) return false
+      if (isPrivate(file)) throw new Error('Private path cannot enter runtime staging.')
+      return !file.split('/').some(part => SKIP_SEGMENTS.has(part)) && !isDevelopmentFile(file)
     },
   })
 }

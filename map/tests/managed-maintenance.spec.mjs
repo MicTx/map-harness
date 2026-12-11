@@ -1,3 +1,4 @@
+import runtimeLock from '../../scripts/primary-runtime/lock.json' with { type: 'json' }
 /** Managed maintenance: update, rollback, uninstall, maintenance locks, and receipts on real trees. */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -77,7 +78,7 @@ async function makePackage(t, options = {}) {
   const licenseBytes = Buffer.from(`license fixture ${version}\n`)
   const record = {
     format: 'map-harness-native-1', version, target, sourceDigest,
-    engine: { node: 'v24.21.0', platform: { mac: 'darwin', linux: 'linux', win: 'win32' }[target.split('-')[0]], arch: target.split('-')[1] },
+    engine: { node: `v${runtimeLock.nodeVersion}`, platform: { mac: 'darwin', linux: 'linux', win: 'win32' }[target.split('-')[0]], arch: target.split('-')[1] },
     executable, sha256: sha256(serviceBytes), sourceCoreFiles: 0,
     webService: { format: 1, mode: 'web', profile: 'map-web' },
     install: createInstallDescriptor({ distribution: 'managed', channel: 'stable', dataCompatibility }),

@@ -1,3 +1,4 @@
+import runtimeLock from '../../scripts/primary-runtime/lock.json' with { type: 'json' }
 /** Installation identity and byte-binding checks use only private synthetic package trees. */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -63,7 +64,7 @@ function packageInputs({ supported = ['mac-arm64'], distribution = 'portable', c
     const executable = `map-harness${os === 'win' ? '.exe' : ''}`
     const record = {
       format: 'map-harness-native-1', version, target, sourceDigest,
-      engine: { node: 'v24.21.0', platform: { mac: 'darwin', linux: 'linux', win: 'win32' }[os], arch },
+      engine: { node: `v${runtimeLock.nodeVersion}`, platform: { mac: 'darwin', linux: 'linux', win: 'win32' }[os], arch },
       executable, sha256: hash(`native fixture ${target}`), sourceCoreFiles: 0,
       webService: { format: 1, mode: 'web', profile: 'map-web' },
       install: createInstallDescriptor({ distribution, channel, dataCompatibility: data }),

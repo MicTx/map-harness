@@ -1,12 +1,15 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseSessionLog, prepareSessionSnapshotFixtureForComparison } from '@deepseek-ai/dsh-llm-replay'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { Context } from '@deepseek-ai/cordis'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import {
   assertFixtureInventory,
   assertReplaySession,
+  normalizeWebSessionVolatiles,
   parseSeedFixture,
   recordedSessionFixturePath,
   selectedSessionFixture,
@@ -101,8 +104,11 @@ describe('Web snapshot generation filenames', () => {
     ].join('\n'))
     const events = parseSessionLog(fixture)
     const id = SessionId('web-writer-test')
-    const candidate = Session.create(id, events, {
-      id, version: 4, createdAt: 0, cwd: '/test-workspace', isSeeded: false, delegationDepth: 0,
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemorySessionDataService)
+    const candidate = await createUnpublishedSession(ctx, {
+      id, seed: events, meta: { createdAt: 0, cwd: '/test-workspace' },
     })
     const run = (mode: 'replay' | 'refresh') => assertReplaySession([candidate], fixturePath, mode, 'http://127.0.0.1:1', '/test-home')
     await expect(run('replay')).rejects.toThrow()
@@ -128,5 +134,34 @@ describe('Web snapshot generation filenames', () => {
 
     await expect(assertFixtureInventory(root, ['session.jsonl', 'ui.expected.md']))
       .resolves.toBeUndefined()
+  })
+})
+
+describe('Web snapshot working directories', () => {
+  it.each([
+    ['/workspace', '/workspace/recipient', '/workspace-other/result.txt'],
+    ['C:\\workspace', 'C:\\workspace\\recipient', 'C:\\workspace-other\\result.txt'],
+  ])('preserves recipient subdirectories below %s', (workspace, recipient, sibling) => {
+    const log = `${JSON.stringify({ type: 'session', cwd: recipient })}\n`
+      + `${JSON.stringify({ path: recipient, unrelated: sibling })}\n`
+    const relative = recipient.slice(workspace.length)
+
+    expect(normalizeWebSessionVolatiles(log, workspace, 'workspace')).toBe(
+      `${JSON.stringify({ type: 'session', cwd: `{{cwd}}${relative}` })}\n`
+      + `${JSON.stringify({ path: `{{cwd}}${relative}`, unrelated: sibling })}\n`,
+    )
+  })
+
+  it.each([undefined, ''])('rejects workspace mode with cwd %j', (workspace) => {
+    const log = `${JSON.stringify({ type: 'session', cwd: '/workspace/recipient' })}\n`
+    expect(() => normalizeWebSessionVolatiles(log, workspace, 'workspace'))
+      .toThrow('workspace cwd normalization requires a non-empty workspaceCwd')
+  })
+
+  it('uses the Session directory by default without requiring a workspace', () => {
+    const log = `${JSON.stringify({ type: 'session', cwd: '/workspace/recipient' })}\n`
+    expect(normalizeWebSessionVolatiles(log)).toBe(
+      `${JSON.stringify({ type: 'session', cwd: '{{cwd}}' })}\n`,
+    )
   })
 })

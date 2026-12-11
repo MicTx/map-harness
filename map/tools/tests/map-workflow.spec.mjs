@@ -50,7 +50,7 @@ test('map_locate resolves a known place through the provider and reports unknown
   const rig = await mapRig()
   t.after(async () => rig.dispose())
   rig.ctx.effect(() => rig.ctx.reflect.provide('spatialSearch', service))
-  const session = rig.session('locate')
+  const session = await rig.session('locate')
 
   const found = await mapLocate.execute({ query: '北京市天安门' }, rig.exec(session, { callId: 'locate-1' }))
   assert.equal(found.provider, 'tianditu')
@@ -75,7 +75,7 @@ test('map_locate resolves a known place through the provider and reports unknown
   const bare = await mapRig()
   t.after(async () => bare.dispose())
   await assert.rejects(
-    mapLocate.execute({ query: '不在服务中的地名' }, bare.exec(bare.session('no-provider'), { callId: 'locate-4' })),
+    mapLocate.execute({ query: '不在服务中的地名' }, bare.exec(await bare.session('no-provider'), { callId: 'locate-4' })),
     /SPATIAL_SERVICE_UNAVAILABLE/,
     'a host without the provider refuses instead of guessing coordinates',
   )
@@ -84,7 +84,7 @@ test('map_locate resolves a known place through the provider and reports unknown
 test('map_fit_view derives the canonical view from a bbox with hand-checked numbers and folds only through an accepted result', async t => {
   const rig = await mapRig()
   t.after(async () => rig.dispose())
-  const session = rig.session('fit')
+  const session = await rig.session('fit')
 
   // Independent hand derivation (documented contract): Web-Mercator projected
   // meters per pixel at zoom z is 40075016.686/(256·2^z) over a canonical
@@ -116,7 +116,7 @@ test('map_fit_view fits a layer extent and the study AOI, and refuses unknown or
   const rig = await mapRig()
   t.after(async () => rig.dispose())
   await rig.ctx.plugin(collabPlugin)
-  const session = rig.session('fit-sources')
+  const session = await rig.session('fit-sources')
 
   const drawCall = rig.call(session, 'draw-1', 'map_draw', {})
   const drawn = await mapDraw.execute({ kind: 'polygon', coordinates: [[116.1, 39.8], [116.4, 39.8], [116.4, 40.0], [116.1, 40.0]], layer_id: 'study-site', name: '研究区' }, rig.exec(session, { callId: 'draw-1' }))
@@ -154,7 +154,7 @@ test('map_fit_view fits a layer extent and the study AOI, and refuses unknown or
 test('map_draw proposes point, line, and polygon layers through the add-layer channel', async t => {
   const rig = await mapRig()
   t.after(async () => rig.dispose())
-  const session = rig.session('draw')
+  const session = await rig.session('draw')
 
   const ring = [[116.1, 39.8], [116.4, 39.8], [116.4, 40.0], [116.1, 40.0]]
   const polyCall = rig.call(session, 'draw-poly', 'map_draw', {})
@@ -189,7 +189,7 @@ test('map_draw proposes point, line, and polygon layers through the add-layer ch
 test('map_draw refuses empty, malformed, out-of-range, oversized, unpaired, and aborted draws without map changes', async t => {
   const rig = await mapRig()
   t.after(async () => rig.dispose())
-  const session = rig.session('draw-negative')
+  const session = await rig.session('draw-negative')
 
   const invalid = [
     [{ kind: 'point', coordinates: [[116.4, 39.9], [116.5, 39.9]] }, /exactly one coordinate pair/],
@@ -228,7 +228,7 @@ test('a natural locate → move → draw → patch workflow replays idempotently
   const rig = await mapRig()
   t.after(async () => rig.dispose())
   await rig.ctx.plugin(collabPlugin)
-  const session = rig.session('flow')
+  const session = await rig.session('flow')
 
   // 已知位置定位后移动视窗
   const moveCall = rig.call(session, 'move-1', 'map_set_view', { center: [116.397, 39.909], zoom: 12 })

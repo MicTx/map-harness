@@ -1,4 +1,5 @@
 /** Keyless, process-isolated diagnostics for the built pre-step listener. */
+import { createMapTestSession } from '../../tests/support/sessions.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -6,7 +7,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SessionId } from '../../../packages/core/session/lib/index.js'
+import SessionStore from '../../../packages/core/session-store/lib/index.js'
+import { SessionId } from '../../../packages/core/session/lib/index.js'
 import { createUserMessage } from '../../../packages/llm/llm/lib/index.js'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
 
@@ -32,7 +34,7 @@ async function fixture(directory, scenario, size = SIZE) {
   await ctx.plugin(host)
   await ctx.plugin(agent, scenario === 'budget' ? { budget: { maxContextBytes: 1_000 } } : {})
 
-  const session = ctx.sessions.create(SessionId('synthetic'))
+  const session = await createMapTestSession(ctx, SessionId('synthetic'))
   session.append('user/message', userMessage('比较合成样区内社区的覆盖范围'), { surfaceOp: 'append' })
   const messages = [pluginMessage('继续当前目标')]
   const decision = { kind: 'enter', messages }
@@ -52,21 +54,21 @@ async function fixture(directory, scenario, size = SIZE) {
     session.append('user/message', message, { surfaceOp: 'append' })
   }
 
-  const live = scenario === 'restore' ? restore(ctx, session) : session
+  const live = scenario === 'restore' ? await restore(ctx, session) : session
   payload.agent.session = live
   return { ctx, session: live, listener, payload, next, prior }
 }
 
-function restore(ctx, session) {
+async function restore(ctx, session) {
   const checkpoint = structuredClone(ctx.sessionProjections.checkpoint(session))
   const events = session.snapshotEvents()
   const id = SessionId('restored')
-  const preparation = ctx.sessions.prepare(id, {
-    seed: events, meta: { ...session.header, id }, inheritedEventCount: session.inheritedEventCount, eventState: 'shared-frozen',
+  const restored = await createMapTestSession(ctx, id, {
+    seed: events, meta: { ...session.header, id }, inheritedEventCount: session.inheritedEventCount,
   })
   const floor = ctx.sessionProjections.restoreFloor(checkpoint)
-  ctx.sessionProjections.hydrate(preparation, checkpoint, events.slice(floor), floor)
-  return preparation
+  ctx.sessionProjections.hydrate(restored, checkpoint, events.slice(floor), floor)
+  return restored
 }
 
 function beforeSample(rig, scenario) {

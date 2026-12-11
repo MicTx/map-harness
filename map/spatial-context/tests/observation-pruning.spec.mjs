@@ -1,8 +1,10 @@
+import { createMapTestSession } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
 import { createToolResultMessage, createUserMessage, ToolCallId } from '../../../packages/llm/llm/lib/index.js'
-import SessionStore, { SessionId } from '../../../packages/core/session/lib/index.js'
+import SessionStore from '../../../packages/core/session-store/lib/index.js'
+import { SessionId } from '../../../packages/core/session/lib/index.js'
 import { imageOffloadProjection } from '../../../packages/compaction/compaction-image-offload/src/projection.ts'
 import { MAP_OBSERVATION_META_KIND, VISUAL_COMPARISON_META_KIND } from '../../map-container/src/index.ts'
 import {
@@ -15,7 +17,7 @@ async function createSessionHarness() {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   ctx.sessions.registerMessageProjection(imageOffloadProjection)
-  const session = await ctx.sessions.create(SessionId(`obs-prune-${Date.now()}-${Math.random()}`))
+  const session = await createMapTestSession(ctx, SessionId(`obs-prune-${Date.now()}-${Math.random()}`))
   return { ctx, session }
 }
 

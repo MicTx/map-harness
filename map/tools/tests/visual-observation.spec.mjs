@@ -24,7 +24,7 @@ import { createBasemapSelection } from '../../layers/src/basemap.ts'
 import { buildMapChangeMeta } from '../../map-container/src/protocol.ts'
 import { mapObserve } from '../src/observation-tools.ts'
 import { mapAddLayer } from '../src/map-tools.ts'
-import { subagentModelSelectionProjectionDefinition } from '@deepseek-ai/dsh-tool-subagent/src/model-selection-state.ts'
+import SubagentModelSelectionConfig from '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
 
 /** A REAL PNG payload through sharp — signature-only fakes never reach pixels. */
 async function realPng(width = 8, height = 4) {
@@ -130,10 +130,8 @@ test('a text-only Session receives bounded analysis from its authorized vision c
   const route = { provider: 'fixture-provider', model: 'vision-model' }
   const rig = await mapRig({ mapConfig: { ...approvedObservation, observation: { ...approvedObservation.observation, vision: route } } })
   t.after(async () => rig.dispose())
-  const session = rig.session('text-vision')
-  const policy = await rig.ctx.sessionProjections.register(subagentModelSelectionProjectionDefinition)
-  t.after(() => policy.dispose())
-  session.append('subagent/model-selection-policy', { allowedModels: [route] })
+  const session = await rig.session('text-vision')
+  await rig.ctx.plugin(SubagentModelSelectionConfig, { enabled: true, allowedModels: [route] })
   const analysisCalls = []
   const childText = JSON.stringify({ summary: 'A visible roof.', observations: ['Roof outline is visible.'], limitations: ['No ground truth.'] })
   let savedInput
@@ -197,10 +195,8 @@ test('invalid delegated analysis is rejected before an observation record is pub
     const route = { provider: 'fixture-provider', model: 'vision-model' }
     const rig = await mapRig({ mapConfig: { ...approvedObservation, observation: { ...approvedObservation.observation, vision: route } } })
     t.after(async () => rig.dispose())
-    const policy = await rig.ctx.sessionProjections.register(subagentModelSelectionProjectionDefinition)
-    t.after(() => policy.dispose())
-    const session = rig.session(`invalid-vision-${text.length}`)
-    session.append('subagent/model-selection-policy', { allowedModels: [route] })
+    const session = await rig.session(`invalid-vision-${text.length}`)
+    await rig.ctx.plugin(SubagentModelSelectionConfig, { enabled: true, allowedModels: [route] })
     let input
     rig.ctx.effect(() => rig.ctx.reflect.provide('llm', {
       listModels: async () => [{ id: 'text-model', inputModalities: ['text'] }],
@@ -235,10 +231,8 @@ test('a text-only Session refuses an unapproved, unverified, or non-durable visi
     const route = { provider: 'fixture-provider', model: 'vision-model' }
     const rig = await mapRig({ mapConfig: { ...approvedObservation, observation: { ...approvedObservation.observation, vision: route } } })
     t.after(async () => rig.dispose())
-    const policy = await rig.ctx.sessionProjections.register(subagentModelSelectionProjectionDefinition)
-    t.after(() => policy.dispose())
-    const session = rig.session(`vision-${scenario}`)
-    if (scenario !== 'not-authorized') session.append('subagent/model-selection-policy', { allowedModels: [route] })
+    const session = await rig.session(`vision-${scenario}`)
+    if (scenario !== 'not-authorized') await rig.ctx.plugin(SubagentModelSelectionConfig, { enabled: true, allowedModels: [route] })
     let saves = 0
     rig.ctx.effect(() => rig.ctx.reflect.provide('llm', {
       listModels: async () => [{ id: 'text-model', inputModalities: ['text'] }],
@@ -291,7 +285,7 @@ test('map_observe refuses without its accepted call and on a stale expected revi
   writeFileSync(join(dir, 'points.geojson'), JSON.stringify(pointCollection()))
   const rig = await mapRig({ cwd: dir })
   t.after(async () => { await rig.dispose(); rmSync(dir, { recursive: true, force: true }) })
-  const session = rig.session('observe-pair')
+  const session = await rig.session('observe-pair')
 
   const addCall = rig.call(session, 'add-1', 'map_add_layer', { path: 'points.geojson', layer_id: 'pts' })
   const added = await mapAddLayer.execute({ path: 'points.geojson', layer_id: 'pts' }, rig.exec(session, { callId: 'add-1' }))
@@ -317,7 +311,7 @@ test('map_observe gates: attachments, vision, then no-client timeout — all bef
   writeFileSync(join(dir, 'points.geojson'), JSON.stringify(pointCollection()))
   const rig = await mapRig({ cwd: dir, mapConfig: { observation: { capturePolicy: 'allow' } } })
   t.after(async () => { await rig.dispose(); rmSync(dir, { recursive: true, force: true }) })
-  const session = rig.session('observe-gates')
+  const session = await rig.session('observe-gates')
   session.append('request/header', { turn: 1, header: { config: { provider: 'p', model: 'vision-model' } } })
 
   const addCall = rig.call(session, 'add-1', 'map_add_layer', { path: 'points.geojson', layer_id: 'pts' })
@@ -354,7 +348,7 @@ test('map_observe gates: attachments, vision, then no-client timeout — all bef
   t.after(async () => rigText.dispose())
   rigText.ctx.effect(() => rigText.ctx.reflect.provide('llm', { listModels: async () => [{ id: 'text-model', inputModalities: ['text'] }] }))
   rigText.ctx.effect(() => rigText.ctx.reflect.provide('attachments', { saveImages: async () => [] }))
-  const textSession = rigText.session('observe-text')
+  const textSession = await rigText.session('observe-text')
   textSession.append('request/header', { turn: 1, header: { config: { provider: 'p', model: 'text-model' } } })
   const textAdd = rigText.call(textSession, 'add-t', 'map_add_layer', { path: 'points.geojson', layer_id: 'pts' })
   const textAdded = await mapAddLayer.execute({ path: 'points.geojson', layer_id: 'pts' }, rigText.exec(textSession, { callId: 'add-t' }))
@@ -376,7 +370,7 @@ test('map_observe gates: attachments, vision, then no-client timeout — all bef
 test('a blocked model catalog is bounded by the request deadline and releases an early claim', async t => {
   const rig = await mapRig({ mapConfig: { observation: { capturePolicy: 'allow' } } })
   t.after(async () => rig.dispose())
-  const session = rig.session('observe-catalog-timeout')
+  const session = await rig.session('observe-catalog-timeout')
   session.append('request/header', { turn: 1, header: { config: { provider: 'p', model: 'vision-model' } } })
   rig.ctx.effect(() => rig.ctx.reflect.provide('attachments', { saveImages: async () => [] }))
   rig.ctx.effect(() => rig.ctx.reflect.provide('llm', { listModels: () => new Promise(() => {}) }))
@@ -404,7 +398,7 @@ test('a blocked model catalog is bounded by the request deadline and releases an
 test('a pre-aborted accepted call releases its parked claim before catalog or attachment work', async t => {
   const rig = await mapRig({ mapConfig: { observation: { capturePolicy: 'allow' } } })
   t.after(async () => rig.dispose())
-  const session = rig.session('observe-pre-aborted')
+  const session = await rig.session('observe-pre-aborted')
   let catalogCalls = 0
   let saveCalls = 0
   rig.ctx.effect(() => rig.ctx.reflect.provide('llm', {
@@ -442,7 +436,7 @@ test('a pre-aborted accepted call releases its parked claim before catalog or at
 test('the turn deadline bounds an observation even when its own capture window is longer', { timeout: 10000 }, async t => {
   const rig = await mapRig({ mapConfig: { observation: { capturePolicy: 'allow' }, interaction: { maxElapsedMs: 1000 } } })
   t.after(async () => rig.dispose())
-  const session = rig.session('observe-turn-deadline')
+  const session = await rig.session('observe-turn-deadline')
   rig.ctx.effect(() => rig.ctx.reflect.provide('attachments', { saveImages: async () => [] }))
   rig.ctx.effect(() => rig.ctx.reflect.provide('llm', { listModels: () => new Promise(() => {}) }))
   rig.call(session, 'observe-turn-deadline', 'map_observe', { timeout_ms: 60000 })
@@ -455,7 +449,7 @@ test('the turn deadline bounds an observation even when its own capture window i
 test('default source policies and the rendered AMap labels do not prevent a complete observation', async t => {
   const rig = await mapRig()
   t.after(async () => rig.dispose())
-  const session = rig.session('observe-default-sources')
+  const session = await rig.session('observe-default-sources')
   const catalog = rig.ctx.get('mapSourceService').catalog
   const label = catalog.descriptorOf('amap-imagery-labels')
   assert.equal(label.screenshot, 'unverified')
@@ -504,7 +498,7 @@ test('default source policies and the rendered AMap labels do not prevent a comp
 test('explicit denial and visible imagery retain their source facts without blocking capture', async t => {
   const rig = await mapRig({ mapConfig: { observation: { capturePolicy: 'deny' } } })
   t.after(async () => rig.dispose())
-  const session = rig.session('observe-policy')
+  const session = await rig.session('observe-policy')
   const imageryArgs = {
     tile_url: 'https://tiles.example.org/{z}/{y}/{x}.png',
     tile_attribution: 'Fixture imagery',
@@ -568,7 +562,7 @@ test('Esri, OSM and AMap sources remain observable without grants', async t => {
     const selection = catalog.selection(id, label)
     assert.equal(selection.ok, true)
     const sessionId = `${id}-${label ?? 'none'}`
-    const target = rig.session(sessionId)
+    const target = await rig.session(sessionId)
     const { buildMapChangeMeta } = await import('../../map-container/src/protocol.ts')
     const select = rig.call(target, `select-${sessionId}`, 'map_set_basemap', {})
     rig.result(target, select, { meta: buildMapChangeMeta(select.seq, 0, { op: 'set-basemap', selection: selection.value }) })
@@ -643,7 +637,7 @@ test('configured Tianditu, custom, and fixed Wayback sources capture without pol
   t.after(() => controller.abort())
   for (const [index, selection] of selections.entries()) {
     assert.equal(selection.ok, true)
-    const session = rig.session(`extended-source-${index}`)
+    const session = await rig.session(`extended-source-${index}`)
     const select = rig.call(session, `select-extended-${index}`, 'map_set_basemap', {})
     rig.result(session, select, { meta: buildMapChangeMeta(select.seq, 0, { op: 'set-basemap', selection: selection.value }) })
     const call = rig.call(session, `observe-extended-${index}`, 'map_observe', { timeout_ms: 1000 })
@@ -677,7 +671,7 @@ test('configured Tianditu, custom, and fixed Wayback sources capture without pol
 test('a source change while capture is in flight cannot publish an attachment', async t => {
   const rig = await mapRig()
   t.after(async () => rig.dispose())
-  const session = rig.session('observe-source-drift')
+  const session = await rig.session('observe-source-drift')
   const source = rig.ctx.get('mapSourceService')
   let replaced = false
   let writes = 0
@@ -718,7 +712,7 @@ test('a source change while capture is in flight cannot publish an attachment', 
 test('replacing the default source service during attachment save prevents publication', async t => {
   const rig = await mapRig()
   t.after(() => rig.dispose())
-  const session = rig.session('observe-default-config-drift')
+  const session = await rig.session('observe-default-config-drift')
   const replacement = createMapSourceService(createMapSourceCatalog({ presets: {
     'amap-imagery-labels': { automatedMapUse: 'allowed' },
   } }, 'unverified', {}))
@@ -748,7 +742,7 @@ test('replacing the default source service during attachment save prevents publi
 test('caller cancellation during a blocked attachment save prevents read and record publication', async t => {
   const rig = await mapRig({ mapConfig: { observation: { capturePolicy: 'allow' } } })
   t.after(async () => rig.dispose())
-  const session = rig.session('observe-save-abort')
+  const session = await rig.session('observe-save-abort')
   rig.ctx.effect(() => rig.ctx.reflect.provide('llm', { listModels: async () => [{ id: 'vision-model', inputModalities: ['image'] }] }))
   let resolveSave
   let savedInput
@@ -785,7 +779,7 @@ test('caller cancellation during a blocked attachment save prevents read and rec
 test('an attachment save blocked past the original request deadline cannot publish a late record', async t => {
   const rig = await mapRig({ mapConfig: { observation: { capturePolicy: 'allow' } } })
   t.after(async () => rig.dispose())
-  const session = rig.session('observe-save-deadline')
+  const session = await rig.session('observe-save-deadline')
   rig.ctx.effect(() => rig.ctx.reflect.provide('llm', { listModels: async () => [{ id: 'vision-model', inputModalities: ['image'] }] }))
   let resolveSave
   let savedInput
@@ -827,7 +821,7 @@ test('an attachment save blocked past the original request deadline cannot publi
 test('caller cancellation during a blocked attachment read prevents late metadata publication', async t => {
   const rig = await mapRig({ mapConfig: { observation: { capturePolicy: 'allow' } } })
   t.after(async () => rig.dispose())
-  const session = rig.session('observe-read-abort')
+  const session = await rig.session('observe-read-abort')
   rig.ctx.effect(() => rig.ctx.reflect.provide('llm', { listModels: async () => [{ id: 'vision-model', inputModalities: ['image'] }] }))
   let savedInput
   let savedRef
@@ -869,7 +863,7 @@ test('caller cancellation during a blocked attachment read prevents late metadat
 test('an attachment read blocked past the original request deadline aborts and ignores late bytes', async t => {
   const rig = await mapRig({ mapConfig: { observation: { capturePolicy: 'allow' } } })
   t.after(async () => rig.dispose())
-  const session = rig.session('observe-read-deadline')
+  const session = await rig.session('observe-read-deadline')
   rig.ctx.effect(() => rig.ctx.reflect.provide('llm', { listModels: async () => [{ id: 'vision-model', inputModalities: ['image'] }] }))
   let savedInput
   let savedRef
@@ -917,7 +911,7 @@ test('attachment readback refuses same-size mutations, media conversion, and ref
   for (const mismatch of ['bytes', 'mediaType', 'dimensions', 'length', 'readLength']) {
     const rig = await mapRig({ mapConfig: { observation: { capturePolicy: 'allow' } } })
     t.after(async () => rig.dispose())
-    const session = rig.session(`observe-storage-${mismatch}`)
+    const session = await rig.session(`observe-storage-${mismatch}`)
     rig.ctx.effect(() => rig.ctx.reflect.provide('llm', { listModels: async () => [{ id: 'vision-model', inputModalities: ['image'] }] }))
     let savedInput
     rig.ctx.effect(() => rig.ctx.reflect.provide('attachments', {
@@ -966,7 +960,7 @@ test('the full loop: claim + submit + attachment + meta fold into latestObservat
   writeFileSync(join(dir, 'points.geojson'), JSON.stringify(pointCollection()))
   const rig = await mapRig({ cwd: dir, mapConfig: { observation: { capturePolicy: 'allow' } } })
   t.after(async () => { await rig.dispose(); rmSync(dir, { recursive: true, force: true }) })
-  const session = rig.session('observe-full')
+  const session = await rig.session('observe-full')
   session.append('request/header', { turn: 1, header: { config: { provider: 'p', model: 'vision-model' } } })
 
   const addCall = rig.call(session, 'add-1', 'map_add_layer', { path: 'points.geojson', layer_id: 'pts' })
@@ -1037,7 +1031,7 @@ test('a declined or timed-out client maps to the authored refusal codes', async 
   writeFileSync(join(dir, 'points.geojson'), JSON.stringify(pointCollection()))
   const rig = await mapRig({ cwd: dir, mapConfig: { observation: { capturePolicy: 'allow' } } })
   t.after(async () => { await rig.dispose(); rmSync(dir, { recursive: true, force: true }) })
-  const session = rig.session('observe-neg')
+  const session = await rig.session('observe-neg')
   session.append('request/header', { turn: 1, header: { config: { provider: 'p', model: 'vision-model' } } })
 
   const addCall = rig.call(session, 'add-1', 'map_add_layer', { path: 'points.geojson', layer_id: 'pts' })

@@ -73,7 +73,7 @@ flowchart TB
 
 ## Quick start
 
-Map Harness runs from a source checkout. It requires Node.js `>=24.9.0`, the pnpm version pinned in `package.json` (`packageManager`), and, on Linux and macOS, a C compiler for the `@deepseek-ai/node-addon-system` native addon.
+Map Harness runs from a source checkout. It requires Node.js `^24.22.3 || >=26.13.1`, the pnpm version pinned in `package.json` (`packageManager`), and, on Linux and macOS, a C compiler for the `@deepseek-ai/node-addon-system` native addon.
 
 ```sh
 pnpm install                       # install workspace dependencies

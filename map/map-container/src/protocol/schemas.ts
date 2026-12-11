@@ -33,6 +33,9 @@ import {
   MAP_META_KIND,
   MAP_META_SCHEMA_VERSION,
   MAP_MUTATION_TOOL_NAMES,
+  SPATIAL_PIPELINE_TOOL_NAME,
+  SPATIAL_PIPELINE_BATCH_META_KIND,
+  SPATIAL_PIPELINE_BATCH_SCHEMA_VERSION,
   MAP_PENDING_TOOL_NAMES,
   MAP_PROJECTION_STATE_VERSION,
   MAX_AOI_RING_POINTS,
@@ -614,6 +617,84 @@ export const mapChangeMetaSchema: z.ZodType<DecodedMapChangeRecord> = z.object({
   }
 })
 
+/** Per-step durable metadata summary stored inside {@link SpatialPipelineBatchMeta}. */
+export interface PipelineBatchStepMeta {
+  readonly id: string
+  readonly tool: string
+  readonly capability: 'read' | 'map-mutation' | 'publish' | 'unsupported'
+  readonly wave: number
+  readonly status: 'succeeded' | 'failed' | 'skipped'
+  readonly durationMs: number
+  readonly meta?: unknown
+  readonly error?: string
+}
+
+/** Durable `tool/result.meta` payload emitted by `spatial_pipeline`. */
+export interface SpatialPipelineBatchMeta {
+  readonly kind: typeof SPATIAL_PIPELINE_BATCH_META_KIND
+  readonly schemaVersion: typeof SPATIAL_PIPELINE_BATCH_SCHEMA_VERSION
+  readonly outerCallSeq?: number
+  readonly atomicity: 'atomic' | 'best-effort'
+  readonly ok: boolean
+  readonly rolledBack: boolean
+  readonly initialRevision: number
+  readonly finalRevision: number
+  readonly steps: readonly PipelineBatchStepMeta[]
+}
+
+/** Decode outcome for one `spatial-pipeline-batch` meta payload. */
+export type DecodedSpatialPipelineBatchMeta =
+  | { readonly status: 'ok'; readonly meta: SpatialPipelineBatchMeta }
+  | { readonly status: 'refused'; readonly code: 'unknown-kind' | 'unknown-schema-version' | 'invalid-meta' }
+
+/** Zod validator for durable `spatial-pipeline-batch` v1 result metadata. */
+export const spatialPipelineBatchMetaSchema: z.ZodType<SpatialPipelineBatchMeta> = z.object({
+  kind: z.literal(SPATIAL_PIPELINE_BATCH_META_KIND),
+  schemaVersion: z.literal(SPATIAL_PIPELINE_BATCH_SCHEMA_VERSION),
+  outerCallSeq: z.number().int().nonnegative().exactOptional(),
+  atomicity: z.enum(['atomic', 'best-effort']),
+  ok: z.boolean(),
+  rolledBack: z.boolean(),
+  initialRevision: z.number().int().nonnegative(),
+  finalRevision: z.number().int().nonnegative(),
+  steps: z.array(z.object({
+    id: z.string().min(1),
+    tool: z.string().min(1),
+    capability: z.enum(['read', 'map-mutation', 'publish', 'unsupported']),
+    wave: z.number().int().nonnegative(),
+    status: z.enum(['succeeded', 'failed', 'skipped']),
+    durationMs: z.number().nonnegative(),
+    meta: z.unknown().exactOptional(),
+    error: z.string().exactOptional(),
+  }).readonly()).readonly(),
+}).readonly()
+
+/**
+ * Decode and validate an untrusted `spatial-pipeline-batch` v1 metadata record.
+ * @param meta - raw `tool/result.meta` payload.
+ * @returns decoded batch metadata or a bounded refusal code.
+ */
+export function decodeSpatialPipelineBatchMeta(meta: unknown): DecodedSpatialPipelineBatchMeta {
+  if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) {
+    return { status: 'refused', code: 'invalid-meta' }
+  }
+  const record = meta as { kind?: unknown; schemaVersion?: unknown }
+  if (record.kind !== SPATIAL_PIPELINE_BATCH_META_KIND) {
+    return { status: 'refused', code: 'unknown-kind' }
+  }
+  if (record.schemaVersion === undefined || typeof record.schemaVersion !== 'number') {
+    return { status: 'refused', code: 'invalid-meta' }
+  }
+  if (record.schemaVersion !== SPATIAL_PIPELINE_BATCH_SCHEMA_VERSION) {
+    return { status: 'refused', code: 'unknown-schema-version' }
+  }
+  const parsed = spatialPipelineBatchMetaSchema.safeParse(meta)
+  if (!parsed.success) {
+    return { status: 'refused', code: 'invalid-meta' }
+  }
+  return { status: 'ok', meta: parsed.data }
+}
+
 /** Persisted projection state schema: validates cache rows and restore seeds. */
 export const mapProjectionStateSchema = z.object({
   interaction: mapInteractionStateSchema,
@@ -630,7 +711,7 @@ export const mapProjectionStateSchema = z.object({
   pendingCalls: z.array(z.object({
     callId: z.string().min(1),
     callSeq: z.number().int().nonnegative(),
-    name: z.enum([...MAP_MUTATION_TOOL_NAMES, ...MAP_PENDING_TOOL_NAMES]),
+    name: z.enum([...MAP_MUTATION_TOOL_NAMES, ...MAP_PENDING_TOOL_NAMES, SPATIAL_PIPELINE_TOOL_NAME]),
   }).strict()).max(MAX_PENDING_MAP_CALLS),
   diagnostics: z.array(z.object({
     seq: z.number().int().nonnegative(),

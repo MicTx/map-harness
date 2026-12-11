@@ -25,7 +25,7 @@ test('imagery tabs and admitted Wayback selection remain reachable at 390px', { 
     resolve: { alias: [
       // The real shell compiles primitive module CSS into the loader's deferred
       // stylesheets; a direct-import page needs the same styles from source.
-      { find: /^@deepseek-ai\/dsh-client-ui-primitives$/, replacement: new URL('../../../packages/client/ui-primitives/src/index.ts', import.meta.url).pathname },
+      { find: /^@deepseek-ai\/dsh-client-ui-primitives\/client$/, replacement: new URL('../../../packages/client/ui-primitives/src/client/index.ts', import.meta.url).pathname },
       { find: 'react-dom/client', replacement: webRequire.resolve('react-dom/client') },
     ] },
     server: { middlewareMode: true, hmr: { port: hmrPort } },

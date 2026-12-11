@@ -15,26 +15,26 @@
   en: 127ea90553cb6af7
   zh: 7b1c5aec8558c684
 /deepseek-harness-desktop/application-overview:
-  en: 3385e7cfd14a8caf
-  zh: e03a1152e0d497fb
+  en: 8bd19293501e9136
+  zh: 185311f99faf14c3
 /deepseek-harness-desktop/terminal-command:
-  en: 5f2d25a1d8472647
-  zh: 2acb5c5d7d1917e2
+  en: 988bf8bb84cf7c9a
+  zh: 28cefc949c7f52ce
 /deepseek-harness-desktop/closing-the-window-and-quitting:
   en: bb35a022c37955c9
   zh: ab2ef22d398d83a0
 /deepseek-harness-desktop/key-technical-decisions:
-  en: 5410c9cb2200141f
-  zh: f186238cdad9b552
+  en: 1c411be0cbe05262
+  zh: c3bbed8328451331
 /deepseek-harness-desktop/key-technical-decisions/bundled-workspace-dependencies:
-  en: cdaf0a5950b1660b
-  zh: 99e5cf15adfdb0b2
+  en: 287960c94f089bb4
+  zh: 24b6e329a0a3f546
 /deepseek-harness-desktop/bundled-command-runtime:
   en: 372297005b57a08b
   zh: 074a635ac17e4362
 /deepseek-harness-desktop/installation-ownership:
-  en: 575d82acb5d61018
-  zh: b1064786f63863f7
+  en: b9eff63ca25bb96d
+  zh: 50feb6af9cb8c54d
 /deepseek-harness-desktop/installation-ownership/runtime-and-plugin-activation:
   en: ab0dd4d1911ceb70
   zh: ba440263af5ab84c
@@ -42,8 +42,8 @@
   en: 98cf848762482d48
   zh: 74f9100a39ec8c2f
 /deepseek-harness-desktop/develop:
-  en: faf7676ba18bbf2f
-  zh: f1d7b75ad348c548
+  en: 3918667164e0f93e
+  zh: 2e5c2f8de9e715ee
 /deepseek-harness-desktop/develop/startup-onboarding:
   en: 67dc7ef3e293236a
   zh: 1b224db684a2d1d7
@@ -54,20 +54,20 @@
   en: 7200a35dbed997c3
   zh: 511d6961530757f1
 /deepseek-harness-desktop/windows-installer-interface:
-  en: 3a70021830865253
-  zh: 0467be8b505446cb
+  en: 80f8f18b571864b6
+  zh: 45af1d593b7e1b64
 /deepseek-harness-desktop/updates:
-  en: 8b0b9efeb83727ef
-  zh: 5ee95de48ceab392
+  en: 67f615edb169c8c9
+  zh: a03f706c65005486
 /deepseek-harness-desktop/updates/local-desktop-settings:
-  en: 6b2dde676482e397
-  zh: 11c1184a1c58faa8
+  en: 8994fe2c705e45b3
+  zh: 5f4120c75c7afeaa
 /deepseek-harness-desktop/updates/mandatory-update-policy:
-  en: 182a9c6705213e13
-  zh: 681762f83490f4c6
+  en: 27992faa0c2fc30b
+  zh: d0fcf60a3c776553
 /deepseek-harness-desktop/updates/local-updater-qualification:
-  en: f79b2042219a788f
-  zh: 5321c68d02c3418c
+  en: 44f31fab08e89b93
+  zh: c598ab8813fbf8ef
 /deepseek-harness-desktop/low-level-development-overrides:
   en: 8264b135871e8978
   zh: 0939aafb1b2961fc

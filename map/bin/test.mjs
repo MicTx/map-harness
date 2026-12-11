@@ -63,6 +63,7 @@ const suites = [
   packageSuite('spatial-observability package tests (contract/sanitize/instrument/health/faults/correlation)', 'spatial-observability'),
   packageSuite('spatial-connect package tests (contract/postgres/objectstore/cog/service/live)', 'spatial-connect'),
   packageSuite('spatial-python package tests (worker/isolation/degradation)', 'spatial-python'),
+  packageSuite('tool-runtime package tests (packs/search/activation/pipeline/mcp-bridge)', 'tool-runtime'),
   packageSuite('map-tools package tests', 'tools'),
   packageSuite('arcgis-mcp package tests (incl. provider lifecycle)', 'arcgis-mcp'),
   packageSuite('ui-settings-lbs package tests (controller/form credentials)', 'ui-settings-lbs'),

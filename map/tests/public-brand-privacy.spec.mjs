@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
-import { assertCommunityEnvironment, assertPublicBuild, assertPublicSources, recordPublicBuild as sealPublicBuild } from '../bin/public-release-privacy.mjs'
+import { assertCommunityEnvironment, assertPublicBuild, assertPublicSources, isPrivate, recordPublicBuild as sealPublicBuild } from '../bin/public-release-privacy.mjs'
 import { publicReleaseInputs } from '../bin/pack-runtime.mjs'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -28,6 +28,21 @@ function fixture(t) {
   }
   return { root, files }
 }
+
+test('the Shiki Log grammar can ship while source maps and other log paths stay private', () => {
+  const chunk = 'packages/client/ui-primitives/lib/client.log.js'
+  assert.equal(isPrivate(chunk), false)
+  assert.equal(isPrivate(`${chunk}.map`), true)
+  assert.equal(isPrivate(`${chunk}.gz`), true)
+  assert.equal(isPrivate('packages/client/ui-primitives/lib/host.log'), true)
+  assert.equal(isPrivate(`.spec/${chunk}`), true)
+  assert.equal(isPrivate('packages/client/connection/lib/client.log.js'), true)
+})
+
+test('QQ gateway payload fixtures stay private while the adapter source can ship', () => {
+  assert.equal(isPrivate('vendor/im/adapter-qq/tests/fixtures/group-at-message.json'), true)
+  assert.equal(isPrivate('vendor/im/adapter-qq/src/index.ts'), false)
+})
 
 test('community environment rejects private identity without echoing it', () => {
   assert.doesNotThrow(() => assertCommunityEnvironment(PUBLIC_ENV))

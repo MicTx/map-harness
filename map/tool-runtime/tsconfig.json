@@ -1,0 +1,25 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    { "path": "../../vendor/cordis" },
+    { "path": "../../vendor/schemastery" },
+    { "path": "../../packages/core/tools" },
+    { "path": "../../packages/core/tool-registry-native" },
+    { "path": "../../packages/core/system-prompt" },
+    { "path": "../../packages/core/session" },
+    { "path": "../../packages/session/session-projection" },
+    { "path": "../../packages/llm/llm" },
+    { "path": "../../packages/mcp/mcp-client" },
+    { "path": "../../packages/util/values" },
+    { "path": "../../packages/core/agent" },
+    { "path": "../../packages/core/scope" },
+    { "path": "../../packages/util/brand" }
+  ]
+}

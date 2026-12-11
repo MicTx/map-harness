@@ -5,10 +5,12 @@
  * fresh state (the HMR-safety contract every registry owes), and sibling
  * sessions stay isolated because the fold keys on the Session.
  */
+import { createMapTestSession } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SessionId } from '../../../packages/core/session/lib/index.js'
+import SessionStore from '../../../packages/core/session-store/lib/index.js'
+import { SessionId } from '../../../packages/core/session/lib/index.js'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
 import { createToolResultMessage } from '../../../packages/llm/llm/lib/index.js'
 import * as mapContainerPlugin from '../src/plugin.ts'
@@ -45,7 +47,7 @@ test('the plugin provides the ctx.map read face and registers the mapContainer p
     assert.equal(typeof ctx.map.stateOf, 'function', 'ctx.map must be provided')
     assert.equal(typeof ctx.map.pendingCallOf, 'function')
 
-    const session = ctx.sessions.create(SessionId('plugin-mount'))
+    const session = await createMapTestSession(ctx, SessionId('plugin-mount'))
     const projected = ctx.sessionProjections.stateOf(session, 'mapContainer')
     assert.ok(projected !== undefined, 'the mapContainer projection unit must be registered')
     assert.equal(projected.mode, 'map')
@@ -119,7 +121,7 @@ test('the read face resolves the accepted tool/call pairing for commit meta', as
   const ctx = await projectionContext()
   const fiber = await ctx.plugin(mapContainerPlugin)
   try {
-    const session = ctx.sessions.create(SessionId('plugin-pending'))
+    const session = await createMapTestSession(ctx, SessionId('plugin-pending'))
     const call = session.append('tool/call', { turn: 1, step: 1, callId: 'pair-1', name: 'map_set_view', arguments: JSON.stringify({ center: [1, 2] }) })
     assert.deepEqual(ctx.map.pendingCallOf(session, 'pair-1'), { callId: 'pair-1', callSeq: call.seq, name: 'map_set_view' })
     assert.equal(ctx.map.pendingCallOf(session, 'missing'), undefined)
@@ -132,7 +134,7 @@ test('the read face resolves the accepted tool/call pairing for commit meta', as
 test('unmount removes the service, and a reload mounts a fresh read face', async () => {
   const ctx = await projectionContext()
   const fiber = await ctx.plugin(mapContainerPlugin)
-  const session = ctx.sessions.create(SessionId('reload-session'))
+  const session = await createMapTestSession(ctx, SessionId('reload-session'))
   await fiber.dispose()
   assert.equal(ctx.get('map'), undefined, 'ctx.map must leave with the plugin fiber')
 
@@ -146,8 +148,8 @@ test('sibling sessions fold independently through the same unit', async () => {
   const ctx = await projectionContext()
   const fiber = await ctx.plugin(mapContainerPlugin)
   try {
-    const a = ctx.sessions.create(SessionId('session-a'))
-    const b = ctx.sessions.create(SessionId('session-b'))
+    const a = await createMapTestSession(ctx, SessionId('session-a'))
+    const b = await createMapTestSession(ctx, SessionId('session-b'))
     for (const session of [a, b]) {
       const call = session.append('tool/call', { turn: 1, step: 1, callId: `mode-${session.id}`, name: 'map_set_mode', arguments: JSON.stringify({ mode: 'scene' }) })
       session.append('tool/result', {

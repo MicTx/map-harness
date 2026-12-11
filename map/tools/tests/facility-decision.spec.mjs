@@ -50,7 +50,7 @@ async function environment(t) {
     await rig.ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'none' })
   }
   await mount()
-  const session = rig.session('facility-decision')
+  const session = await rig.session('facility-decision')
   writer = await rig.ctx.sessionPersistence.create(session.header)
   let calls = 0
   async function invoke(tool, args, { signal } = {}) {

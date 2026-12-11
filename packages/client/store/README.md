@@ -8,9 +8,9 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-React-free observable and snapshot-store primitives for Client controllers and renderer adapters. The package owns synchronous and animation-frame publication, Immer-backed updates, shallow equality, and optional browser persistence; `@deepseek-ai/dsh-client-ui-renderer` constructs React hooks.
+React-free observable and snapshot-store primitives shared by Client controllers and renderer adapters. The package owns synchronous and animation-frame publication, Immer-backed updates, shallow equality that recognizes Maps and Sets from any JavaScript realm, and optional browser persistence; React hook construction remains in `@deepseek-ai/dsh-client-ui-renderer`. Use it when Client state must publish stable snapshots without depending on React.
 
-The Client composition provides `ctx.browserStorage` for browser-local persistence. An empty namespace preserves stock keys; a nonempty namespace isolates keys and does not migrate stock data. Standalone trees without a provider receive an independent stock adapter. Storage failures propagate to the operation owner, and subscribers receive external changes until they dispose their listener; local writes do not notify them.
+Use `ctx.browserStorage` for instance-local persistence. Empty namespaces preserve stock keys. Nonempty namespaces isolate their keys. Standalone trees receive a stock adapter. Subscriptions report external changes until disposal.
 
 ## Table of Contents
 

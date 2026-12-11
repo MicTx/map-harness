@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt from '../../../packages/core/system-prompt/lib/index.js'
 import ToolRuntime from '../../../packages/core/tools/lib/index.js'
-import * as nativeToolExecutor from '../../../packages/core/tool-executor-native/lib/index.js'
+import * as nativeToolExecutor from '../../../packages/core/tool-registry-native/lib/index.js'
 import { executeModelToolFixture } from '../../../packages/test-support/tool-testkit/lib/index.js'
 import { ToolCallId } from '../../../packages/llm/llm/lib/index.js'
 import { mapRig, pointCollection } from '../../map-container/tests/map-rig.mjs'
@@ -163,7 +163,7 @@ test('real MCP transport lists the fixed schemas and returns foldable versioned 
       )
     }
 
-    const session = rig.session('session-a')
+    const session = await rig.session('session-a')
     const call = rig.call(session, 'call-add', 'map_add_layer', { path: 'point.geojson', layer_id: 'point' })
     const added = await runtime.service.callTool(
       'map_add_layer',
@@ -201,7 +201,7 @@ test('MCP imagery calls blend by default and preserve explicit recent settings',
     const actual = rig.ctx.get('mapSourceService')
     const face = { ...actual, async waybackRelease() { return source } }
     for (const [name, extra, expected] of [['default', {}, 0.5], ['explicit', { recent_opacity: 1 }, 1]]) {
-      const session = rig.session(`mcp-imagery-${name}`)
+      const session = await rig.session(`mcp-imagery-${name}`)
       const args = { early_release_id: 10, early_visible: true, ...extra }
       const call = rig.call(session, name, 'map_set_imagery', args)
       const exec = { ...rig.exec(session, { callId: name }), agent: { ctx: { get: key => key === 'mapSourceService' ? face : rig.ctx.get(key) }, session } }
@@ -244,8 +244,8 @@ test('trusted ToolExecution binds concurrent calls to separate sessions', async 
   const rig = await mapRig({ cwd: dir })
   const runtime = await createArcgisMcpRuntime()
   try {
-    const a = rig.session('session-a')
-    const b = rig.session('session-b')
+    const a = await rig.session('session-a')
+    const b = await rig.session('session-b')
     const callA = rig.call(a, 'bind-view', 'map_set_view', { center: [116.4, 39.9], zoom: 9 })
     const callB = rig.call(b, 'bind-mode', 'map_set_mode', { mode: 'scene' })
     const [viewed, moded] = await Promise.all([
@@ -273,7 +273,7 @@ test('schema errors, unknown tools, missing sessions, escapes, and cancellation 
   const rig = await mapRig({ cwd: workspace })
   const runtime = await createArcgisMcpRuntime()
   try {
-    const session = rig.session('session-safe')
+    const session = await rig.session('session-safe')
     const exec = rig.exec(session)
     await assertMcpFailure(
       runtime.service.callTool('map_set_mode', { mode: 'scene', sessionId: 'session-other' }, exec),
@@ -323,7 +323,7 @@ test('direct service calls without an accepted tool/call cannot bypass the sessi
   const rig = await mapRig({ cwd: dir })
   const runtime = await createArcgisMcpRuntime()
   try {
-    const session = rig.session('session-direct')
+    const session = await rig.session('session-direct')
     // No tool/call was appended: the handler must refuse to propose a change.
     await assertMcpFailure(
       runtime.service.callTool('map_set_view', { center: [5, 6], zoom: 3 }, rig.exec(session, { callId: 'unlogged' })),
@@ -348,7 +348,7 @@ test('ToolRuntime Native content and spatial meta come from one canonical result
     await rig.ctx.plugin(ToolRuntime)
     await rig.ctx.plugin(nativeToolExecutor)
     for (const tool of createSpatialMcpToolDefinitions(rig.ctx, runtime.service)) rig.ctx.tools.register(tool)
-    const session = rig.session('session-runtime')
+    const session = await rig.session('session-runtime')
     const callId = ToolCallId('mcp-add')
     const args = { path: 'point.geojson', layer_id: 'point' }
     // The agent loop appends the call event before dispatching the body.
@@ -394,7 +394,7 @@ test('runtime disposal is idempotent and rejects later calls', async () => {
   const runtime = await createArcgisMcpRuntime()
   await runtime.dispose()
   await runtime.dispose()
-  const session = rig.session('session-disposed')
+  const session = await rig.session('session-disposed')
   await assert.rejects(
     runtime.service.callTool('map_get_state', {}, rig.exec(session)),
     /disposed/i,
@@ -415,7 +415,7 @@ test('geo tools dispatch through the real MCP transport with the legacy path sem
   const rig = await mapRig({ cwd: dir })
   const runtime = await createArcgisMcpRuntime()
   try {
-    const session = rig.session('session-geo')
+    const session = await rig.session('session-geo')
     const exec = rig.exec(session)
     const direct = await geoArea.execute({ path: 'square.geojson' }, exec)
     const call = rig.call(session, 'geo-area', 'geo_area', { path: 'square.geojson' })
@@ -462,7 +462,7 @@ test('structured geo errors keep stable codes and cancellation through MCP', asy
   const rig = await mapRig({ cwd: workspace })
   const runtime = await createArcgisMcpRuntime()
   try {
-    const session = rig.session('session-geo-errors')
+    const session = await rig.session('session-geo-errors')
     const exec = rig.exec(session)
     await assertMcpFailure(
       runtime.service.callTool('geo_area', { path: 'square.geojson', crs: 'EPSG:9999' }, exec),
@@ -502,7 +502,7 @@ test('geo analysis meta with unknown versions stays read-only in the session pro
   const rig = await mapRig({ cwd: dir })
   const runtime = await createArcgisMcpRuntime()
   try {
-    const session = rig.session('session-replay')
+    const session = await rig.session('session-replay')
     const exec = rig.exec(session)
     const call = rig.call(session, 'geo-area-2', 'geo_area', { path: 'square.geojson' })
     const result = await runtime.service.callTool('geo_area', { path: 'square.geojson' }, exec)
@@ -529,7 +529,7 @@ test('the SDK dispatch entry refuses a revoked resource through the same MCP cal
   await rig.ctx.plugin(spatialCatalogPlugin, { root: join(dir, 'store') })
   const runtime = await createArcgisMcpRuntime()
   try {
-    const session = rig.session('session-sdk')
+    const session = await rig.session('session-sdk')
     const regCall = rig.call(session, 'sdk-reg', 'catalog_register', { path: 'point.geojson', name: 'points' })
     const registered = await runtime.service.callTool(
       'catalog_register', { path: 'point.geojson', name: 'points' }, rig.exec(session, { callId: 'sdk-reg' }),
@@ -591,7 +591,7 @@ test('map_observe through the MCP route shares the same pairing and capture sema
   const rig = await mapRig({ cwd: dir, mapConfig: { observation: { capturePolicy: 'allow' }, sources: { presets: { 'esri-world-imagery': { screenshot: 'allowed' }, 'amap-imagery-labels': { screenshot: 'allowed' } } } } })
   const runtime = await createArcgisMcpRuntime()
   try {
-    const session = rig.session('observe-mcp')
+    const session = await rig.session('observe-mcp')
     session.append('request/header', { turn: 1, header: { config: { provider: 'p', model: 'vision-model' } } })
     const addCall = rig.call(session, 'add-1', 'map_add_layer', { path: 'point.geojson', layer_id: 'point' })
     const added = await runtime.service.callTool('map_add_layer', { path: 'point.geojson', layer_id: 'point' }, rig.exec(session, { callId: 'add-1' }))
@@ -669,7 +669,7 @@ test('MCP error results attach structured _meta.error and preserve SpatialError 
   const rig = await mapRig({ cwd: dir })
   const runtime = await createArcgisMcpRuntime()
   try {
-    const session = rig.session('error-meta')
+    const session = await rig.session('error-meta')
     const raw = await runtime.service.callTool('geo_area', { path: 'square.geojson', crs: 'EPSG:9999' }, rig.exec(session))
     assert.equal(raw.isError, true)
     assert.equal(raw._meta?.error?.name, 'SpatialError')

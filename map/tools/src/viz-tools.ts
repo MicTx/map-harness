@@ -46,6 +46,7 @@ import { buildVizStyleMeta } from './viz-meta.ts'
 import { SpatialError } from './spatial-errors.ts'
 import { serviceOf } from './service-context.ts'
 import { renderJson, round6 } from './output.ts'
+import { resolveExecutionMapState, resolvePendingMapMutation, shadowExecutionOverrides } from './shadow-execution.ts'
 import { distance as turfDistance } from '@turf/turf'
 
 /** The bounded read cap for one resolved resource (same budget as registration). */
@@ -87,15 +88,10 @@ function requirePendingVizMutation(
   session: NonNullable<ToolRunContext['agent']>['session'],
   name: 'viz_classify' | 'viz_compare',
 ): MapPendingCall {
-  exec.signal.throwIfAborted()
-  const pending = service.pendingCallOf(session, exec.callId)
-  if (pending === undefined) {
-    throw new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', 'viz mutation requires its accepted tool/call in the session log before execution')
-  }
-  if (pending.name !== name) {
-    throw new SpatialError('INVALID_ARGUMENT', `session call ${exec.callId} is paired with tool ${pending.name}, not ${name}`)
-  }
-  return pending
+  return resolvePendingMapMutation(exec, service, session, name, {
+    missingError: () => new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', 'viz mutation requires its accepted tool/call in the session log before execution'),
+    mismatchError: actual => new SpatialError('INVALID_ARGUMENT', `session call ${exec.callId} is paired with tool ${actual}, not ${name}`),
+  })
 }
 
 /** The resolved style inputs the raw tool arguments always fully determine. */
@@ -308,7 +304,7 @@ async function requireLayer(
   session: NonNullable<ToolRunContext['agent']>['session'],
   layerId: string,
 ): Promise<MapProjectedLayer & { data: GeoJsonFeatureCollection }> {
-  const layer = service.stateOf(session).layers.find(candidate => candidate.id === layerId)
+  const layer = resolveExecutionMapState(exec, service, session).layers.find(candidate => candidate.id === layerId)
   if (layer === undefined) {
     throw new SpatialError('INVALID_ARGUMENT', `unknown layer ${layerId}; map_get_state lists the loaded layers`)
   }
@@ -456,7 +452,7 @@ function classifyResult(options: {
   const service = mapServiceOf(exec)
   const pending = requirePendingVizMutation(exec, service, session, name)
   exec.signal.throwIfAborted()
-  const state = service.stateOf(session)
+  const state = resolveExecutionMapState(exec, service, session)
   const change = {
     op: 'set-style' as const,
     styles: layers.map(({ layer, style }) => ({ layerId: layer.id, style })),
@@ -690,7 +686,10 @@ export const vizAggregate = defineTool({
 
     const session = sessionOf(exec)
     const catalog = catalogServiceOf(exec)
-    const pending = requirePendingPublish(exec, catalog, session as Parameters<typeof requirePendingPublish>[2], 'viz_aggregate')
+    const shadowOverride = exec.parent === undefined ? shadowExecutionOverrides.get(exec) : undefined
+    const pending = shadowOverride !== undefined && shadowOverride.pendingCall.name === 'viz_aggregate'
+      ? { callId: shadowOverride.pendingCall.callId, callSeq: shadowOverride.pendingCall.callSeq, name: 'viz_aggregate' as const }
+      : requirePendingPublish(exec, catalog, session as Parameters<typeof requirePendingPublish>[2], 'viz_aggregate')
     const resolved = await catalog.resolve({ ref: resourceRef, authorization: catalog.deploymentDomain() })
 
     const aggregateParams: GridAggregateParams = {
@@ -762,7 +761,7 @@ export const vizAggregate = defineTool({
       style,
     }
     const service = mapServiceOf(exec)
-    const state = service.stateOf(session)
+    const state = resolveExecutionMapState(exec, service, session)
     const change = { op: 'add-layer', layer } as const
     const targetRevision = validateMapChangeCandidate(state, change)
     const meta: JsonValue = JSON.parse(JSON.stringify(buildMapChangeMeta(pending.callSeq, targetRevision, change)))

@@ -35,7 +35,7 @@ async function chainRig(label) {
       writeFileSync(join(dir, name), bytes)
       return name
     },
-    catalog: rig.ctx.get('spatialCatalog').forSession(rig.session(label).id),
+    catalog: rig.ctx.get('spatialCatalog').forSession((await rig.session(label)).id),
     async dispose() {
       await rig.dispose()
       rmSync(dir, { recursive: true, force: true })
@@ -55,7 +55,7 @@ test('the full chain: import CSV → register → resolve → map_add_layer ref'
   const chain = await chainRig('full')
   try {
     const path = chain.put('points.csv', utf8(CSV))
-    const session = chain.rig.session('full')
+    const session = await chain.rig.session('full')
     const call = chain.rig.call(session, 'c-import', 'data_import', { path, name: 'points' })
     const imported = await dataImport.execute({ path, name: 'points' }, chain.rig.exec(session, { callId: 'c-import' }))
     chain.rig.result(session, call, { meta: imported.meta })
@@ -89,7 +89,7 @@ test('an ambiguous CSV stops at needs_confirmation with zero catalog rows, then 
   const chain = await chainRig('confirm')
   try {
     const path = chain.put('xy.csv', utf8(AMBIGUOUS_CSV))
-    const session = chain.rig.session('confirm')
+    const session = await chain.rig.session('confirm')
     const gateCall = chain.rig.call(session, 'c-gate', 'data_import', { path })
     const gated = await dataImport.execute({ path }, chain.rig.exec(session, { callId: 'c-gate' }))
     chain.rig.result(session, gateCall, { text: 'needs confirmation' })
@@ -125,7 +125,7 @@ test('the two new error codes surface through the tool', async () => {
   const chain = await chainRig('codes')
   try {
     const csvPath = chain.put('notkml.kml', utf8(CSV))
-    const session = chain.rig.session('codes')
+    const session = await chain.rig.session('codes')
     chain.rig.call(session, 'c-fmt', 'data_import', { path: csvPath })
     await assert.rejects(
       dataImport.execute({ path: csvPath }, chain.rig.exec(session, { callId: 'c-fmt' })),
@@ -146,7 +146,7 @@ test('re-importing one name with changed content publishes the next version', as
   const chain = await chainRig('version')
   try {
     const path = chain.put('v.csv', utf8('lon,lat\n116.4,39.9\n'))
-    const session = chain.rig.session('version')
+    const session = await chain.rig.session('version')
     chain.rig.call(session, 'c-v1', 'data_import', { path, name: 'series' })
     const first = await dataImport.execute({ path, name: 'series' }, chain.rig.exec(session, { callId: 'c-v1' }))
     assert.match(first.resource.ref, /@v1$/)
@@ -164,7 +164,7 @@ test('re-importing one name with changed content publishes the next version', as
 test('a failing import leaves zero catalog residue', async () => {
   const chain = await chainRig('residue')
   try {
-    const session = chain.rig.session('residue')
+    const session = await chain.rig.session('residue')
     const badZip = chain.put('broken.zip', utf8('this is not a zip at all'))
     chain.rig.call(session, 'c-bad', 'data_import', { path: badZip })
     await assert.rejects(
@@ -182,7 +182,7 @@ test('retry_of returns the original publication; unknown seq refuses; authorizat
   const chain = await chainRig('retry')
   try {
     const path = chain.put('r.csv', utf8(CSV))
-    const session = chain.rig.session('retry')
+    const session = await chain.rig.session('retry')
     const firstCall = chain.rig.call(session, 'c-r1', 'data_import', { path, name: 'retry-series' })
     const first = await dataImport.execute({ path, name: 'retry-series' }, chain.rig.exec(session, { callId: 'c-r1' }))
     chain.rig.result(session, firstCall, { meta: first.meta })
@@ -220,7 +220,7 @@ test('a shapefile rides the same chain through its CRS confirmation', async () =
       fields: [{ name: 'name', type: 'C', length: 8 }],
       rows: [['first'], ['second']],
     }))
-    const session = chain.rig.session('shp')
+    const session = await chain.rig.session('shp')
     chain.rig.call(session, 'c-s1', 'data_import', { path, name: 'shp' })
     const gate = await dataImport.execute({ path, name: 'shp' }, chain.rig.exec(session, { callId: 'c-s1' }))
     assert.equal(gate.status, 'needs_confirmation')
@@ -244,7 +244,7 @@ test('a shapefile rides the same chain through its CRS confirmation', async () =
 test('CSV-only parameters refuse on other formats; catalog_register keeps its verbatim-copy path', async () => {
   const chain = await chainRig('mutex')
   try {
-    const session = chain.rig.session('mutex')
+    const session = await chain.rig.session('mutex')
     const geojson = { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [116.4, 39.9] }, properties: { name: 'first' } }] }
     const geojsonPath = chain.put('p.geojson', utf8(JSON.stringify(geojson)))
     chain.rig.call(session, 'c-m1', 'data_import', { path: geojsonPath, encoding: 'gbk' })

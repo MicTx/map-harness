@@ -4,8 +4,8 @@
  * @module @map-harness/map-container/client/panel/ProposalAndChangeSection
  */
 import { useState, type ReactNode } from 'react'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, Input, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { Button, Input, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MapImageUrl } from '../face.ts'
 import type { PanelRowFace } from '../panel-view.ts'
 import { ProposalSource } from '../ProposalSource.tsx'

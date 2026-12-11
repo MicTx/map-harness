@@ -5,6 +5,7 @@
  * the shipped host. No model image is sent until the spec authority decision,
  * explicit opt-in, model and budget all agree.
  */
+import { createMapTestSession } from '../../tests/support/sessions.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -14,7 +15,8 @@ import { parseEnv } from 'node:util'
 import { spawn } from 'node:child_process'
 import sharp from 'sharp'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SessionId } from '../../../packages/core/session/lib/index.js'
+import SessionStore from '../../../packages/core/session-store/lib/index.js'
+import { SessionId } from '../../../packages/core/session/lib/index.js'
 import * as JsonlSessionPersistence from '../../../packages/session/session-persistence-jsonl/lib/index.js'
 import { createMessage } from '../../../packages/llm/llm/lib/index.js'
 import { PUBLIC_BASE_URL, requestModelListing } from '../../../packages/llm/llm-deepseek/lib/index.js'
@@ -136,7 +138,7 @@ export async function seedVisualChangePair(home, workspace, sessionId) {
     sources: { presets: { 'esri-world-imagery': { automatedMapUse: 'allowed' }, 'esri-wayback': { automatedMapUse: 'allowed', screenshot: 'allowed' } } },
   } })
   try {
-    const session = rig.session(sessionId)
+    const session = await rig.session(sessionId)
     session.append('session/title', { title, messageSeqs: [], source: { kind: 'user' } })
     session.append('turn/start', { turn: 1 })
     session.append('step/start', { turn: 1, step: 1 })
@@ -180,7 +182,7 @@ export async function seedVisualChangePair(home, workspace, sessionId) {
       writeFileSync(join(directory, digest), bytes)
     }
     const events = session.snapshotEvents()
-    const persisted = storage.sessions.create(SessionId(sessionId), { meta: { cwd: workspace, agentPreset: 'map-analyst' } })
+    const persisted = await createMapTestSession(storage, SessionId(sessionId), { meta: { cwd: workspace, agentPreset: 'map-analyst' } })
     const handle = await storage.sessionPersistence.create(persisted.header)
     await handle.append(events)
     await handle.close()

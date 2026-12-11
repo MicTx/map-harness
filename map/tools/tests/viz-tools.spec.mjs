@@ -58,7 +58,7 @@ async function vizRig(label) {
     async register(name, collection, sessionId = 'viz') {
       const path = join(dir, `${name}.geojson`)
       writeFileSync(path, JSON.stringify(collection))
-      const session = rig.session(sessionId)
+      const session = await rig.session(sessionId)
       rig.call(session, `reg-${name}`, 'catalog_register', { path, name })
       return catalogRegister.execute({ path, name }, rig.exec(session, { callId: `reg-${name}` }))
     },
@@ -80,7 +80,7 @@ test('viz_create_style computes real breaks from the frozen resource and publish
   const env = await vizRig('create')
   try {
     const { resource } = await env.register('grid', scoredCollection())
-    const session = env.rig.session('viz')
+    const session = await env.rig.session('viz')
     const call = env.rig.call(session, 'vs-1', 'viz_create_style', { resource_ref: resource.ref, ...env.styleArgs })
     const result = await vizCreateStyle.execute(
       { resource_ref: resource.ref, ...env.styleArgs },
@@ -120,7 +120,7 @@ test('rates classify the ratio; manual breaks cite their statistic source and re
   const env = await vizRig('rate')
   try {
     const { resource } = await env.register('grid', scoredCollection())
-    const session = env.rig.session('viz')
+    const session = await env.rig.session('viz')
     const args = { resource_ref: resource.ref, field: 'score', unit: '人/hm²', measure: 'rate', denominator_field: 'population', class_count: 2 }
     env.rig.call(session, 'vr-1', 'viz_create_style', args)
     const result = await vizCreateStyle.execute(args, env.rig.exec(session, { callId: 'vr-1' }))
@@ -159,7 +159,7 @@ test('viz_classify styles a loaded layer from its own data and the set-style cha
   const env = await vizRig('classify')
   try {
     const registered = await env.register('grid', scoredCollection())
-    const session = env.rig.session('viz')
+    const session = await env.rig.session('viz')
     const added = await env.addLayer('zones', registered.resource.ref, session)
     assert.equal(added.layer.id, 'zones')
 
@@ -198,7 +198,7 @@ test('viz_classify refuses unknown layers, constant fields, and missing time bin
   const env = await vizRig('classify-bad')
   try {
     const registered = await env.register('grid', scoredCollection())
-    const session = env.rig.session('viz')
+    const session = await env.rig.session('viz')
     await env.addLayer('zones', registered.resource.ref, session)
 
     const ghost = { layer_id: 'ghost', ...env.styleArgs }
@@ -233,7 +233,7 @@ test('viz_compare freezes two layers onto one shared classification domain', asy
   try {
     const registeredLeft = await env.register('left', scoredCollection(), 'viz')
     const registeredRight = await env.register('right', scoredCollection(), 'viz')
-    const session = env.rig.session('viz')
+    const session = await env.rig.session('viz')
     await env.addLayer('zones-a', registeredLeft.resource.ref, session)
     await env.addLayer('zones-b', registeredRight.resource.ref, session)
     const args = { layer_a: 'zones-a', layer_b: 'zones-b', ...env.styleArgs }
@@ -279,7 +279,7 @@ test('viz_aggregate adds a bounded grid layer that declares its display-aggregat
       geometry: { type: 'Point', coordinates: [116 + (index % 3) * 0.2, 39 + Math.floor(index / 3) * 0.2] },
     }))
     const { resource } = await env.register('grid', spread)
-    const session = env.rig.session('viz')
+    const session = await env.rig.session('viz')
     await env.addLayer('ref-layer', resource.ref, session)
     const args = { resource_ref: resource.ref, layer_id: 'grid-agg', cell_size: 0.05, measure: 'sum', value_field: 'score', unit: '人' }
     const call = env.rig.call(session, 'va-1', 'viz_aggregate', args)
@@ -332,7 +332,7 @@ test('null and out-of-domain values classify into explicit missing/underflow/ove
     // The scored grid carries one null score; manual breaks cited from the
     // frozen statistic leave one value below and one above the domain.
     const registered = await env.register('gaps', scoredCollection())
-    const session = env.rig.session('viz')
+    const session = await env.rig.session('viz')
     await env.addLayer('zones', registered.resource.ref, session)
     const breaksArgs = { resource_ref: registered.resource.ref, field: 'score', unit: '分', classification: 'manual', breaks: [10, 20], breaks_source_ref: registered.resource.ref }
     env.rig.call(session, 'vs-gaps', 'viz_create_style', breaksArgs)

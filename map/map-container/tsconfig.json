@@ -21,7 +21,8 @@
     { "path": "../../packages/credentials/credentials" },
     { "path": "../../packages/session/session-projection" },
     { "path": "../../packages/core/session" },
-    { "path": "../../packages/core/tool-executor-ptc" },
+    { "path": "../../packages/core/tool-registry-ptc" },
+    { "path": "../../packages/subagent/tool-subagent" },
     { "path": "../../packages/llm/llm" },
     { "path": "../../packages/client/resources" },
     { "path": "../../packages/typert/protocol" },
@@ -34,7 +35,7 @@
     { "path": "../../packages/client/ui-session" },
     { "path": "../../packages/client/ui-chat/tsconfig.client.json" },
     { "path": "../../packages/client/ui-conversation/tsconfig.client.json" },
-    { "path": "../../packages/client/ui-tool" },
+    { "path": "../../packages/client/ui-tool/tsconfig.client.json" },
     { "path": "../../packages/client/ui-primitives" },
     { "path": "../../packages/client/locale/tsconfig.client.json" }
   ]

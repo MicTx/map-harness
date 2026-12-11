@@ -9,6 +9,7 @@
     "package.json"
   ],
   "dependencies": {
+    "@map-harness/tool-runtime": "workspace:*",
     "dsh-python-runtime-closure": "workspace:*",
     "@deepseek-ai/dsh": "workspace:*",
     "@deepseek-ai/dsh-host-directory-picker": "workspace:*",

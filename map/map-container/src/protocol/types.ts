@@ -25,7 +25,7 @@ import type {
   MAP_META_KIND,
   MAP_META_SCHEMA_VERSION,
   MAP_PROJECTION_STATE_VERSION,
-  MapPendingToolName,
+  MapTrackedPendingToolName,
 } from './constants.ts'
 
 /** One user decision on one visual candidate, with an optional human edit. */
@@ -134,7 +134,7 @@ export interface MapPendingCall {
   readonly callId: string
   /** Seq of the `tool/call` event; the durable call identity meta must cite. */
   readonly callSeq: number
-  readonly name: MapPendingToolName
+  readonly name: MapTrackedPendingToolName
 }
 
 /** Why one settled result did not change the authoritative map. */

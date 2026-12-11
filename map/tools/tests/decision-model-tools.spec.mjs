@@ -127,7 +127,7 @@ async function decisionRig(label) {
     async register(name, collection, sessionId = 'decision') {
       const path = join(dir, `${name}.geojson`)
       writeFileSync(path, JSON.stringify(collection))
-      const session = rig.session(sessionId)
+      const session = await rig.session(sessionId)
       rig.call(session, `reg-${name}`, 'catalog_register', { path, name })
       return catalogRegister.execute({ path, name }, rig.exec(session, { callId: `reg-${name}` }))
     },
@@ -142,7 +142,7 @@ test('attribution tools report associations and contributions with non-causal cl
   const rig = await decisionRig('attribution')
   try {
     const { resource } = await rig.register('units', analysisCollection())
-    const session = rig.rig.session('decision')
+    const session = await rig.rig.session('decision')
 
     rig.rig.call(session, 'aa-1', 'attribution_association', { goal_revision: 1, resource_ref: resource.ref, outcome_field: 'outcome', factor_fields: ['transit', 'income'] })
     const association = await attributionAssociation.execute(
@@ -185,7 +185,7 @@ test('attribution_effect reaches causal only with a passing design and downgrade
   const rig = await decisionRig('effect')
   try {
     const { resource } = await rig.register('effect-units', effectCollection())
-    const session = rig.rig.session('decision')
+    const session = await rig.rig.session('decision')
     const base = { goal_revision: 1, resource_ref: resource.ref, outcome_field: 'outcome', factor_fields: ['income'], treatment_field: 'policy', treated_value: true }
 
     // No declared design: the same estimate reports at the association level.
@@ -242,7 +242,7 @@ test('forecast fit → predict round-trips the model artifact; validation beats 
   const rig = await decisionRig('forecast')
   try {
     const { resource } = await rig.register('history', historyCollection())
-    const session = rig.rig.session('decision')
+    const session = await rig.rig.session('decision')
     const validateArgs = {
       goal_revision: 1, resource_ref: resource.ref, outcome_field: 'demand', time_field: 'ts',
       features: [{ field: 'pulse', availability: 'known-at-origin' }],
@@ -324,7 +324,7 @@ test('forecast fit → predict round-trips the model artifact; validation beats 
 test('scenario_compare keeps infeasible candidates named; allocation reports the honest partial state', async () => {
   const rig = await decisionRig('scenario')
   try {
-    const session = rig.rig.session('decision')
+    const session = await rig.rig.session('decision')
     const compareArgs = {
       goal_revision: 1,
       groups: [{ id: 'north', demand: 100 }, { id: 'south', demand: 100 }],
@@ -382,7 +382,7 @@ test('invalid specs and missing publish pairing fail loud with stable codes', as
   const rig = await decisionRig('refusals')
   try {
     const { resource } = await rig.register('units', analysisCollection())
-    const session = rig.rig.session('decision')
+    const session = await rig.rig.session('decision')
 
     // A structurally invalid spec lists every issue.
     const bad = { goal_revision: 1, resource_ref: resource.ref, outcome_field: 'outcome', factor_fields: 'transit' }

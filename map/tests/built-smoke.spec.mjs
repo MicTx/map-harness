@@ -1,8 +1,8 @@
 /**
  * Built-artifact smoke for the map layer: loads every runtime entry the
  * wrapper links under plain Node (never tsx), proving the shipped plugin
- * contract survives bundling — named exports only, no default that would
- * silently drop them at Loader time — and checks the browser halves keep the
+ * contract survives bundling, including the tool-runtime service class, and
+ * checks the browser halves keep the
  * closure-factory banner the Web module loader requires. Also gates generated
  * declaration JSDoc, the map layer's stand-in for the upstream
  * verify-export-jsdoc gate (which scans only upstream package sources).
@@ -39,6 +39,9 @@ const libraryPackages = new Set([
 const librarySubpaths = new Set([
   '@map-harness/lbs-keyring/contract',
   '@map-harness/lbs-keyring/policy',
+  '@map-harness/tool-runtime/pack',
+  '@map-harness/tool-runtime/mcp-adapter',
+  '@map-harness/tool-runtime/pipeline',
 ])
 const skippedNodeSubpaths = new Set(['./src/*', './package.json', './client', './parquet', './wayback-worker'])
 
@@ -73,13 +76,18 @@ function assertBuilt(path) {
 }
 
 test('every built Node entry loads under plain Node with named plugin or library exports', async () => {
-  assert.equal(runtimePackages.length, 22, 'must cover all 22 runtime map packages')
+  assert.equal(runtimePackages.length, 23, 'must cover all 23 runtime map packages')
   const coveredDirs = new Set([...pluginEntries, ...libraryEntries].map(([, , dir]) => dir))
   assert.deepEqual([...coveredDirs].sort(), runtimePackages, 'every runtime package must expose a tested Node entry')
 
   for (const [id, path] of pluginEntries) {
     assertBuilt(path)
     const namespace = await import(join(mapRoot, path))
+    if (id === '@map-harness/tool-runtime') {
+      assert.equal(typeof namespace.default, 'function', `${id} must export its default service class`)
+      assert.ok(Array.isArray(namespace.default.inject), `${id} service must declare its dependencies`)
+      continue
+    }
     assert.equal('default' in namespace, false, `${id} must not grow a default export (Loader would mount it instead of the named plugin face)`)
     assert.equal(typeof namespace.apply, 'function', `${id} must export apply()`)
     if (hostStubs.has(id)) continue

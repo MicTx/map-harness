@@ -6,10 +6,10 @@
  */
 import { useEffect, useMemo, useState, type DragEvent, type MutableRefObject, type ReactNode } from 'react'
 import { PanelTableHeader } from './PanelTableHeader.tsx'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SYMBOL_PRESETS } from '@map-harness/map-layers'
 import { MAX_ATTRIBUTE_ROWS } from '@map-harness/spatial-viz/browser'
-import { Button, Input, Menu, MenuItemButton, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input, Menu, MenuItemButton, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { DATA_EXPORT_FORMATS } from '../../data-export.ts'
 import type { MapOccurrence } from '../face.ts'
 import { singleSymbolOf } from '../layer-colors.ts'

@@ -45,7 +45,7 @@ export type {
   LbsFormModel, LbsRowState, LbsSectionFace, LbsSectionState, LbsVendorSpec,
 } from './lbs-section-controller.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** LBS key pool settings section copy. */
     'settings.lbs': LbsSettingsLocaleKey

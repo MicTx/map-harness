@@ -156,7 +156,7 @@ test('online query registers an immutable catalog resource, loads it and retries
   t.after(async () => { await rig.dispose(); rmSync(root, { recursive: true, force: true }) })
   await rig.ctx.plugin(catalogPlugin, { root: join(root, 'catalog') })
   rig.ctx.effect(() => rig.ctx.reflect.provide('spatialSearch', service))
-  const session = rig.session('online')
+  const session = await rig.session('online')
   const online = { kind: 'search', query: '医院', region: '156110000' }
   const call = rig.call(session, 'register', 'catalog_register', { online, name: '医院' })
   const result = await catalogRegister.execute({ online, name: '医院' }, rig.exec(session, { callId: 'register' }))
@@ -185,7 +185,7 @@ test('the POI chain runs end to end: search → register → resolve → layer �
   t.after(async () => { await rig.dispose(); rmSync(root, { recursive: true, force: true }) })
   await rig.ctx.plugin(catalogPlugin, { root: join(root, 'catalog') })
   rig.ctx.effect(() => rig.ctx.reflect.provide('spatialSearch', service))
-  const session = rig.session('online-export')
+  const session = await rig.session('online-export')
   const online = { kind: 'search', query: '医院', bbox: [116, 39, 117, 40] }
   const register = rig.call(session, 'reg', 'catalog_register', { online, name: 'poi-链' })
   const registered = await catalogRegister.execute({ online, name: 'poi-链' }, rig.exec(session, { callId: 'reg' }))
@@ -216,7 +216,7 @@ test('pagination continues under one name: the next page publishes the next vers
   t.after(async () => { await rig.dispose(); rmSync(root, { recursive: true, force: true }) })
   await rig.ctx.plugin(catalogPlugin, { root: join(root, 'catalog') })
   rig.ctx.effect(() => rig.ctx.reflect.provide('spatialSearch', service))
-  const session = rig.session('online-page')
+  const session = await rig.session('online-page')
   const firstCall = rig.call(session, 'p1', 'catalog_register', { online: { kind: 'search', query: '医院', bbox: [116, 39, 117, 40], limit: 2, offset: 0 }, name: '医院页' })
   const first = await catalogRegister.execute({ online: { kind: 'search', query: '医院', bbox: [116, 39, 117, 40], limit: 2, offset: 0 }, name: '医院页' }, rig.exec(session, { callId: 'p1' }))
   rig.result(session, firstCall, { meta: first.meta })
@@ -254,7 +254,7 @@ test('catalog_register online search auto-stitches all pages into one immutable 
   t.after(async () => { await rig.dispose(); rmSync(root, { recursive: true, force: true }) })
   await rig.ctx.plugin(catalogPlugin, { root: join(root, 'catalog') })
   rig.ctx.effect(() => rig.ctx.reflect.provide('spatialSearch', service))
-  const session = rig.session('online-stitch')
+  const session = await rig.session('online-stitch')
 
   const online = { kind: 'search', query: '乌鲁木齐广场', bbox: [87.5, 43.7, 87.7, 43.9], limit: 2 }
   const call = rig.call(session, 'stitched', 'catalog_register', { online, name: '乌鲁木齐广场 POI' })
@@ -305,7 +305,7 @@ test('catalog_register fails closed on tile failure by default and exposes faile
   t.after(async () => { await rig.dispose(); rmSync(root, { recursive: true, force: true }) })
   await rig.ctx.plugin(catalogPlugin, { root: join(root, 'catalog') })
   rig.ctx.effect(() => rig.ctx.reflect.provide('spatialSearch', service))
-  const session = rig.session('online-partial')
+  const session = await rig.session('online-partial')
 
   const baseOnline = { kind: 'search', query: '广场', bbox: [87.5, 43.7, 87.7, 43.9], limit: 4 }
   rig.call(session, 'fail-closed', 'catalog_register', { online: baseOnline, name: '失败不登记' })
@@ -345,7 +345,7 @@ test('map_locate stays single-page (max 5 candidates) even when provider reports
   const rig = await mapRig({ cwd: root })
   t.after(async () => { await rig.dispose(); rmSync(root, { recursive: true, force: true }) })
   rig.ctx.effect(() => rig.ctx.reflect.provide('spatialSearch', service))
-  const session = rig.session('locate')
+  const session = await rig.session('locate')
 
   const located = await mapLocate.execute({ query: '广场', bbox: [87.5, 43.7, 87.7, 43.9] }, rig.exec(session))
   assert.equal(requests, 1, 'map_locate must not trigger auto-stitch pagination or tiling')

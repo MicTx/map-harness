@@ -5,10 +5,12 @@
  * the parity of this package's consumer-side readers with the map-tools
  * producer codecs they must never drift from.
  */
+import { createMapTestSession } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SessionId } from '../../../packages/core/session/lib/index.js'
+import SessionStore from '../../../packages/core/session-store/lib/index.js'
+import { SessionId } from '../../../packages/core/session/lib/index.js'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
 import { createToolResultMessage, createUserMessage } from '../../../packages/llm/llm/lib/index.js'
 import { parseSnapshotHeader, initialSpatialContextState } from '../src/protocol.ts'
@@ -75,7 +77,7 @@ function stateOf(ctx, session) {
 
 test('a real user message advances the GoalContract; plugin and tool voices never do', async () => {
   const ctx = await contextWithProjection()
-  const session = ctx.sessions.create(SessionId('goal-authority'))
+  const session = await createMapTestSession(ctx, SessionId('goal-authority'))
   try {
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: '分析某区的公园覆盖' }],
@@ -112,7 +114,7 @@ test('a real user message advances the GoalContract; plugin and tool voices neve
 
 test('a decision-change record commits only when paired, current, and first-settled', async () => {
   const ctx = await contextWithProjection()
-  const session = ctx.sessions.create(SessionId('plan-commit'))
+  const session = await createMapTestSession(ctx, SessionId('plan-commit'))
   try {
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: '目标' }],
@@ -180,7 +182,7 @@ test('a decision-change record commits only when paired, current, and first-sett
 
 test('failed results fold as failed evidence and never apply a domain record', async () => {
   const ctx = await contextWithProjection()
-  const session = ctx.sessions.create(SessionId('failed-results'))
+  const session = await createMapTestSession(ctx, SessionId('failed-results'))
   try {
     session.append('user/message', createUserMessage({ content: [{ type: 'text', text: '目标' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
     settleToolResult(session, {
@@ -201,7 +203,7 @@ test('failed results fold as failed evidence and never apply a domain record', a
 
 test('unknown decision-change versions are read-only diagnostics, never defaults', async () => {
   const ctx = await contextWithProjection()
-  const session = ctx.sessions.create(SessionId('unknown-version'))
+  const session = await createMapTestSession(ctx, SessionId('unknown-version'))
   try {
     session.append('user/message', createUserMessage({ content: [{ type: 'text', text: '目标' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
     settleToolResult(session, {
@@ -219,7 +221,7 @@ test('unknown decision-change versions are read-only diagnostics, never defaults
 
 test('analysis and catalog records fold evidence, resources, and scan accounting', async () => {
   const ctx = await contextWithProjection()
-  const session = ctx.sessions.create(SessionId('records'))
+  const session = await createMapTestSession(ctx, SessionId('records'))
   try {
     session.append('user/message', createUserMessage({ content: [{ type: 'text', text: '目标' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
     const analysisMeta = buildGeoAnalysisMeta({
@@ -268,7 +270,7 @@ test('analysis and catalog records fold evidence, resources, and scan accounting
 
 test('injections fold only from this plugin\'s snapshot messages that actually entered', async () => {
   const ctx = await contextWithProjection()
-  const session = ctx.sessions.create(SessionId('injections'))
+  const session = await createMapTestSession(ctx, SessionId('injections'))
   try {
     const body = `目标: x\n预算: steps 0/64`
     const digest = (await import('node:crypto')).createHash('sha256').update(body).digest('hex').slice(0, 16)
@@ -307,7 +309,7 @@ test('injections fold only from this plugin\'s snapshot messages that actually e
 
 test('model steps fold into the budget and the state stays plain JSON', async () => {
   const ctx = await contextWithProjection()
-  const session = ctx.sessions.create(SessionId('steps'))
+  const session = await createMapTestSession(ctx, SessionId('steps'))
   try {
     for (let step = 0; step < 3; step++) session.append('step/end', { turn: 1, step })
     const state = stateOf(ctx, session)
@@ -387,7 +389,7 @@ test('consumer readers stay in parity with the map-tools producer codecs', async
 
 test('the wider analysis families fold through their real meta protocols, never invented evidence', async () => {
   const ctx = await contextWithProjection()
-  const session = ctx.sessions.create(SessionId('families'))
+  const session = await createMapTestSession(ctx, SessionId('families'))
   try {
     session.append('user/message', createUserMessage({ content: [{ type: 'text', text: '目标' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
     const cases = [
@@ -460,7 +462,7 @@ test('the wider analysis families fold through their real meta protocols, never 
 
 test('evidence keeps the reported values, the claim level, and the goal it settled under', async () => {
   const ctx = await contextWithProjection()
-  const session = ctx.sessions.create(SessionId('evidence-values'))
+  const session = await createMapTestSession(ctx, SessionId('evidence-values'))
   try {
     session.append('user/message', createUserMessage({ content: [{ type: 'text', text: '目标一' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
     const longName = 'n'.repeat(MAX_EVIDENCE_TEXT_CHARS + 10)
@@ -496,7 +498,7 @@ test('a projection cache row from the previous state generation is never reused'
 
 test('recommendations settle for budgeting without claiming an analysis evidence entry', async () => {
   const ctx = await contextWithProjection()
-  const session = ctx.sessions.create(SessionId('recommend-not-evidence'))
+  const session = await createMapTestSession(ctx, SessionId('recommend-not-evidence'))
   try {
     settleToolResult(session, { callId: 'recommend', name: 'viz_recommend' })
     const state = stateOf(ctx, session)
@@ -518,7 +520,7 @@ test('the frame tool-name list stays pinned to the unified spatial catalog', asy
 
 test('hasObservedMap remains true after >16 distinct spatial tools evict map_observe from seenTools', async () => {
   const ctx = await contextWithProjection()
-  const session = ctx.sessions.create(SessionId('has-observed-map-retention'))
+  const session = await createMapTestSession(ctx, SessionId('has-observed-map-retention'))
   try {
     settleToolResult(session, { callId: 'obs-0', name: 'map_observe' })
     assert.equal(stateOf(ctx, session).hasObservedMap, true)

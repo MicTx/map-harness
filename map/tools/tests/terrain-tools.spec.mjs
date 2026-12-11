@@ -57,8 +57,8 @@ async function terrainRig(label) {
   let callCounter = 0
   const sessions = new Map()
   /** One stable Session per id: re-acquiring must not create a second session. */
-  function sessionOf_(id) {
-    if (!sessions.has(id)) sessions.set(id, rig.session(id))
+  async function sessionOf_(id) {
+    if (!sessions.has(id)) sessions.set(id, await rig.session(id))
     return sessions.get(id)
   }
   return {
@@ -68,7 +68,7 @@ async function terrainRig(label) {
     async register(name, collection, sessionId = 'display') {
       const path = join(dir, `${name}.geojson`)
       writeFileSync(path, JSON.stringify(collection))
-      const session = sessionOf_(sessionId)
+      const session = await sessionOf_(sessionId)
       const callId = `reg-${name}-${callCounter += 1}`
       rig.call(session, callId, 'catalog_register', { path, name })
       const { resource } = await catalogRegister.execute({ path, name }, rig.exec(session, { callId }))
@@ -81,7 +81,7 @@ async function terrainRig(label) {
       return { result, seq: call.seq }
     },
     async addTerrain(resourceRef, overrides = {}, layerId = 'dem-preview', sessionId = 'display') {
-      const session = sessionOf_(sessionId)
+      const session = await sessionOf_(sessionId)
       const callId = `add-${sessionId}-${layerId}-${callCounter += 1}`
       const args = {
         ref: resourceRef,
@@ -117,7 +117,7 @@ test('terrain_add_layer folds a bounded preview bound to the exact version with 
     assert.ok(result.limitations.some(text => text.includes('display-only')))
 
     // The accepted result folded: the projection state carries the terrain identity.
-    const session = env.sessionOf('display')
+    const session = await env.sessionOf('display')
     const layer = env.rig.state(session).layers.find(entry => entry.id === 'dem-preview')
     assert.ok(layer)
     assert.equal(layer.terrain.revision, resource.contentDigest)
@@ -139,7 +139,7 @@ test('terrain_add_layer refuses missing or unsupported vertical metadata before 
   const env = await terrainRig('meta')
   try {
     const resource = await env.register('dem', demCollection())
-    const session = env.rig.session('display')
+    const session = await env.rig.session('display')
     const noDatum = { ref: resource.ref, vertical_units: 'm', vertical_epoch: 'none' }
     env.rig.call(session, 'nd-1', 'terrain_add_layer', noDatum)
     await assert.rejects(terrainAddLayer.execute(noDatum, env.rig.exec(session, { callId: 'nd-1' })), /vertical_datum/)
@@ -159,7 +159,7 @@ test('terrain_add_layer refuses missing or unsupported vertical metadata before 
 test('geo_line_of_sight answers visible and blocked exactly over the registered grid', async () => {
   const env = await terrainRig('los')
   try {
-    const session = env.rig.session('analysis')
+    const session = await env.rig.session('analysis')
     const flat = await env.register('dem-flat', demCollection(), 'analysis')
     const base = {
       surface_ref: flat.ref,
@@ -208,7 +208,7 @@ test('geo_line_of_sight answers visible and blocked exactly over the registered 
 test('geo_line_of_sight refuses missing metadata, accuracy, and version conflicts with named codes', async () => {
   const env = await terrainRig('refuse')
   try {
-    const session = env.sessionOf('analysis')
+    const session = await env.sessionOf('analysis')
     const resource = await env.register('dem', demCollection(), 'analysis')
     const base = {
       surface_ref: resource.ref,
@@ -260,7 +260,7 @@ test('geo_line_of_sight refuses missing metadata, accuracy, and version conflict
 test('building obstacles block the sightline through the versioned resource and publish nothing on refusal', async () => {
   const env = await terrainRig('bld')
   try {
-    const session = env.sessionOf('analysis')
+    const session = await env.sessionOf('analysis')
     const dem = await env.register('dem', demCollection(), 'analysis')
     const tall = await env.register('bld', buildingCollection(20), 'analysis')
     const low = await env.register('bld-low', buildingCollection(1), 'analysis')
@@ -304,7 +304,7 @@ test('building obstacles block the sightline through the versioned resource and 
 test('control points gate the computation and cancellation publishes nothing', async () => {
   const env = await terrainRig('gate')
   try {
-    const session = env.sessionOf('analysis')
+    const session = await env.sessionOf('analysis')
     const resource = await env.register('dem', demCollection({ ridgeHeight: 3 }), 'analysis')
     const catalog = env.rig.ctx.get('spatialCatalog').forSession(session.id)
     const base = {
@@ -354,7 +354,7 @@ test('control points gate the computation and cancellation publishes nothing', a
 test('terrain_viewshed answers the area around the observer with honest tallies', async () => {
   const env = await terrainRig('viewshed')
   try {
-    const session = env.rig.session('analysis')
+    const session = await env.rig.session('analysis')
     // A ridge across 400–600 m: targets past it are shaded, targets before it see.
     const ridge = await env.register('dem-ridge', demCollection({ ridgeHeight: 30 }), 'analysis')
     const args = {

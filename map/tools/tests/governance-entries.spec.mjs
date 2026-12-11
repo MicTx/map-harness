@@ -63,7 +63,7 @@ async function registerPoints(chain, session, name = 'points') {
 test('revocation blocks the resolve and display entries; restore reopens them', async () => {
   const chain = await chainRig('entries')
   try {
-    const session = chain.rig.session('entries')
+    const session = await chain.rig.session('entries')
     chain.write('points.geojson', TWO_POINTS)
     const { registered, regSeq } = await registerPoints(chain, session)
 
@@ -112,7 +112,7 @@ test('revocation blocks the resolve and display entries; restore reopens them', 
 test('revocation blocks the execute entry before any computation or publication', async () => {
   const chain = await chainRig('execute')
   try {
-    const session = chain.rig.session('execute')
+    const session = await chain.rig.session('execute')
     chain.write('points.geojson', TWO_POINTS)
     const { registered } = await registerPoints(chain, session)
     const betaRef = registered.feature_refs.find(entry => entry.original_id === 'beta').feature_ref
@@ -139,7 +139,7 @@ test('revocation blocks the execute entry before any computation or publication'
 test('map_save reports the governed stage failure with the copy-limit note instead of confirming', async () => {
   const chain = await chainRig('save')
   try {
-    const session = chain.rig.session('save')
+    const session = await chain.rig.session('save')
     chain.write('points.geojson', TWO_POINTS)
     const { registered } = await registerPoints(chain, session)
     const addCall = chain.rig.call(session, 'g-add', 'map_add_layer', { ref: registered.resource.ref, layer_id: 'points' })
@@ -173,7 +173,7 @@ test('map_save reports the governed stage failure with the copy-limit note inste
 test('the publish domain is deployment-owned: a model-supplied domain refuses loudly', async () => {
   const chain = await chainRig('domain')
   try {
-    const session = chain.rig.session('domain')
+    const session = await chain.rig.session('domain')
     const path = chain.write('points.geojson', TWO_POINTS)
     chain.rig.call(session, 'g-dom', 'catalog_register', { path, name: 'points', authorization: 'rogue' })
     await assert.rejects(
@@ -196,7 +196,7 @@ test('the publish domain is deployment-owned: a model-supplied domain refuses lo
 test('governed entries leave a queryable audit trail attributed to the host subject', async () => {
   const chain = await chainRig('audit')
   try {
-    const session = chain.rig.session('audit')
+    const session = await chain.rig.session('audit')
     chain.write('points.geojson', TWO_POINTS)
     const { registered } = await registerPoints(chain, session)
     await catalogResolve.execute({ resource: registered.resource.ref }, chain.rig.exec(session, { callId: 'g-res' }))
@@ -227,7 +227,7 @@ test('governed entries leave a queryable audit trail attributed to the host subj
 test('a recall refuses every governed entry by name while a cross-tenant denial stays non-disclosing', async () => {
   const chain = await chainRig('recall')
   try {
-    const session = chain.rig.session('recall')
+    const session = await chain.rig.session('recall')
     chain.write('points.geojson', TWO_POINTS)
     const { registered, regSeq } = await registerPoints(chain, session)
     const view = chain.catalog.forSession(session.id)

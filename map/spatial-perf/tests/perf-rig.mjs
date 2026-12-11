@@ -235,8 +235,8 @@ export async function perfPortsOf(root) {
   // no-op.
   await rig.ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions') })
   const store = openCatalogStore(join(root, 'catalog-store'))
-  const mainSession = rig.session('perf-main')
-  const recoverySession = rig.session('perf-recovery')
+  const mainSession = await rig.session('perf-main')
+  const recoverySession = await rig.session('perf-recovery')
   const cancel = await cancelPortOf(root)
   return {
     ports: {

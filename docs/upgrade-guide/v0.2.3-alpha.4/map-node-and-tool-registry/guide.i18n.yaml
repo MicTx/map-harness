@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/map-node-and-tool-registry/guide.md
+/:
+  en: 2c8c3bb528f95c12
+  zh: 1e1a96988a363c40
+/update-node-js-and-map-profile-overlays:
+  en: a974c284959f1539
+  zh: ba59b7c56d22c7c4
+/update-node-js-and-map-profile-overlays/change:
+  en: 8cf634f2cdb1321a
+  zh: 79630db119a4cc2b
+/update-node-js-and-map-profile-overlays/migration:
+  en: cc01586982684028
+  zh: bd015148fab89d5a

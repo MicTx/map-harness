@@ -37,6 +37,7 @@ import {
 import { SpatialError } from './spatial-errors.ts'
 import { serviceOf } from './service-context.ts'
 import { sessionOf } from './catalog-tools.ts'
+import { resolveExecutionMapState, resolvePendingMapMutation } from './shadow-execution.ts'
 import { renderJson } from './output.ts'
 import { attachmentStoreOf, readObservationImage } from './visual-change-evidence.ts'
 import { assertAutomatedMapUseAllowed } from './basemap-admission.ts'
@@ -353,11 +354,13 @@ export const mapMarkChanges = defineTool({
     const session = sessionOf(exec)
     const map = serviceOf<MapContainerService>(exec, 'map')
     if (map === undefined) throw new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', 'map_mark_changes requires the map container service.')
-    const pending = map.pendingCallOf(session, exec.callId)
-    if (pending === undefined || pending.name !== 'map_mark_changes') {
-      throw new SpatialError('INVALID_ARGUMENT', 'map_mark_changes requires its accepted tool/call in the session log before execution.')
-    }
-    const state = map.stateOf(session)
+    const pending = resolvePendingMapMutation(exec, map, session, 'map_mark_changes', {
+      nestedError: () => new SpatialError('INVALID_ARGUMENT', 'map_mark_changes requires its accepted native tool call in this session.'),
+      missingError: () => new SpatialError('INVALID_ARGUMENT', 'map_mark_changes requires its accepted tool/call in the session log before execution.'),
+      mismatchError: () => new SpatialError('INVALID_ARGUMENT', 'map_mark_changes requires its accepted tool/call in the session log before execution.'),
+      throwIfAborted: false,
+    })
+    const state = resolveExecutionMapState(exec, map, session)
     const comparison = state.comparisons.find(entry => entry.comparisonId === comparisonId)
     if (comparison === undefined || comparison.comparability === 'not-comparable') {
       throw new SpatialError('UNKNOWN_COMPARISON', 'The cited comparison is not an accepted, plottable pair in this session.')
@@ -366,7 +369,7 @@ export const mapMarkChanges = defineTool({
     const verdict = compareObservationEvidence({ before, after, beforeCallId: before.callId, afterCallId: after.callId })
     if (verdict.status !== 'ok') refusedComparison(verdict.code)
     await assertPairEvidence(exec, state, before, after)
-    const live = map.stateOf(session)
+    const live = resolveExecutionMapState(exec, map, session)
     const livePair = historyPairOf(live, comparison.beforeObservationId, comparison.afterObservationId)
     if (live.revision !== state.revision || livePair.before !== before || livePair.after !== after
       || !live.comparisons.some(entry => entry.comparisonId === comparisonId)) {

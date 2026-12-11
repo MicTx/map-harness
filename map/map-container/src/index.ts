@@ -218,8 +218,17 @@ export {
   type MapDiagnostic,
   type MapDiagnosticCode,
   type ObservationCandidateVerdict,
+  SPATIAL_PIPELINE_BATCH_META_KIND,
+  SPATIAL_PIPELINE_BATCH_SCHEMA_VERSION,
+  SPATIAL_PIPELINE_TOOL_NAME,
+  decodeSpatialPipelineBatchMeta,
+  spatialPipelineBatchMetaSchema,
+  type DecodedSpatialPipelineBatchMeta,
   type MapMutationName,
   type MapPendingToolName,
+  type MapTrackedPendingToolName,
+  type PipelineBatchStepMeta,
+  type SpatialPipelineBatchMeta,
   type MapOperationPostState,
   type MapOperationRecord,
   type MapPendingCall,
@@ -236,7 +245,7 @@ export {
 } from './protocol.ts'
 export { name as pluginName, apply as pluginApply, inject as pluginInject, Config as pluginConfigSchema, resolveInteractionConfig, resolveObservationConfig, type MapPluginConfig, type ObservationCapturePolicy, type ResolvedInteractionConfig, type ResolvedObservationConfig } from './plugin.ts'
 export { name, apply, inject } from './plugin.ts'
-export { mapContainerProjectionDefinition, type ProjectedLayer } from './projection.ts'
+export { mapContainerProjectionDefinition, settleSpatialPipelineBatchResult, type ProjectedLayer } from './projection.ts'
 export {
   MAX_ACTIVE_VISUAL_PROPOSALS,
   MAX_VISUAL_PROPOSAL_ITEMS,

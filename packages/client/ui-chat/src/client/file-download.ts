@@ -1,6 +1,6 @@
 /** Request time-limited backend download links for Session-resolved file paths. */
 
-import type { MarkdownFileDownloadLink } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { MarkdownFileDownloadLink } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
 /** Route key of the authenticated backend link-minting route; requests resolve it document-relative. */

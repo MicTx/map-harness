@@ -13,7 +13,7 @@ import {
   TOOL_CARD_DICTIONARY, cardLinesOf, cardTitleOf, errorLinesOf, parseJsonText,
   type CardLine, type PresentationEntry,
 } from '@map-harness/map-container'
-import { isConcurrencySafeSpatialTool, type SpatialToolName } from '../spatial-catalog.ts'
+import type { SpatialToolName } from '../spatial-catalog.ts'
 
 export { MAX_CARD_LINES } from '@map-harness/map-container'
 /** Per-tool card entry type of the shared dictionary. */
@@ -69,7 +69,6 @@ export function withPresentation(tool: ToolDefinition): ToolDefinition {
   }
   return {
     ...tool,
-    ...(isConcurrencySafeSpatialTool(tool.name) ? { isConcurrencySafe: () => true } : {}),
     presentCall: args => presentCallOf(entry, args),
     presentResult: (args, result) => presentResultOf(entry, args, result),
   }

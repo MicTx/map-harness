@@ -49,7 +49,7 @@ async function rigOf(label) {
   const dir = mkdtempSync(join(tmpdir(), `map-parity-${label}-`))
   const rig = await mapRig({ cwd: dir })
   await rig.ctx.plugin(spatialCatalogPlugin, { root: join(dir, 'catalog') })
-  const session = rig.session('parity')
+  const session = await rig.session('parity')
   return {
     dir,
     rig,

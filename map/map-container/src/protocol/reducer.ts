@@ -41,6 +41,7 @@ import {
   VISUAL_PROPOSAL_LAYER_ID,
   utf8ByteLength,
   type MapPendingToolName,
+  SPATIAL_PIPELINE_TOOL_NAME,
 } from './constants.ts'
 import {
   MapChangeValidationError,
@@ -649,6 +650,7 @@ export function settleMapResult(state: MapProjectionState, input: SettleMapResul
     return withDiagnostic(state, resultSeq, 'failed-result')
   }
   if (meta === undefined) return state
+  if (pending.name === SPATIAL_PIPELINE_TOOL_NAME) return withDiagnostic(state, resultSeq, 'call-pairing')
   const decoded = decodeMapChangeMeta(meta)
   if (decoded.status === 'ok') {
     const { meta: record } = decoded
