@@ -41,7 +41,7 @@ async function chainRig(label) {
       writeFileSync(join(dir, name), bytes)
       return name
     },
-    catalog: rig.ctx.get('spatialCatalog').forSession(rig.session(label).id),
+    catalog: rig.ctx.get('spatialCatalog').forSession((await rig.session(label)).id),
     async dispose() {
       await rig.dispose()
       rmSync(dir, { recursive: true, force: true })
@@ -61,7 +61,7 @@ test('the ref source publishes all four formats with precise artifacts and meta'
   const chain = await chainRig('formats')
   try {
     const path = chain.put('points.csv', utf8(CSV))
-    const session = chain.rig.session('formats')
+    const session = await chain.rig.session('formats')
     const imported = await importPoints(chain, session, 'c-imp')
     const refs = []
     for (const [index, format] of ['geojson', 'csv', 'kml', 'shapefile'].entries()) {
@@ -100,7 +100,7 @@ test('the layer source exports projection data; path-loaded layers refuse', asyn
   const chain = await chainRig('layer')
   try {
     chain.put('points.csv', utf8(CSV))
-    const session = chain.rig.session('layer')
+    const session = await chain.rig.session('layer')
     const imported = await importPoints(chain, session, 'c-imp')
     const addCall = chain.rig.call(session, 'c-add', 'map_add_layer', { ref: imported.resource.ref, layer_id: 'pts' })
     const added = await mapAddLayer.execute({ ref: imported.resource.ref, layer_id: 'pts' }, chain.rig.exec(session, { callId: 'c-add' }))
@@ -135,7 +135,7 @@ test('the whole-map source reports per-layer success and failure honestly', asyn
   try {
     chain.put('points.csv', utf8(CSV))
     chain.put('lines.geojson', utf8(JSON.stringify(GEOJSON_LINES)))
-    const session = chain.rig.session('whole')
+    const session = await chain.rig.session('whole')
     const imported = await importPoints(chain, session, 'c-imp')
     // A second ref-loaded layer: one whole-map call must publish one artifact
     // per layer under distinct within-call operation slots (regression: the
@@ -178,7 +178,7 @@ test('a revoked source refuses before any publication', async () => {
   const chain = await chainRig('revoked')
   try {
     chain.put('points.csv', utf8(CSV))
-    const session = chain.rig.session('revoked')
+    const session = await chain.rig.session('revoked')
     const imported = await importPoints(chain, session, 'c-imp')
     await chain.catalog.setObjectState({
       subject: HOST_SUBJECT, objectKind: 'resource', ref: imported.resource.ref, state: 'revoked',
@@ -197,7 +197,7 @@ test('retry_of returns the existing artifact; unknown seq refuses; selectors val
   const chain = await chainRig('retry')
   try {
     chain.put('points.csv', utf8(CSV))
-    const session = chain.rig.session('retry')
+    const session = await chain.rig.session('retry')
     const imported = await importPoints(chain, session, 'c-imp')
     const firstCall = chain.rig.call(session, 'c-exp', 'data_export', { ref: imported.resource.ref, format: 'kml' })
     const first = await dataExport.execute({ ref: imported.resource.ref, format: 'kml' }, chain.rig.exec(session, { callId: 'c-exp' }))
@@ -234,7 +234,7 @@ test('a CSV export of a line layer refuses; the model can pivot to geojson', asy
   const chain = await chainRig('lines')
   try {
     chain.put('lines.geojson', utf8(JSON.stringify(GEOJSON_LINES)))
-    const session = chain.rig.session('lines')
+    const session = await chain.rig.session('lines')
     chain.rig.call(session, 'c-imp', 'data_import', { path: 'lines.geojson', name: 'lines' })
     const imported = await dataImport.execute({ path: 'lines.geojson', name: 'lines' }, chain.rig.exec(session, { callId: 'c-imp' }))
     assert.equal(imported.status, 'succeeded')

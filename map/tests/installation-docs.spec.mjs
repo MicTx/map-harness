@@ -17,7 +17,7 @@ const repoRoot = resolve(mapRoot, '..')
 
 const AUTHORITATIVE = 'map/docs/installation.md'
 // The guide lives under the root package version at the time of the break, per the upgrade-guide contract.
-const GUIDE_DIR = `docs/upgrade-guide/v${JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).version}/map-standalone-home`
+const GUIDE_DIR = 'docs/upgrade-guide/v0.2.2-rc.3/map-standalone-home'
 const GUIDE = `${GUIDE_DIR}/guide.md`
 const GUIDE_ZH = `${GUIDE_DIR}/guide.zh.md`
 const GUIDE_PAIR = `${GUIDE_DIR}/guide.i18n.yaml`

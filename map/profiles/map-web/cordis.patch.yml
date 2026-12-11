@@ -11,14 +11,50 @@
 # user preset root. The map profile has one analyst capability scope, so the
 # host registry and provider share the same composed tool set.
 
-# Map tools keep direct native calls and presentation metadata in root scope while
-# on-demand programmatic execution is exposed through `map_run_code`,
-# `workflow`, and the optional `ptc` preset.
-- id: tool-executor-native
-  disabled: false
-
-- id: tool-executor-ptc
+# `@map-harness/tool-runtime` owns tool execution, progressive ToolPack exposure,
+# and `spatial_pipeline` orchestration for this profile (so both default
+# executors remain disabled), while on-demand programmatic execution is exposed
+# through `map_run_code`, `workflow`, and the optional `ptc` preset.
+- id: tool-registry-native
   disabled: true
+
+- id: tool-registry-ptc
+  disabled: true
+
+# Pin core meta-tools and `map-core` tools at the front of the prompt schema
+# prefix so progressive ToolPack activation preserves the KV-cache prefix.
+- id: system-prompt
+  config:
+    personaPrefix: >-
+      You are a coding agent powered by the {{model}} model.
+    toolOrder:
+      - tool_search
+      - tool_activate
+      - spatial_pipeline
+      - map_get_state
+      - map_locate
+      - map_add_layer
+      - map_remove_layer
+      - map_draw
+      - map_set_view
+      - map_fit_view
+      - map_set_mode
+      - map_observe
+      - map_use
+      - layer_set_style
+      - data_export
+      - map_set_basemap
+      - map_set_imagery
+      - map_markup
+      - map_compare_views
+      - map_mark_changes
+      - map_save
+      - layer_set_state
+      - catalog_register
+      - catalog_resolve
+      - spatial_tool_search
+      - spatial_tool_call
+      - '<unlisted-tools>'
 
 # Map's default Web port is fixed at 6425 so a person can bookmark it and the
 # launchers agree on one address. An explicit --port/--host still goes through
@@ -115,6 +151,13 @@
               env: TIANDITU_API_KEY
     - id: arcgis-mcp
       name: '@map-harness/arcgis-mcp'
+    - id: map-tool-runtime
+      name: '@map-harness/tool-runtime'
+      config:
+        exposureMode: progressive
+        maxParallel: 10
+        maxPipelineSteps: 16
+        enableExternalMcpBridge: true
     - id: map-tools
       name: '@map-harness/map-tools'
       config:

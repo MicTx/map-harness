@@ -1,3 +1,4 @@
+import { mountMapTestTools } from '../../tests/support/tools.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -6,9 +7,6 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import LocalFileSystem from '../../../packages/fs/fs-local/lib/index.js'
 import { SessionId } from '../../../packages/core/session/lib/index.js'
-import SystemPrompt from '../../../packages/core/system-prompt/lib/index.js'
-import ToolRuntime from '../../../packages/core/tools/lib/index.js'
-import * as nativeToolExecutor from '../../../packages/core/tool-executor-native/lib/index.js'
 import { executeModelToolFixture } from '../../../packages/test-support/tool-testkit/lib/index.js'
 import { ToolCallId } from '../../../packages/llm/llm/lib/index.js'
 import {
@@ -32,11 +30,10 @@ import {
 test('compact default surface stays under 35 KB and full mode exposes all 75 tools', async () => {
   const ctx = new Context()
   try {
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
+    await mountMapTestTools(ctx)
 
     const compactFiber = await ctx.plugin(mapToolsPlugin)
-    const compactSchemas = ctx.tools.schemas()
+    const compactSchemas = ctx.tools.getAll()
     const compactNames = compactSchemas.map(tool => tool.name).sort()
     const expectedCompact = [...CORE_SPATIAL_TOOL_NAMES, SPATIAL_TOOL_SEARCH_NAME, SPATIAL_TOOL_CALL_NAME].sort()
     assert.deepEqual(compactNames, expectedCompact)
@@ -50,7 +47,7 @@ test('compact default surface stays under 35 KB and full mode exposes all 75 too
 
     const fullFiber = await ctx.plugin(mapToolsPlugin, { toolSurface: 'full' })
     assert.deepEqual(
-      ctx.tools.schemas().map(tool => tool.name).sort(),
+      ctx.tools.getAll().map(tool => tool.name).sort(),
       [...SPATIAL_MCP_TOOL_NAMES].sort(),
     )
     await fullFiber.dispose()
@@ -66,9 +63,7 @@ test('compact default surface stays under 35 KB and full mode exposes all 75 too
 test('spatial_tool_search discovers non-core tools with bounded results and optional schemas', async (t) => {
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(nativeToolExecutor)
+  await mountMapTestTools(ctx)
   await ctx.plugin(mapToolsPlugin)
 
   const searchTool = ctx.tools.get(SPATIAL_TOOL_SEARCH_NAME)
@@ -125,9 +120,7 @@ test('spatial_tool_call proxies execution, output, presentation cards, and teamm
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   await ctx.plugin(LocalFileSystem, { cwd: dir })
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(nativeToolExecutor)
+  await mountMapTestTools(ctx)
   await ctx.plugin(mapToolsPlugin)
 
   const proxyTool = ctx.tools.get(SPATIAL_TOOL_CALL_NAME)

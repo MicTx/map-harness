@@ -66,8 +66,8 @@ async function streamRig(label) {
   await rig.ctx.plugin(spatialCatalogPlugin, { root: join(dir, 'catalog') })
   let callCounter = 0
   const sessions = new Map()
-  function sessionOf_(id) {
-    if (!sessions.has(id)) sessions.set(id, rig.session(id))
+  async function sessionOf_(id) {
+    if (!sessions.has(id)) sessions.set(id, await rig.session(id))
     return sessions.get(id)
   }
   return {
@@ -77,7 +77,7 @@ async function streamRig(label) {
     async register(name, collection) {
       const path = join(dir, `${name}.geojson`)
       writeFileSync(path, JSON.stringify(collection))
-      const session = sessionOf_('workbench')
+      const session = await sessionOf_('workbench')
       const callId = `reg-${name}-${callCounter += 1}`
       rig.call(session, callId, 'catalog_register', { path, name })
       const { resource } = await catalogRegister.execute({ path, name }, rig.exec(session, { callId }))
@@ -111,7 +111,7 @@ test('stream_open binds the exact scenario version and folds the realtime workbe
   const env = await streamRig('open')
   try {
     const resource = await env.register('stream-demo', scenarioCollection())
-    const session = env.sessionOf('workbench')
+    const session = await env.sessionOf('workbench')
     const { result } = await env.run(session, streamOpen, { ...OPEN_ARGS, scenario_ref: resource.ref })
     assert.equal(result.stream_id, 'city-stream')
     assert.equal(result.mode, 'realtime')
@@ -135,7 +135,7 @@ test('stream_open refuses a scenario resource with broken batch sequencing befor
   const env = await streamRig('badscenario')
   try {
     const resource = await env.register('stream-bad', gappedScenarioCollection())
-    const session = env.sessionOf('workbench')
+    const session = await env.sessionOf('workbench')
     await assert.rejects(
       env.run(session, streamOpen, { ...OPEN_ARGS, scenario_ref: resource.ref }),
       /scenario resource rejected.*contiguous/,
@@ -150,7 +150,7 @@ test('stream_advance replays duplicates, out-of-order, closure, late revision, a
   const env = await streamRig('advance')
   try {
     const resource = await env.register('stream-demo', scenarioCollection())
-    const session = env.sessionOf('workbench')
+    const session = await env.sessionOf('workbench')
     await env.run(session, streamOpen, { ...OPEN_ARGS, scenario_ref: resource.ref })
     const { result } = await env.run(session, streamAdvance, { stream_id: 'city-stream', steps: 3 })
     assert.equal(result.steps_run, 3)
@@ -185,7 +185,7 @@ test('pause gates advance with a named conflict and resume releases the frozen c
   const env = await streamRig('pause')
   try {
     const resource = await env.register('stream-demo', scenarioCollection())
-    const session = env.sessionOf('workbench')
+    const session = await env.sessionOf('workbench')
     await env.run(session, streamOpen, { ...OPEN_ARGS, scenario_ref: resource.ref })
     await env.run(session, streamPause, { stream_id: 'city-stream' })
     assert.equal(env.streamLayer(session).stream.paused, true)
@@ -208,7 +208,7 @@ test('advancing past the exhausted source refuses instead of folding an empty ch
   const env = await streamRig('exhausted')
   try {
     const resource = await env.register('stream-demo', scenarioCollection())
-    const session = env.sessionOf('workbench')
+    const session = await env.sessionOf('workbench')
     await env.run(session, streamOpen, { ...OPEN_ARGS, scenario_ref: resource.ref })
     await env.run(session, streamAdvance, { stream_id: 'city-stream', steps: 9 })
     assert.equal(env.streamLayer(session).stream.checkpoint.cursor.batchIndex, 4, 'all four batches consumed')
@@ -227,7 +227,7 @@ test('stream_materialize publishes the digest-pinned artifact through the pairin
   const env = await streamRig('materialize')
   try {
     const resource = await env.register('stream-demo', scenarioCollection())
-    const session = env.sessionOf('workbench')
+    const session = await env.sessionOf('workbench')
     await env.run(session, streamOpen, { ...OPEN_ARGS, scenario_ref: resource.ref })
     await env.run(session, streamAdvance, { stream_id: 'city-stream', steps: 4 })
     const layer = env.streamLayer(session)
@@ -261,7 +261,7 @@ test('a workbench whose checkpoint already records the publication returns the e
   const env = await streamRig('idempotent')
   try {
     const resource = await env.register('stream-demo', scenarioCollection())
-    const session = env.sessionOf('workbench')
+    const session = await env.sessionOf('workbench')
     await env.run(session, streamOpen, { ...OPEN_ARGS, scenario_ref: resource.ref })
     await env.run(session, streamAdvance, { stream_id: 'city-stream', steps: 4 })
     // Crash recovery: the checkpoint recorded the publication but the fold
@@ -294,7 +294,7 @@ test('a cancelled, unknown, or nested stream call never folds and never publishe
   const env = await streamRig('cancel')
   try {
     const resource = await env.register('stream-demo', scenarioCollection())
-    const session = env.sessionOf('workbench')
+    const session = await env.sessionOf('workbench')
     await env.run(session, streamOpen, { ...OPEN_ARGS, scenario_ref: resource.ref })
     await env.run(session, streamAdvance, { stream_id: 'city-stream', steps: 4 })
     const revision = env.rig.state(session).revision

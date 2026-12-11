@@ -1,3 +1,4 @@
+import { mountMapTestTools } from '../../tests/support/tools.mjs'
 /**
  * Lifecycle and quiescence protocol fixtures for the map layer's host wiring:
  * provider fast-fail, fixed-toolset registration with duplicate and
@@ -8,14 +9,13 @@
  * closes. These mount the REAL plugins through Cordis `ctx.plugin` beside
  * the real session projection (map rig).
  */
+import { createMapTestSession } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '../../../packages/core/system-prompt/lib/index.js'
-import ToolRuntime from '../../../packages/core/tools/lib/index.js'
 import { executeToolFixture } from '../../../packages/test-support/tool-testkit/lib/index.js'
 import { SessionId } from '../../../packages/core/session/lib/index.js'
 import { mapRig, pointCollection } from '../../map-container/tests/map-rig.mjs'
@@ -31,8 +31,7 @@ const fixedTools = [...SPATIAL_MCP_TOOL_NAMES]
 /** Mount the upstream prompt+tool runtime the preset plugins inject. */
 async function toolRuntimeContext() {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
+  await mountMapTestTools(ctx)
   return ctx
 }
 
@@ -89,7 +88,7 @@ test('the host provider plugin disposes to quiescence and reloads with fresh sta
     // Disposal settles beside an in-flight call (map_get_state reads the real
     // projection): both promises resolve or reject, no orphan keeps the
     // process alive, and later calls fail loud.
-    const session = rig.session('lifecycle')
+    const session = await rig.session('lifecycle')
     const settled = await Promise.allSettled([
       rig.ctx.arcgisMcp.callTool('map_get_state', {}, rig.exec(session)),
       fiber.dispose(),
@@ -116,7 +115,7 @@ test('cancelling mid-body leaves the authoritative map untouched and settles the
   const runtime = await createArcgisMcpRuntime()
   const controller = new AbortController()
   try {
-    const session = rig.session('cancel-mid-body')
+    const session = await rig.session('cancel-mid-body')
     const call = rig.call(session, 'cancel-add', 'map_add_layer', { path: 'point.geojson', layer_id: 'point' })
     // Deterministic barrier inside the handler's async file window: abort the
     // caller while the stat is in flight, then let the read continue — the
@@ -154,7 +153,7 @@ test('provider disposal waits for the in-flight local handler and publishes noth
   const runtime = await createArcgisMcpRuntime()
   let release
   try {
-    const session = rig.session('dispose-barrier')
+    const session = await rig.session('dispose-barrier')
     const call = rig.call(session, 'barrier-add', 'map_add_layer', { path: 'point.geojson', layer_id: 'point' })
     // Deterministic barrier: hold the handler inside its async stat window.
     const barrier = new Promise(resolve => { release = resolve })
@@ -227,7 +226,7 @@ test('provider disposal waits for an in-flight geo handler and settles it withou
   const runtime = await createArcgisMcpRuntime()
   let release
   try {
-    const session = rig.session('geo-dispose')
+    const session = await rig.session('geo-dispose')
     const barrier = new Promise(resolve => { release = resolve })
     const blockingFs = wrapFilesystem(rig.ctx.fs, { beforeStat: () => barrier })
     const inFlight = runtime.service.callTool(
@@ -261,12 +260,11 @@ test('the preset guard denies Lead-only map tools for subagent teammates while a
   const rig = await mapRig({ cwd: dir })
   const runtime = await createArcgisMcpRuntime()
   try {
-    await rig.ctx.plugin(SystemPrompt)
-    await rig.ctx.plugin(ToolRuntime)
+    await mountMapTestTools(rig.ctx)
     const unprovided = rig.ctx.reflect.provide('arcgisMcp', runtime.service)
     const fiber = await rig.ctx.plugin(mcpToolsPlugin)
     try {
-      const session = rig.session('guard')
+      const session = await rig.session('guard')
       rig.call(session, 'nested-view', 'map_set_view', { center: [116.4, 39.9], zoom: 9 })
       const nested = await executeToolFixture(rig.ctx, {
         agent: { ctx: rig.ctx, session },
@@ -274,11 +272,11 @@ test('the preset guard denies Lead-only map tools for subagent teammates while a
         arguments: { center: [116.4, 39.9], zoom: 9 },
         callId: 'nested-view',
         signal: new AbortController().signal,
-        parent: Symbol.for('nested-parent-token'),
+        parent: { token: Symbol.for('nested-parent-token'), environment: undefined },
       })
       assert.equal(nested.isError, false, 'a paired nested map mutation is allowed when supportsNestedDispatch is enabled')
 
-      const teammateSession = rig.ctx.sessions.create(SessionId('guard-teammate'), { meta: { origin: 'subagent', cwd: dir } })
+      const teammateSession = await createMapTestSession(rig.ctx, SessionId('guard-teammate'), { meta: { origin: 'subagent', cwd: dir } })
       const teammateWrite = await executeToolFixture(rig.ctx, {
         agent: { ctx: rig.ctx, session: teammateSession },
         name: 'map_set_view',
@@ -295,7 +293,7 @@ test('the preset guard denies Lead-only map tools for subagent teammates while a
         arguments: { path: 'square.geojson' },
         callId: 'nested-area',
         signal: new AbortController().signal,
-        parent: Symbol.for('nested-parent-token'),
+        parent: { token: Symbol.for('nested-parent-token'), environment: undefined },
       })
       assert.equal(nestedGeo.isError, false, 'read-only geo analysis stays callable from a nested dispatch and subagent')
       assert.equal(nestedGeo.meta?.kind, 'analysis-result', 'a nested geo call keeps its replayable presentation meta')

@@ -6,6 +6,7 @@
  * (surface-replaced) results, unknown versions, stale revisions, capacity,
  * and pending overflow.
  */
+import { createMapTestSession, forkMapTestSession } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -596,7 +597,7 @@ test('legacy pre-P0a flat metas fold through the dedicated old-log path', () => 
 test('the projection-cache ladder: checkpoint seeds restore, and version mismatches discard rows', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('cache-ladder')
+    const session = await rig.session('cache-ladder')
     const call = rig.call(session, 'c1', 'map_add_layer', { path: 'a.geojson' })
     rig.result(session, call, { meta: addLayerMeta(call.seq, 0) })
     const viewCall = rig.call(session, 'c2', 'map_set_view', { center: [117, 39] })
@@ -655,7 +656,7 @@ test('a fresh process recovers identical state from the stored log, and forks st
   let stored
   let sessionId
   try {
-    const session = first.session('recovery-source')
+    const session = await first.session('recovery-source')
     sessionId = session.id
     const call = first.call(session, 'c1', 'map_add_layer', { path: 'a.geojson' })
     first.result(session, call, { meta: addLayerMeta(call.seq, 0) })
@@ -667,11 +668,11 @@ test('a fresh process recovers identical state from the stored log, and forks st
 
   const second = await mapRig()
   try {
-    const restored = second.ctx.sessions.create(sessionId, { seed: stored.map(event => JSON.parse(JSON.stringify(event))) })
+    const restored = await createMapTestSession(second.ctx, sessionId, { seed: stored.map(event => JSON.parse(JSON.stringify(event))) })
     assert.equal(second.state(restored).layers.length, 1, 'a fresh projection rebuilds from the raw log with no cache')
     assert.deepEqual(second.view(restored).layers.map(layer => layer.id), ['a'])
 
-    const fork = second.ctx.sessions.fork(restored)
+    const fork = await forkMapTestSession(second.ctx, restored)
     const forkCall = second.call(fork, 'f1', 'map_set_mode', { mode: 'scene' })
     second.result(fork, forkCall, { meta: buildMapChangeMeta(forkCall.seq, second.state(fork).revision, { op: 'set-mode', mode: 'scene' }) })
     assert.equal(second.state(fork).mode, 'scene')
@@ -685,7 +686,7 @@ test('a fresh process recovers identical state from the stored log, and forks st
 test('a corrupted cache row at the current version drops its cached read and recovers by full replay', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('cache-corrupt')
+    const session = await rig.session('cache-corrupt')
     const call = rig.call(session, 'c1', 'map_add_layer', { path: 'a.geojson' })
     rig.result(session, call, { meta: addLayerMeta(call.seq, 0) })
     const live = rig.state(session)

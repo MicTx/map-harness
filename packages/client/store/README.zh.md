@@ -8,9 +8,9 @@ kind: "package-library"
 
 ## 概述
 
-供 Client 控制器与 renderer 适配器使用的不依赖 React 的 observable 和快照存储基础原语。本包负责同步与 animation-frame 发布、基于 Immer 的更新、浅比较和可选的浏览器持久化；`@deepseek-ai/dsh-client-ui-renderer` 负责构造 React 钩子。
+供 Client 控制器与 renderer 适配器共用的不依赖 React 的 observable 和快照存储基础原语。本包负责同步与 animation-frame 发布、基于 Immer 的更新、能识别任一 JavaScript Realm 中 Map 与 Set 的浅比较，以及可选的浏览器持久化；React 钩子的构造仍属于 `@deepseek-ai/dsh-client-ui-renderer`。当 Client 状态必须在不依赖 React 的情况下发布稳定快照时，请使用它。
 
-Client 组合通过 `ctx.browserStorage` 提供浏览器本地持久化。空命名空间保留原有键，非空命名空间隔离键且不迁移原有数据。没有提供者的独立树使用独立的默认适配器。存储失败由操作所有者处理；订阅者在释放监听前接收外部变更，本地写入不会通知订阅者。
+通过 `ctx.browserStorage` 持久化实例状态。空命名空间保留原有键，非空命名空间各自隔离键。独立树使用默认适配器。订阅者在释放监听前接收外部变更。
 
 ## 目录
 

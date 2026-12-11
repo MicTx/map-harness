@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MarkdownDelegateProvider, type MarkdownFileDownload, type MarkdownFileDownloadLink } from '../src/index.ts'
+import { MarkdownDelegateProvider, type MarkdownFileDownload, type MarkdownFileDownloadLink } from '../src/client/index.ts'
 import { MarkdownText } from './markdown-test-components.tsx'
 
 afterEach(() => {

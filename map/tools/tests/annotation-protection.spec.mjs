@@ -26,7 +26,7 @@ async function chainRig(label) {
   return {
     dir,
     rig,
-    catalog: rig.ctx.get('spatialCatalog').forSession(rig.session(label).id),
+    catalog: rig.ctx.get('spatialCatalog').forSession((await rig.session(label)).id),
     async dispose() {
       await rig.dispose()
       rmSync(dir, { recursive: true, force: true })
@@ -55,7 +55,7 @@ function insertAnnotation(session, revision) {
 test('model draw, remove, presentation, and collab patch paths cannot edit user annotations', async tContext => {
   const chain = await chainRig('writes')
   try {
-    const session = chain.rig.session('writes')
+    const session = await chain.rig.session('writes')
     insertAnnotation(session, 0)
     const state = chain.rig.state(session)
     assert.equal(state.layers[0].role, 'user-annotation')
@@ -115,7 +115,7 @@ test('model draw, remove, presentation, and collab patch paths cannot edit user 
 test('an agent updates, deletes, and undoes a user annotation with its own durable writer identity', async t => {
   const chain = await chainRig('agent-edits')
   t.after(async () => chain.dispose())
-  const session = chain.rig.session('agent-edits')
+  const session = await chain.rig.session('agent-edits')
   insertAnnotation(session, 0)
   const current = await mapGetState.execute({}, chain.rig.exec(session))
   assert.equal(current.annotations[0].id, featureId)
@@ -170,7 +170,7 @@ test('an agent updates, deletes, and undoes a user annotation with its own durab
 test('an agent styles and reorders user annotations, then safely undoes each operation', async t => {
   const chain = await chainRig('agent-presentation')
   t.after(async () => chain.dispose())
-  const session = chain.rig.session('agent-presentation')
+  const session = await chain.rig.session('agent-presentation')
   insertAnnotation(session, 0)
   const layerArgs = { layer_id: 'business', name: 'Business', kind: 'point', coordinates: [[116, 39]] }
   const layerCall = chain.rig.call(session, 'business-layer', 'map_draw', layerArgs)
@@ -221,7 +221,7 @@ test('an agent styles and reorders user annotations, then safely undoes each ope
 test('agent annotation results reject forged pairing and stale revisions without mutating data', async t => {
   const chain = await chainRig('agent-pairing')
   t.after(async () => chain.dispose())
-  const session = chain.rig.session('agent-pairing')
+  const session = await chain.rig.session('agent-pairing')
   insertAnnotation(session, 0)
   const args = { expected_revision: 1, change: { op: 'annotation-update', featureId, expectedUpdatedAt: at, name: 'Changed' } }
   const call = chain.rig.call(session, 'agent-pairing', 'map_edit_annotation', args)
@@ -238,7 +238,7 @@ test('agent annotation results reject forged pairing and stale revisions without
 test('annotation export freezes accepted GeoJSON with map-projection provenance', async tContext => {
   const chain = await chainRig('export')
   try {
-    const session = chain.rig.session('export')
+    const session = await chain.rig.session('export')
     insertAnnotation(session, 0)
     const revision = chain.rig.state(session).revision
 
@@ -274,7 +274,7 @@ test('annotation export freezes accepted GeoJSON with map-projection provenance'
     assert.equal(decoded.features[0].properties.name, 'Protected site')
     assert.equal(decoded.features[0].properties.dshAuthor, 'user')
 
-    const otherCatalog = chain.rig.ctx.get('spatialCatalog').forSession(chain.rig.session('other').id)
+    const otherCatalog = chain.rig.ctx.get('spatialCatalog').forSession((await chain.rig.session('other')).id)
     await assert.rejects(
       otherCatalog.readArtifactBytes(exported.artifact.ref, chain.catalog.deploymentDomain()),
       /CATALOG_NOT_FOUND/,
@@ -287,7 +287,7 @@ test('annotation export freezes accepted GeoJSON with map-projection provenance'
 test('map_edit_annotation decodes JSON-stringified change objects including symbol normalization', async () => {
   const chain = await chainRig('json-str')
   try {
-    const session = chain.rig.session('json-str')
+    const session = await chain.rig.session('json-str')
     insertAnnotation(session, 0)
     const changePayload = {
       op: 'annotation-update',

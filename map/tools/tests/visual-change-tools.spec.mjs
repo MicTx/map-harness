@@ -85,7 +85,7 @@ async function rigWithPair(t, { mutate = () => {}, withSources = true, observati
     sources: { presets: { 'esri-world-imagery': { automatedMapUse: 'allowed' }, 'esri-wayback': { automatedMapUse: 'allowed' } } },
   } })
   t.after(async () => rig.dispose())
-  const session = rig.session('visual-change-pair')
+  const session = await rig.session('visual-change-pair')
   const acquisitionCalls = []
   for (const [callId, record, selection] of [['obs-before', before, beforeSelection], ['obs-after', after, afterSelection]]) {
     const releaseId = Number(selection.basemap.release.version)

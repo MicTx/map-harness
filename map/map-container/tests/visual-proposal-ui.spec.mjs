@@ -176,7 +176,7 @@ test('reject keeps evidence, stale CAS refuses, and concurrent writes do not ove
 test('checkpoint replay restores candidate review and never re-runs model inference', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('proposal-replay')
+    const session = await rig.session('proposal-replay')
     const state = rig.state(session)
     const withProposal = { ...state, revision: 1, visualProposals: [proposal()] }
     assert.equal(mapProjectionStateSchema.safeParse(withProposal).success, true)

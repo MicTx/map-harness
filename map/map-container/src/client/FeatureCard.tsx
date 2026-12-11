@@ -5,8 +5,8 @@
  * and keeps a bounded placement inside the map container.
  */
 import { useEffect, useRef, type ReactNode } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { FeatureInspectionFrame, FeatureScreenRect } from './feature-card-anchor.ts'
 import { placeFeatureCard, type FeatureCardPlacement } from './feature-card-placement.ts'
 

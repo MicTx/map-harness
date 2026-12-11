@@ -608,6 +608,21 @@ map 层测试的共用约定由 `map/tests/support/reliability.mjs` 提供，`ma
 
 **审查流程**：本地最小验证 = diff surface 对应 owner 行 command；提交前按 dsh-pre-push-checks 报告实际运行命令。快照/GUI/expected 的刷新必须在 PR 说明中点名证据层级；`none —` 分层的取消（例如建立录制通道）需同时更新本矩阵与 out-of-scope 表。
 
+## 工具运行时与批处理验证（tool-runtime）
+
+`@map-harness/tool-runtime`（见 [tool-runtime.md](tool-runtime.md)）聚焦验证命令为 `pnpm --filter @map-harness/tool-runtime run test`（聚合标签 `tool-runtime package tests (packs/search/activation/pipeline/mcp-bridge)`），覆盖以下单元与基准套件：
+
+- ToolPack 注册与并发策略：`map/tool-runtime/tests/pack-registry.spec.mjs`
+- 混合检索（精确/BM25/中英文 GIS 同义词）：`map/tool-runtime/tests/search-index.spec.mjs`
+- `toolActivation` 投影与会话重放：`map/tool-runtime/tests/activation-replay.spec.mjs`
+- `spatial_pipeline` DAG 调度、`$ref` 解析与原子回滚：`map/tool-runtime/tests/pipeline-engine.spec.mjs`
+- 可插拔 `ExecutionStrategy`、`TOOL_NOT_ACTIVATED` 自愈与遥测：`map/tool-runtime/tests/executor-strategy.spec.mjs`
+- 外部 MCP 桥接与 `jsonSchemaToStandardSchema`：`map/tool-runtime/tests/mcp-bridge.spec.mjs`
+- 上下文压缩与批处理效率基准：`map/tool-runtime/tests/efficiency.bench.mjs`
+- 工具运行时集成与 `MapShadowAdapter`：`map/tools/tests/tool-runtime-integration.spec.mjs`
+- `mapContainer` 批次投影折叠：`map/map-container/tests/pipeline-batch.spec.mjs`
+- `decisionFrame` 批次投影折叠：`map/spatial-context/tests/pipeline-batch.spec.mjs`
+
 ## 聚合 suite 登记
 
 `node map/bin/test.mjs` 按依赖序运行以下 suite；标签由 runner 与本清单互相钉住（verification-matrix 门禁交叉校验，新增 suite 必须同时改 `map/bin/test.mjs` 与本节）：
@@ -629,22 +644,23 @@ map 层测试的共用约定由 `map/tests/support/reliability.mjs` 提供，`ma
 15. `spatial-observability package tests (contract/sanitize/instrument/health/faults/correlation)`
 16. `spatial-connect package tests (contract/postgres/objectstore/cog/service/live)`
 17. `spatial-python package tests (worker/isolation/degradation)`
-18. `map-tools package tests`
-19. `arcgis-mcp package tests (incl. provider lifecycle)`
-20. `ui-settings-lbs package tests (controller/form credentials)`
-21. `lbs-keyring package tests (policy/service)`
-22. `client-ui-brand package tests (brand slots/edition)`
-23. `map engineering topology gates`
-24. `map standalone instance gates`
-25. `map resource reliability gates`
-26. `map built-artifact replay parity`
-27. `map built-artifact smoke`
-28. `map Loader composition smoke`
-29. `map GLM/DeepSeek corpus parity gates`
-30. `map runtime release and brand privacy gates`
-31. `map public release and link gates`
-32. `map native application sealing gate`
-33. `map GIS benchmark gate`
-34. `map verification matrix gate`
+18. `tool-runtime package tests (packs/search/activation/pipeline/mcp-bridge)`
+19. `map-tools package tests`
+20. `arcgis-mcp package tests (incl. provider lifecycle)`
+21. `ui-settings-lbs package tests (controller/form credentials)`
+22. `lbs-keyring package tests (policy/service)`
+23. `client-ui-brand package tests (brand slots/edition)`
+24. `map engineering topology gates`
+25. `map standalone instance gates`
+26. `map resource reliability gates`
+27. `map built-artifact replay parity`
+28. `map built-artifact smoke`
+29. `map Loader composition smoke`
+30. `map GLM/DeepSeek corpus parity gates`
+31. `map runtime release and brand privacy gates`
+32. `map public release and link gates`
+33. `map native application sealing gate`
+34. `map GIS benchmark gate`
+35. `map verification matrix gate`
 
 composition e2e 保持独立 lane（`pnpm --filter @map-harness/arcgis-mcp run test:composition`），不在聚合内。

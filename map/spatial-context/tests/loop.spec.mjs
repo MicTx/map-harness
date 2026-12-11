@@ -7,6 +7,7 @@
  * pre-admission cancellation. The model requests themselves are asserted —
  * not just the listener's return value.
  */
+import { createMapTestSession, forkMapTestSession } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -14,15 +15,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { createToolResultMessage, createUserMessage, LlmAdapter, ToolCallId } from '../../../packages/llm/llm/lib/index.js'
-import SessionStore, { SessionId } from '../../../packages/core/session/lib/index.js'
+import SessionStore from '../../../packages/core/session-store/lib/index.js'
+import { SessionId } from '../../../packages/core/session/lib/index.js'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
 import SystemPrompt from '../../../packages/core/system-prompt/lib/index.js'
 import ToolRuntime from '../../../packages/core/tools/lib/index.js'
-import * as nativeToolExecutor from '../../../packages/core/tool-executor-native/lib/index.js'
+import * as nativeToolExecutor from '../../../packages/core/tool-registry-native/lib/index.js'
 import { executeModelToolFixture } from '../../../packages/test-support/tool-testkit/lib/index.js'
 import AgentRegistry from '../../../packages/core/agent/lib/index.js'
 import AgentLoop from '../../../packages/core/agent-loop/lib/index.js'
 import LocalFileSystem from '../../../packages/fs/fs-local/lib/index.js'
+import { MemorySessionDataService } from '../../../packages/test-support/agent-loop-testkit/lib/index.js'
+import PersistedSessionDataService from '../../../packages/session/session-data-persisted/lib/index.js'
 import * as JsonlSessionPersistence from '../../../packages/session/session-persistence-jsonl/lib/index.js'
 import * as spatialContext from '../src/index.ts'
 import * as spatialContextAgent from '../src/agent.ts'
@@ -99,7 +103,10 @@ async function harness(adapter, { cwd, catalogRoot, sessionRoot, resume = false 
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(nativeToolExecutor)
   ctx.tools.register(decisionUpdate)
-  if (sessionRoot !== undefined) await ctx.plugin(JsonlSessionPersistence, { root: sessionRoot, compression: 'none' })
+  if (sessionRoot !== undefined) {
+    await ctx.plugin(JsonlSessionPersistence, { root: sessionRoot, compression: 'none' })
+    await ctx.plugin(PersistedSessionDataService)
+  } else await ctx.plugin(MemorySessionDataService)
   if (catalogRoot !== undefined) {
     await ctx.plugin(LocalFileSystem, { cwd })
     await ctx.plugin(catalogPlugin, { root: catalogRoot })
@@ -181,7 +188,7 @@ test('host and preset context listeners admit one scoped-budget snapshot, withou
       source: entries[0]?.data.source.kind,
       capabilityGuidance: snapshots[0]?.split('\n').find(line => line.startsWith('工具能力:')),
       scopedBudget: snapshots[0]?.includes('预算: steps 0/7'),
-      registeredTools: ctx.tools.schemas(agent).map(tool => tool.name).sort(),
+      registeredTools: ctx.tools.getAll(agent).map(tool => tool.name).sort(),
       staleInventory: snapshots.some(text => text.includes('固定 Native 集')),
     }
     const expected = JSON.parse(readFileSync(new URL('./expected/context-entry.json', import.meta.url), 'utf8'))
@@ -409,7 +416,7 @@ test('fork replays the frame; a child with the baseline visible does not re-inje
     agent.followup(createUserMessage({ content: [{ type: 'text', text: GOAL_TEXT }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     const parentFrame = frameOf(ctx, agent)
-    const child = ctx.sessions.fork(agent.session, undefined, SessionId('scx-fork-child'))
+    const child = await forkMapTestSession(ctx, agent.session, SessionId('scx-fork-child'))
     const childFrame = ctx.spatialContext.frameOf(child)
     assert.equal(childFrame.goal.goalRevision, 1, 'the fork replayed the accepted goal')
     assert.deepEqual(childFrame.injections, parentFrame.injections, 'the fork replayed the confirmed injections')
@@ -655,7 +662,7 @@ test('agent plugin rejects invalid budget bounds and prunes map_observe after >1
     ctx.sessions.registerMessageProjection(imageOffloadProjection)
     spatialContextAgent.apply(ctx, {})
 
-    const session = ctx.sessions.create(SessionId('agent-prune-after-16'))
+    const session = await createMapTestSession(ctx, SessionId('agent-prune-after-16'))
     for (const [index, obsId] of ['obs-a', 'obs-b'].entries()) {
       const callId = `obs-${index}`
       session.append('tool/call', { turn: 1, step: index + 1, callId, name: 'map_observe', arguments: '{}' })

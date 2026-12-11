@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
-import { describe, expect, it } from 'vitest'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { beforeAll, describe, expect, it } from 'vitest'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { openSyntheticSession } from './synthetic-session.ts'
 import {
   createAssistantMessage,
   createToolResultMessage,
@@ -29,8 +30,9 @@ const newerId = 'obs-22222222-2222-4222-8222-222222222222'
 const COMMITTED_FIXTURE = new URL('../../../snapshots/web/map-use-session/session.v4.jsonl', import.meta.url)
 const COMMITTED_OVERRIDE = new URL('../../../snapshots/web/map-use-session/replay.override.json', import.meta.url)
 
-function fixture(observationId = recordedId, observationError: false | string | object = false) {
-  const session = Session.create(SessionId('map-use-replay-unit'))
+async function buildFixture(observationId = recordedId, observationError: false | string | object = false) {
+  await using history = await openSyntheticSession('map-use-replay-unit')
+  const { session } = history
   session.append('tool/call', { turn: 1, step: 1, callId: observeCallId, name: 'map_observe', arguments: '{}' })
   session.append('tool/result', { turn: 1, step: 1, message: createToolResultMessage({
     callId: observeCallId, isError: observationError !== false,
@@ -54,6 +56,21 @@ function fixture(observationId = recordedId, observationError: false | string | 
     ],
   }, { surfaceOp: 'append' })
   return session.snapshotEvents()
+}
+
+
+const fixtures = new Map<string, readonly SessionEvent[]>()
+
+beforeAll(async () => {
+  for (const [id, error] of [[recordedId, false], ['{{id:9}}', false], [recordedId, 'Error: STALE_OBSERVATION'], [recordedId, {}]] as const) {
+    fixtures.set(JSON.stringify([id, error]), await buildFixture(id, error))
+  }
+})
+
+function fixture(id = recordedId, error: false | string | object = false): readonly SessionEvent[] {
+  const events = fixtures.get(JSON.stringify([id, error]))
+  if (events === undefined) throw new Error('map-use replay test fixture is missing')
+  return events
 }
 
 function request(observations: { id: string; revision: number }[]) {

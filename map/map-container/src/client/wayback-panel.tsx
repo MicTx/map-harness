@@ -4,8 +4,8 @@
  */
 import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import type { BasemapSource } from '@map-harness/map-layers'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { WaybackCatalogRelease } from '../wayback-catalog-codec.ts'
 import type { WaybackCatalogOwner, WaybackCatalogSnapshot } from './wayback-catalog.ts'
 import type { WaybackAdmitFailure } from './wayback-client.ts'

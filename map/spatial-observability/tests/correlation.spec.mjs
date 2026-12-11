@@ -36,7 +36,7 @@ test('one operation correlates across tool, artifact, Session, flush, and render
       let now = 1_000
       return () => (now += 5)
     })() })
-    const session = rig.session('obs-main')
+    const session = await rig.session('obs-main')
 
     // The agent loop appends the tool/call BEFORE the handler body runs; the
     // call event's seq is the operation identity's last component.

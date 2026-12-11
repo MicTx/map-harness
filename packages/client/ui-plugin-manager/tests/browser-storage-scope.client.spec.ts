@@ -26,7 +26,7 @@ function ctxFor(storage: ReturnType<typeof createBrowserStorage>) {
 
 function faceOf(controller: PluginManagerController) {
   return controller.inject(
-    { getSnapshot: () => ({ items: [], bundles: new Set(), rows: new Set() }), subscribe: () => () => {} },
+    { getSnapshot: () => ({ items: [], bundles: new Set(), rows: new Set(), sections: [] }), subscribe: () => () => {} },
     { getSnapshot: () => [], subscribe: () => () => {} },
     text => typeof text === 'string' ? text : text.en,
   )

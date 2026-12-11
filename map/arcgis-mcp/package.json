@@ -32,7 +32,7 @@
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-error": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
-    "@deepseek-ai/dsh-tool-executor-native": "workspace:*",
+    "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
     "@deepseek-ai/dsh-tool-testkit": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*",
     "@map-harness/map-container": "workspace:*",

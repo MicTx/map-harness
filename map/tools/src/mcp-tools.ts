@@ -4,8 +4,8 @@ import { createMcpToolDefinition } from '@deepseek-ai/dsh-mcp-client'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
-  isConcurrencySafeSpatialTool,
   SPATIAL_MCP_TOOL_NAMES,
+  isSpatialToolConcurrencySafe,
   type SpatialToolName,
 } from './spatial-catalog.ts'
 import type { ArcgisMcpService } from './mcp-service.ts'
@@ -104,7 +104,7 @@ export function createSpatialMcpToolDefinitions(
       : base.output
     return withPresentation({
       ...base,
-      ...(isConcurrencySafeSpatialTool(name) ? { isConcurrencySafe: () => true } : {}),
+      isConcurrencySafe: (args: unknown) => isSpatialToolConcurrencySafe(name, args),
       output: {
         ...output,
         presentationMeta: (_args, value) => presentationMeta(value),

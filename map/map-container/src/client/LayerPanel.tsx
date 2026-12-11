@@ -4,7 +4,7 @@
  * Section subcomponents live under `./panel/*`.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UseResource } from '@deepseek-ai/dsh-client-resources/client'
 import type { MapContainerWire } from './state.ts'
 import type { MapOccurrence, MapImageUrl } from './face.ts'
@@ -23,7 +23,7 @@ import {
 import { VISUAL_CHANGE_LAYER_ID, VISUAL_PROPOSAL_LAYER_ID } from '../comparison-limits.ts'
 import type { WaybackCatalogOwner } from './wayback-catalog.ts'
 import type { ResizeDirection } from './panel-geometry.ts'
-import { Button, SegmentedTabs, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, SegmentedTabs, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { downloadMapArtifact } from './artifact-download.ts'
 import { AnnotationSection } from './panel/AnnotationSection.tsx'
 import { BasemapSection } from './panel/BasemapSection.tsx'

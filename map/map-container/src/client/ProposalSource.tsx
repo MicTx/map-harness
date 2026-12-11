@@ -1,6 +1,6 @@
 /** Durable observation-image preview for one visual candidate. */
 import type { ReactNode } from 'react'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PanelProposalFace } from './panel-view.ts'
 import type { MapImageUrl } from './face.ts'
 import { SourceEvidencePreview } from './SourceEvidencePreview.tsx'

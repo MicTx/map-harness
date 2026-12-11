@@ -151,22 +151,25 @@ test('the registered stop route persists only the resolved session turn and reje
   const rig = await mapRig()
   let registered
   let injected = 0
-  let resolveAgent = async sessionId => ({ agent: {
-    session: rig.session(sessionId),
-    inject(message) { injected += 1; rig.session(sessionId).append('user/message', message, { surfaceOp: 'append' }) },
-  } })
+  let resolveAgent = async sessionId => {
+    const session = await rig.session(sessionId)
+    return { agent: {
+      session,
+      inject(message) { injected += 1; session.append('user/message', message, { surfaceOp: 'append' }) },
+    } }
+  }
   const host = { get: name => name === 'connection' ? { fetch: { register(route) { registered = route; return async () => {} } } }
     : name === 'sessionController' ? { resolveAgent: (...args) => resolveAgent(...args) }
       : name === 'map' ? rig.map : undefined }
   const service = createMapInteractionService()
   const dispose = registerInteractionRoute(host, service)
   try {
-    const session = rig.session('stop-route')
+    const session = await rig.session('stop-route')
     const turn = session.append('turn/start', { turn: 1 })
     const request = () => new Request('http://local/api/map/use', { method: 'POST', body: JSON.stringify({ action: 'stop', sessionId: session.id, turnStartSeq: turn.seq }) })
     assert.equal((await registered.fetch(request())).status, 200)
     assert.equal(rig.map.interactionOf(session).stopped, 'user-interrupted')
-    assert.equal(rig.map.interactionOf(rig.session('other')).stopped, null)
+    assert.equal(rig.map.interactionOf(await rig.session('other')).stopped, null)
     const pending = Promise.withResolvers()
     const entered = Promise.withResolvers()
     const original = resolveAgent

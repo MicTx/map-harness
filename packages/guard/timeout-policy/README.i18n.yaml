@@ -30,11 +30,11 @@
   en: 9bdd0f9388915825
   zh: c101ec504869d187
 /deepseek-ai-dsh-tool-call-timeout-policy/understand-the-implementation/design-philosophy:
-  en: dcfe9d19bd6d1823
-  zh: bdc6f14832fa2f9c
+  en: 1cd024abe6df2808
+  zh: 211e974098b9f5d3
 /deepseek-ai-dsh-tool-call-timeout-policy/understand-the-implementation/how-a-deadline-is-armed-and-mapped:
-  en: 4c2f31d760d5ad4b
-  zh: 42e5c42675c32dcc
+  en: 372ae838ab14b29a
+  zh: e5420a9dd35ca8b7
 /deepseek-ai-dsh-tool-call-timeout-policy/understand-the-implementation/composing-with-other-wrappers:
   en: 09fba7333cf511f6
   zh: 965c60634d370287

@@ -12,8 +12,8 @@ import { useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Button, IconPlusOutlineRegular, Modal, SegmentedControl, Switch, Tag,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { LbsKeyMode, LbsVendorId } from '@map-harness/lbs-keyring/contract'
 import type { LbsPoolFace } from './pool-controller.ts'
 import type { LbsPoolRow, LbsPoolState, LbsPoolVendor } from './pool-model.ts'

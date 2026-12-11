@@ -62,7 +62,7 @@ test('wrapper preparation initializes the Map profile and diagnostics compose it
     assert.match(dump, /# == @map-harness\/map-web/)
 
     const mapSection = dump.slice(dump.indexOf('# == @map-harness/map-web'))
-    for (const row of ['map-client-ui-brand', 'map-lbs-keyring', 'map-ui-settings-lbs', 'map-container', 'arcgis-mcp', 'spatial-observability', 'spatial-perf', 'spatial-catalog', 'spatial-context', 'spatial-context-agent-fallback', 'spatial-accessibility', 'spatial-collab', 'spatial-connect', 'spatial-python']) {
+    for (const row of ['map-client-ui-brand', 'map-lbs-keyring', 'map-ui-settings-lbs', 'map-container', 'arcgis-mcp', 'map-tool-runtime', 'spatial-observability', 'spatial-perf', 'spatial-catalog', 'spatial-context', 'spatial-context-agent-fallback', 'spatial-accessibility', 'spatial-collab', 'spatial-connect', 'spatial-python']) {
       assert.match(mapSection, new RegExp(`^- id: ${row}\\n  name: '@map-harness/`, 'm'), `map bundle section lacks row ${row}`)
     }
 
@@ -70,9 +70,12 @@ test('wrapper preparation initializes the Map profile and diagnostics compose it
     assert.match(rowBlock(dump, 'ui-sidebar-terminal'), /disabled: true/, 'terminal tab must stay disabled')
     assert.match(rowBlock(dump, 'ui-sidebar-browser'), /disabled: true/, 'browser tab must stay disabled')
 
-    assert.match(rowBlock(dump, 'tool-executor-native'), /disabled: false/, 'the map profile enables the native executor')
-    assert.match(rowBlock(dump, 'tool-executor-ptc'), /disabled: true/, 'the map profile keeps the root PTC executor disabled')
+    assert.match(rowBlock(dump, 'tool-registry-native'), /disabled: true/, 'the map profile disables the default native executor in favor of map-tool-runtime')
+    assert.match(rowBlock(dump, 'tool-registry-ptc'), /disabled: true/, 'the map profile keeps the root PTC executor disabled')
     assert.match(rowBlock(dump, 'agent-team'), /defaultEnabled: true/, 'the map profile enables agent-team by default')
+    const toolRuntimeRow = rowBlock(dump, 'map-tool-runtime')
+    assert.match(toolRuntimeRow, /name: '@map-harness\/tool-runtime'/, 'the map profile mounts @map-harness/tool-runtime')
+    assert.match(toolRuntimeRow, /exposureMode: progressive/, 'the map profile configures progressive tool exposure')
     // The P0b catalog store lives under the harness home via the Loader's
     // home-path helper, never a repo or cwd-relative default.
     const catalogRow = rowBlock(dump, 'spatial-catalog')
@@ -94,7 +97,7 @@ test('wrapper preparation initializes the Map profile and diagnostics compose it
     // lockstep with MAP_PACKAGES in `map/bin/map-harness.mjs` (the topology
     // gate cross-checks that table against the build aggregate and patch rows).
     const linkedPackages = [
-      'map-web', 'client-ui-brand', 'lbs-keyring', 'ui-settings-lbs', 'map-layers', 'map-container', 'arcgis-mcp', 'map-tools',
+      'map-web', 'client-ui-brand', 'lbs-keyring', 'ui-settings-lbs', 'map-layers', 'map-container', 'tool-runtime', 'arcgis-mcp', 'map-tools',
       'spatial-storage', 'spatial-realtime', 'spatial-scale', 'spatial-catalog',
       'spatial-context', 'spatial-accessibility', 'spatial-statistics',
       'spatial-decision', 'spatial-viz', 'spatial-collab', 'spatial-terrain',
@@ -129,11 +132,13 @@ test('the composed preset roster enables preset-ptc and agent-team while keeping
     assert.equal(result.status, 0, `dump-config failed: ${result.stderr}`)
     const dump = result.stdout
 
-    // The registry default stays the map analyst preset; root keeps native
-    // presentation while on-demand map_run_code, workflow, and preset-ptc coexist.
+    // The registry default stays the map analyst preset; map-tool-runtime owns
+    // native-compatible orchestrated execution while on-demand map_run_code,
+    // workflow, and preset-ptc coexist alongside agent-team.
     assert.match(rowBlock(dump, 'agent-preset-registry'), /default: map-analyst/, 'the registry default must stay pinned to map-analyst')
-    assert.match(rowBlock(dump, 'tool-executor-native'), /disabled: false/, 'the composed roster retains the native executor')
-    assert.match(rowBlock(dump, 'tool-executor-ptc'), /disabled: true/, 'the composed roster keeps the root PTC executor disabled')
+    assert.match(rowBlock(dump, 'tool-registry-native'), /disabled: true/, 'the composed roster keeps the default native executor disabled')
+    assert.match(rowBlock(dump, 'tool-registry-ptc'), /disabled: true/, 'the composed roster keeps the root PTC executor disabled')
+    assert.match(rowBlock(dump, 'map-tool-runtime'), /name: '@map-harness\/tool-runtime'/, 'the composed roster retains map-tool-runtime')
     const team = rowBlock(dump, 'agent-team')
     assert.doesNotMatch(team, /^  disabled:/m, 'agent-team must stay enabled')
     assert.match(team, /defaultEnabled: true/, 'agent-team must default to enabled for new root map sessions')
@@ -150,7 +155,7 @@ test('the composed preset roster enables preset-ptc and agent-team while keeping
       assert.doesNotMatch(block, /^  disabled:/m, `${row} must stay enabled in the map profile`)
       assert.match(block, new RegExp(`^    id: ${preset}$`, 'm'), `${row} must declare preset id ${preset}`)
     }
-    assert.match(rowBlock(dump, 'preset-ptc'), /'@deepseek-ai\/dsh-tool-executor-ptc'/, 'preset-ptc declares its scoped PTC executor')
+    assert.match(rowBlock(dump, 'preset-ptc'), /'@deepseek-ai\/dsh-tool-registry-ptc'/, 'preset-ptc declares its scoped PTC executor')
 
     // The map analyst declaration mounts its spatial-context agent row plus
     // tool-jobs and the isolated delegation group for Agent Team & workflows.
@@ -177,8 +182,9 @@ test('DSH_TOOLS_MODE cannot flip the map profile out of native presentation', ()
         DSH_TOOLS_MODE: mode,
       })
       assert.equal(result.status, 0, `dump-config failed under DSH_TOOLS_MODE=${mode}: ${result.stderr}`)
-      assert.match(rowBlock(result.stdout, 'tool-executor-native'), /disabled: false/, `DSH_TOOLS_MODE=${mode} retains the native executor`)
-      assert.match(rowBlock(result.stdout, 'tool-executor-ptc'), /disabled: true/, `DSH_TOOLS_MODE=${mode} cannot enable the PTC executor`)
+      assert.match(rowBlock(result.stdout, 'tool-registry-native'), /disabled: true/, `DSH_TOOLS_MODE=${mode} keeps default native executor disabled`)
+      assert.match(rowBlock(result.stdout, 'tool-registry-ptc'), /disabled: true/, `DSH_TOOLS_MODE=${mode} cannot enable the PTC executor`)
+      assert.match(rowBlock(result.stdout, 'map-tool-runtime'), /name: '@map-harness\/tool-runtime'/, `DSH_TOOLS_MODE=${mode} retains map-tool-runtime`)
     }
   } finally {
     rmSync(home, { recursive: true, force: true })

@@ -77,7 +77,7 @@ export async function visualChangeMcpPair(mutate = () => {}) {
     observation: { capturePolicy: 'allow' },
     sources: { presets: { 'esri-world-imagery': { automatedMapUse: 'allowed' }, 'esri-wayback': { automatedMapUse: 'allowed' } } },
   } })
-  const session = rig.session('visual-change-mcp-pair')
+  const session = await rig.session('visual-change-mcp-pair')
   for (const [record, selection] of [[before, beforeSelection], [after, afterSelection]]) {
     const basemapCall = rig.call(session, `basemap-${record.callId}`, 'map_set_basemap', { source_id: 'esri-wayback' })
     rig.result(session, basemapCall, { meta: buildMapChangeMeta(basemapCall.seq, rig.state(session).revision, { op: 'set-basemap', selection }) })

@@ -1,10 +1,8 @@
+import { mountMapTestTools } from '../../tests/support/tools.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import SystemPrompt from '../../../packages/core/system-prompt/lib/index.js'
-import ToolRuntime from '../../../packages/core/tools/lib/index.js'
-import * as nativeToolExecutor from '../../../packages/core/tool-executor-native/lib/index.js'
 import { executeModelToolFixture } from '../../../packages/test-support/tool-testkit/lib/index.js'
 import { ToolCallId } from '../../../packages/llm/llm/lib/index.js'
 import * as directTools from '../src/a-index.ts'
@@ -20,12 +18,11 @@ import { resolveMapReadSession } from '../src/team-scope.ts'
 test('direct registration and reload expose the complete spatial MCP catalog', async () => {
   const ctx = new Context()
   try {
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
+    await mountMapTestTools(ctx)
     for (let cycle = 0; cycle < 2; cycle += 1) {
       const fiber = await ctx.plugin(directTools, { toolSurface: 'full' })
       for (const name of SPATIAL_MCP_TOOL_NAMES) assert.ok(ctx.tools.get(name), `direct registration missing ${name}`)
-      assert.deepEqual(ctx.tools.schemas().map(tool => tool.name).sort(), [...SPATIAL_MCP_TOOL_NAMES].sort())
+      assert.deepEqual(ctx.tools.getAll().map(tool => tool.name).sort(), [...SPATIAL_MCP_TOOL_NAMES].sort())
       await fiber.dispose()
       for (const name of SPATIAL_MCP_TOOL_NAMES) assert.equal(ctx.tools.get(name), undefined, `${name} must unregister`)
     }
@@ -258,9 +255,7 @@ test('map_observe MCP adapter renders the canonical saved attachment as model im
   const ctx = new Context()
   const saved = []
   try {
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(nativeToolExecutor)
+    await mountMapTestTools(ctx)
     const descriptor = {
       name: 'map_observe',
       description: 'Observe the current map.',
@@ -313,9 +308,7 @@ test('map_observe MCP adapter renders the canonical saved attachment as model im
 test('map_compare_views MCP adapter renders both saved images in before/after order', async () => {
   const ctx = new Context()
   try {
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(nativeToolExecutor)
+    await mountMapTestTools(ctx)
     const service = {
       catalog: () => [{
         name: 'map_compare_views',
@@ -436,9 +429,7 @@ test('SpatialError sets name, resolveMapReadSession throws SpatialError, and MCP
 test('a-index binds late ARCGIS_MCP_SERVICE without duplicates and mcp entrypoint supports compact surface + telemetry', async () => {
   const ctx = new Context()
   try {
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(nativeToolExecutor)
+    await mountMapTestTools(ctx)
 
     const fiber = await ctx.plugin(directTools, { toolSurface: 'compact' })
     const lateCalls = []
@@ -477,7 +468,7 @@ test('a-index binds late ARCGIS_MCP_SERVICE without duplicates and mcp entrypoin
     const unprovideMcp2 = ctx.reflect.provide(ARCGIS_MCP_SERVICE, lateService)
     const mcpFiber = await ctx.plugin(mcpEntry, { toolSurface: 'compact' })
     // Verify compact mcp entrypoint exposes 21 core tools + search + call.
-    const compactNames = ctx.tools.schemas().map(tool => tool.name).sort()
+    const compactNames = ctx.tools.getAll().map(tool => tool.name).sort()
     assert.deepEqual(compactNames, [...CORE_SPATIAL_TOOL_NAMES, SPATIAL_TOOL_SEARCH_NAME, SPATIAL_TOOL_CALL_NAME].sort())
     await mcpFiber.dispose()
     unprovideMcp2()

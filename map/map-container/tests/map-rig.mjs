@@ -7,8 +7,10 @@
  * `call()` reproduces exactly that step, and `result()` reproduces the loop's
  * `appendToolResult` envelope (surfaceOp + sourceEventSeqs citation).
  */
+import { createMapTestSession } from '../../tests/support/sessions.mjs'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SessionId } from '../../../packages/core/session/lib/index.js'
+import SessionStore from '../../../packages/core/session-store/lib/index.js'
+import { SessionId } from '../../../packages/core/session/lib/index.js'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
 import { createToolResultMessage } from '../../../packages/llm/llm/lib/index.js'
 import LocalFileSystem from '../../../packages/fs/fs-local/lib/index.js'
@@ -36,9 +38,9 @@ export async function mapRig({ cwd, mapConfig } = {}) {
     /** The host-plane read face tools resolve through `ctx.get('map')`. */
     map: ctx.map,
     /** @param {string=} id - stable session id (defaults to a unique one); a repeated id returns the same live session. */
-    session(id) {
+    async session(id) {
       if (id !== undefined && sessions.has(id)) return sessions.get(id)
-      const session = ctx.sessions.create(SessionId(id ?? `rig-session-${rigCounter += 1}`), {
+      const session = await createMapTestSession(ctx, SessionId(id ?? `rig-session-${rigCounter += 1}`), {
         ...cwd === undefined ? {} : { meta: { cwd } },
       })
       if (id !== undefined) sessions.set(id, session)

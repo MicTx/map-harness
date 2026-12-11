@@ -70,7 +70,7 @@ async function seededRig(mapConfig, withLayer = false) {
     } },
     ...mapConfig,
   } })
-  const session = rig.session('map-use-session')
+  const session = await rig.session('map-use-session')
   session.append('turn/start', { turn: 1 })
   if (withLayer) {
     const layerCall = callInTurn(session, 1, 'layer', 'map_add_layer')

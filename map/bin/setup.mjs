@@ -55,18 +55,21 @@ export function parseArgs(argv, env = process.env) {
 }
 
 /**
- * Whether one Node version satisfies the workspace engines range (>=24.9.0).
+ * Whether one Node version satisfies the workspace engines range.
  * @param version - a `major.minor.patch` version.
  * @returns `true` when supported.
  */
 export function nodeSupported(version) {
-  const [major, minor] = version.split('.').map(Number)
-  return (major === 24 && minor >= 9) || major > 24
+  if (!/^\d+\.\d+\.\d+$/u.test(version)) return false
+  const [major, minor, patch] = version.split('.').map(Number)
+  return (major === 24 && (minor > 22 || (minor === 22 && patch >= 3)))
+    || (major === 26 && (minor > 13 || (minor === 13 && patch >= 1)))
+    || major > 26
 }
 
 /** Refuse Node versions outside the workspace engines range. */
 function checkNode() {
-  if (!nodeSupported(process.versions.node)) fail(`Node.js ${process.versions.node} is not supported; install Node.js 24.9+ from https://nodejs.org (or https://npmmirror.com/mirrors/node/)`)
+  if (!nodeSupported(process.versions.node)) fail(`Node.js ${process.versions.node} is not supported; install Node.js 24.22.3 or later in the 24.x series, or Node.js 26.13.1 or later from https://nodejs.org (or https://npmmirror.com/mirrors/node/)`)
 }
 
 /** The pnpm version pinned in package.json `packageManager`. */

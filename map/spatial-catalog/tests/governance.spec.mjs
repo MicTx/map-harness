@@ -12,7 +12,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import SessionStore from '../../../packages/core/session/lib/index.js'
+import SessionStore from '../../../packages/core/session-store/lib/index.js'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
 import * as catalogPlugin from '../src/plugin.ts'
 import {

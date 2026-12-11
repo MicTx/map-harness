@@ -199,7 +199,7 @@ test('stale CAS, unknown change and concurrent writes cannot write an official m
 test('checkpoint replay restores a visual-change decision without external work', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('visual-change-replay')
+    const session = await rig.session('visual-change-replay')
     const state = rig.state(session)
     const withChange = {
       ...state, revision: 1,

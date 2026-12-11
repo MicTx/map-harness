@@ -23,8 +23,7 @@ const packages = [
   '@map-harness/lbs-keyring',
   '@map-harness/ui-settings-lbs',
   '@map-harness/map-container',
-  '@map-harness/map-tools',
-  '@map-harness/arcgis-mcp',
+  '@map-harness/tool-runtime',
   '@map-harness/spatial-context',
   '@map-harness/spatial-accessibility',
   '@map-harness/spatial-statistics',
@@ -35,19 +34,30 @@ const packages = [
   '@map-harness/spatial-observability',
   '@map-harness/spatial-connect',
   '@map-harness/spatial-python',
+  '@map-harness/map-tools',
+  '@map-harness/arcgis-mcp',
 ]
-function run(args) {
-  const result = spawnSync('pnpm', args, { stdio: 'inherit', cwd: root, shell: process.platform === 'win32' })
-  if (result.error || result.status !== 0) throw new Error('Map package build failed.')
+const directories = new Map()
+for (const folder of readdirSync(join(root, 'map'))) {
+  const dir = `map/${folder}`
+  const manifest = join(root, dir, 'package.json')
+  if (existsSync(manifest)) directories.set(JSON.parse(readFileSync(manifest, 'utf8')).name, dir)
+}
+const dirs = packages.map(name => {
+  const dir = directories.get(name)
+  if (dir === undefined) throw new Error(`Map build cannot find workspace package ${name}.`)
+  return dir
+})
+
+function run(dir, ...args) {
+  const result = spawnSync('pnpm', args, { stdio: 'inherit', cwd: join(root, dir), shell: process.platform === 'win32' })
+  if (result.error || result.status !== 0) throw new Error(`Map package build failed in ${dir}.`, { cause: result.error })
 }
 
-run([...packages.flatMap(name => ['--filter', name]), '-r', 'run', 'build'])
+// Upstream artifacts are already built. Schedule only Map packages in dependency
+// order so pnpm's workspace graph cannot pull in upstream test-only cycles.
+for (const dir of dirs) run(dir, 'run', 'build')
 if (process.argv.includes('--release')) {
-  const dirs = readdirSync(join(root, 'map')).map(name => `map/${name}`).filter(dir => {
-    const manifest = join(root, dir, 'package.json')
-    return existsSync(manifest) && packages.includes(JSON.parse(readFileSync(manifest, 'utf8')).name)
-  })
-  if (dirs.length !== packages.length) throw new Error('Map release package inventory is incomplete.')
   // Map packages resolve declarations through workspace exports rather than project references.
   const walk = dir => readdirSync(join(root, dir), { withFileTypes: true }).flatMap(entry => {
     const file = `${dir}/${entry.name}`
@@ -68,9 +78,9 @@ if (process.argv.includes('--release')) {
   }
   const restore = stagePreparedFiles(root, prepared)
   try {
-    const bundled = dirs.filter(dir => existsSync(join(root, dir, 'tsdown.config.ts')))
-      .map(dir => JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8')).name)
-    run([...bundled.flatMap(name => ['--filter', name]), '-r', 'exec', 'tsdown'])
+    for (const dir of dirs) {
+      if (existsSync(join(root, dir, 'tsdown.config.ts'))) run(dir, 'exec', 'tsdown')
+    }
   } finally { restore() }
   process.stdout.write(`map release: prepared ${prepared.size} authored compiler modules; DSH inputs unchanged.\n`)
 }

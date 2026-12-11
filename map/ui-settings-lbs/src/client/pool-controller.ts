@@ -9,7 +9,7 @@
 
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { SettingsFormActions } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { SettingsFormActions } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   LBS_KEYRING_NS, LBS_VENDOR_IDS, normalizeDocument, poolOf,
   type LbsKeyMode, type LbsPoolDocument, type LbsVendorId,

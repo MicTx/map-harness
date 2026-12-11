@@ -10,7 +10,7 @@
  * graduate by size — the non-color encoding.
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   MAX_ATTRIBUTE_ROWS,
   attributeRowsOf,

@@ -82,7 +82,7 @@ test('refining a rectangle candidate adds one footprint layer ranked and attribu
     way(1, '万达广场购物中心主体', 87.5140, 43.8394, 87.5152, 43.8406, { 'building:levels': '4' }),
     way(2, '万达金街', 87.5152, 43.8390, 87.5155, 43.8394),
   ] }))
-  const session = rig.session()
+  const session = await rig.session()
   await addRectangle(rig, session)
   const refine1Call = rig.call(session, 'refine-1', 'map_refine_aoi', { candidate_id: 'wanda-mall-building' })
   const result = await mapRefineAoi.execute({ candidate_id: 'wanda-mall-building', confidence: 'likely' }, rig.exec(session, { callId: 'refine-1' }))
@@ -115,7 +115,7 @@ test('refining a rectangle candidate adds one footprint layer ranked and attribu
 
 test('an explicit bbox window works without a candidate and marks nothing superseded', async t => {
   const { rig } = await rigWithSource(t, (_n, response) => json(response, 200, { elements: [way(9, 'standalone', 87.514, 43.8395, 87.5144, 43.8398)] }))
-  const session = rig.session()
+  const session = await rig.session()
   const refineBboxCall = rig.call(session, 'refine-bbox', 'map_refine_aoi', { bbox: WANDA })
   const result = await mapRefineAoi.execute({ bbox: WANDA }, rig.exec(session, { callId: 'refine-bbox' }))
   assert.equal(result.layer.id, 'aoi-refined')
@@ -126,7 +126,7 @@ test('an explicit bbox window works without a candidate and marks nothing supers
 
 test('an empty source answer is REFINE_NO_FOOTPRINTS with the candidate untouched and no layer added', async t => {
   const { rig } = await rigWithSource(t, (_n, response) => json(response, 200, { elements: [] }))
-  const session = rig.session()
+  const session = await rig.session()
   await addRectangle(rig, session)
   const before = rig.state(session).layers.length
   rig.call(session, 'refine-empty', 'map_refine_aoi', { candidate_id: 'wanda-mall-building' })
@@ -136,20 +136,20 @@ test('an empty source answer is REFINE_NO_FOOTPRINTS with the candidate untouche
 
 test('a persistent source failure is REFINE_SOURCE_UNAVAILABLE; a 4xx is REFINE_SOURCE_INVALID; neither touches the map', async t => {
   const down = await rigWithSource(t, (_n, response) => json(response, 503, {}), { maxRetries: 0 })
-  const s1 = down.rig.session()
+  const s1 = await down.rig.session()
   down.rig.call(s1, 'refine-down', 'map_refine_aoi', { bbox: WANDA })
   await assert.rejects(mapRefineAoi.execute({ bbox: WANDA }, down.rig.exec(s1, { callId: 'refine-down' })), /REFINE_SOURCE_UNAVAILABLE/u)
   assert.equal(down.rig.state(s1).layers.length, 0)
 
   const denied = await rigWithSource(t, (_n, response) => json(response, 403, {}))
-  const s2 = denied.rig.session()
+  const s2 = await denied.rig.session()
   denied.rig.call(s2, 'refine-denied', 'map_refine_aoi', { bbox: WANDA })
   await assert.rejects(mapRefineAoi.execute({ bbox: WANDA }, denied.rig.exec(s2, { callId: 'refine-denied' })), /REFINE_SOURCE_INVALID/u)
 })
 
 test('argument guards: exactly one of candidate_id/bbox, a known layer, a bounded window, a known confidence', async t => {
   const { rig } = await rigWithSource(t, (_n, response) => json(response, 200, { elements: [] }))
-  const session = rig.session()
+  const session = await rig.session()
   rig.call(session, 'g1', 'map_refine_aoi', {})
   await assert.rejects(mapRefineAoi.execute({}, rig.exec(session, { callId: 'g1' })), /exactly one/u)
   rig.call(session, 'g2', 'map_refine_aoi', { candidate_id: 'nope' })

@@ -16,12 +16,11 @@ export interface MapHarnessNameProps {
 /**
  * Render the Map Harness mark: a map-pin glyph drawn inline so the overlay
  * carries no binary asset and stays independent of upstream brand art.
- * The hero host also passes its own className to preserve mark geometry.
  * @param props - Host-supplied mark presentation.
  * @returns the map pin mark.
  */
 export function MapHarnessMark(
-  props: SidebarBrandMarkOwnerProps & Partial<Pick<HeroBrandMarkOwnerProps, 'className'>>,
+  props: SidebarBrandMarkOwnerProps & HeroBrandMarkOwnerProps & { readonly className?: string },
 ): ReactNode {
   const { size, className } = props
   return (

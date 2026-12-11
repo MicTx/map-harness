@@ -262,7 +262,7 @@ test('the wire keeps an annotation undo candidate beyond its twelve-summary hist
 test('checkpoint tail replay and full replay restore the same accepted annotation', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('annotation-recovery')
+    const session = await rig.session('annotation-recovery')
     insertAnnotation(session, 0)
     const registry = rig.ctx.sessionProjections
     const checkpoint = registry.checkpoint(session)

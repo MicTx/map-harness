@@ -33,7 +33,7 @@ test('catalog-backed map_add_layer >= 16 KiB externalizes via dataRef while smal
     rmSync(dir, { recursive: true, force: true })
   })
 
-  const session = rig.session('ext-session')
+  const session = await rig.session('ext-session')
   let callCounter = 0
   const runTool = async (tool, args) => {
     const callId = `c-${callCounter += 1}`

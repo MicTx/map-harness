@@ -17,7 +17,7 @@ async function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), 'viz-recommend-'))
   const rig = await mapRig({ cwd: dir })
   t.after(async () => { await rig.dispose(); rmSync(dir, { recursive: true, force: true }) })
-  const session = rig.session('recommend')
+  const session = await rig.session('recommend')
   const collection = { type: 'FeatureCollection', features: Array.from({ length: 8 }, (_, i) => ({
     type: 'Feature', id: String(i), geometry: { type: 'Point', coordinates: [i * 0.01, 0] },
     properties: { value: i + 1, population: i === 0 ? 0 : 10, time: `2026-01-0${i + 1}T00:00:00Z`, entity: `e-${i % 2}` },
@@ -68,7 +68,7 @@ test('MCP and direct recommendation agree and invalid input cannot reach another
   assert.equal(mcp.isError, undefined)
   assert.deepEqual(mcp.structuredContent, direct)
   assert.equal(direct.primary.id, 'graduated-symbol')
-  const other = rig.session('other')
+  const other = await rig.session('other')
   const missing = await vizRecommend.execute(args, rig.exec(other))
   assert.equal(missing.status, 'needs-data')
   for (const input of [{ ...args, scenario: 'invented' }, { ...args, type: 'rainbow' }, { ...args, sessionId: 'other' },

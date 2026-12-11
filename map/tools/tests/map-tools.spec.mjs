@@ -7,6 +7,7 @@
  * `map_get_state` reads the authoritative projection, so a recovered session
  * (fresh process, no cache) reports the same state.
  */
+import { createMapTestSession } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -38,7 +39,7 @@ test('mutation tools propose foldable candidates and only accepted results chang
   writeFileSync(join(dir, 'point.geojson'), JSON.stringify(pointCollection()))
   const rig = await mapRig({ cwd: dir })
   try {
-    const session = rig.session('session-a')
+    const session = await rig.session('session-a')
 
     // map_add_layer: candidate meta cites the accepted call and the current revision.
     const addCall = rig.call(session, 'call-add', 'map_add_layer', { path: 'point.geojson', layer_id: 'point' })
@@ -88,7 +89,7 @@ test('mutation tools propose foldable candidates and only accepted results chang
 test('camera changes verify the accepted basemap against the live source service', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('camera-source')
+    const session = await rig.session('camera-source')
     const selection = rig.ctx.get('mapSourceService').catalog.selection('osm-standard').value
     const call = rig.call(session, 'select-osm', 'map_set_basemap')
     await rig.result(session, call, {
@@ -139,7 +140,7 @@ test('mutation tools keep projection meta durable but out of model-visible JSON'
   writeFileSync(join(dir, 'point.geojson'), JSON.stringify(pointCollection()))
   const rig = await mapRig({ cwd: dir })
   try {
-    const session = rig.session('session-meta')
+    const session = await rig.session('session-meta')
     const addCall = rig.call(session, 'm-add', 'map_add_layer', { path: 'point.geojson', layer_id: 'point' })
     const added = await mapAddLayer.execute({ path: 'point.geojson', layer_id: 'point' }, rig.exec(session, { callId: 'm-add' }))
     rig.result(session, addCall, { meta: added.meta })
@@ -175,7 +176,7 @@ test('mutation handlers refuse unpaired, mispaired, and aborted executions while
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const rig = await mapRig({ cwd: dir })
   try {
-    const session = rig.session('session-refuse')
+    const session = await rig.session('session-refuse')
     await assert.rejects(
       mapSetView.execute({ center: [1, 2] }, rig.exec(session, { callId: 'never-appended' })),
       /accepted tool\/call/,
@@ -218,7 +219,7 @@ test('pre-commit capacity refuses the 33rd layer while the map keeps its 32', as
   writeFileSync(join(dir, 'point.geojson'), JSON.stringify(pointCollection()))
   const rig = await mapRig({ cwd: dir })
   try {
-    const session = rig.session('session-capacity')
+    const session = await rig.session('session-capacity')
     for (let at = 0; at < MAX_MAP_LAYERS; at++) {
       const call = rig.call(session, `cap-${at}`, 'map_add_layer', { path: 'point.geojson', layer_id: `l${at}` })
       const value = await mapAddLayer.execute({ path: 'point.geojson', layer_id: `l${at}` }, rig.exec(session, { callId: `cap-${at}` }))
@@ -249,7 +250,7 @@ test('map_get_state reads the authoritative projection and survives a fresh proc
   let stored
   let sessionId
   try {
-    const session = rig.session('session-recover')
+    const session = await rig.session('session-recover')
     sessionId = session.id
     const call = rig.call(session, 'rec-add', 'map_add_layer', { path: 'point.geojson', layer_id: 'point' })
     const added = await mapAddLayer.execute({ path: 'point.geojson', layer_id: 'point' }, rig.exec(session, { callId: 'rec-add' }))
@@ -266,7 +267,7 @@ test('map_get_state reads the authoritative projection and survives a fresh proc
 
   const recovered = await mapRig({ cwd: dir })
   try {
-    const session = recovered.ctx.sessions.create(sessionId, { seed: stored, meta: { cwd: dir } })
+    const session = await createMapTestSession(recovered.ctx, sessionId, { seed: stored, meta: { cwd: dir } })
     const state = await mapGetState.execute({}, recovered.exec(session))
     assert.deepEqual(state.layers.map(layer => layer.id), ['point'])
     assert.deepEqual(state.view.center, [116.4, 39.9])
@@ -281,8 +282,8 @@ test('sessions stay isolated and tools reject missing callers or services', asyn
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const rig = await mapRig({ cwd: dir })
   try {
-    const a = rig.session('iso-a')
-    const b = rig.session('iso-b')
+    const a = await rig.session('iso-a')
+    const b = await rig.session('iso-b')
     const callA = rig.call(a, 'iso-add', 'map_add_layer', { path: 'x', layer_id: 'only-a' })
     await assert.rejects(
       mapAddLayer.execute({ path: 'x', layer_id: 'only-a' }, rig.exec(a, { callId: 'iso-add' })),
@@ -297,7 +298,7 @@ test('sessions stay isolated and tools reject missing callers or services', asyn
     )
     const serviceless = await mapRig({ cwd: dir })
     try {
-      const session = serviceless.session('no-map-service')
+      const session = await serviceless.session('no-map-service')
       const bare = { signal: new AbortController().signal, agent: { ctx: { get: () => undefined }, session } }
       await assert.rejects(mapGetState.execute({}, bare), /map container service unavailable/)
     } finally {
@@ -313,7 +314,7 @@ test('map_draw accepts JSON-stringified coordinates', async t => {
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const rig = await mapRig({ cwd: dir })
   try {
-    const session = rig.session('draw-json')
+    const session = await rig.session('draw-json')
     const call = rig.call(session, 'draw-1', 'map_draw', { kind: 'point', coordinates: '[[116.4,39.9]]', layer_id: 'drawn-str' })
     const result = await mapDraw.execute(
       { kind: 'point', coordinates: '[[116.4,39.9]]', layer_id: 'drawn-str' },

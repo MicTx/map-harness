@@ -305,10 +305,13 @@ export function questionIdOf(sourceSeq: number): string {
 }
 
 /**
- * Derive the stable evidence identity for one settled result seq.
+ * Derive the stable evidence identity for one settled result seq, optionally
+ * scoped to a `spatial_pipeline` step id so multiple steps in one batch do not
+ * collide.
  * @param seq - seq of the settled `tool/result`.
- * @returns the evidence identifier string.
+ * @param stepId - optional step identifier inside a `spatial_pipeline` batch.
+ * @returns the unique evidence id (`ev-<seq>` or `ev-<seq>:<stepId>`).
  */
-export function evidenceIdOf(seq: number): string {
-  return `ev-${seq}`
+export function evidenceIdOf(seq: number, stepId?: string): string {
+  return stepId === undefined || stepId.length === 0 ? `ev-${seq}` : `ev-${seq}:${stepId}`
 }

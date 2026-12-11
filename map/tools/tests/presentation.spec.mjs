@@ -1,8 +1,7 @@
+import { mountMapTestTools } from '../../tests/support/tools.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '../../../packages/core/system-prompt/lib/index.js'
-import ToolRuntime from '../../../packages/core/tools/lib/index.js'
 import * as directTools from '../src/a-index.ts'
 import { SPATIAL_MCP_TOOL_NAMES } from '../src/spatial-catalog.ts'
 import { PRESENTATION_DICTIONARY, presentCallOf, presentResultOf, withPresentation } from '../src/presentation/index.ts'
@@ -16,8 +15,7 @@ test('the shared dictionary covers exactly the spatial catalog', () => {
 test('direct registration attaches cards to every catalog tool', async () => {
   const ctx = new Context()
   try {
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
+    await mountMapTestTools(ctx)
     await ctx.plugin(directTools, { toolSurface: 'full' })
     for (const name of SPATIAL_MCP_TOOL_NAMES) {
       const view = ctx.tools.get(name).presentCall({})

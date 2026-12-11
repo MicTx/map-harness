@@ -64,7 +64,7 @@ test('layer_set_state batches visibility, opacity, and group into one revision',
   const rig = await mapRig()
   try {
     await rig.ctx.plugin(spatialCollabPlugin)
-    const session = rig.session('batch')
+    const session = await rig.session('batch')
     await drawPointLayer(rig, session, 'c1', { layerId: 'hospitals' })
     await drawLineLayer(rig, session, 'c2', 'roads')
     assert.equal(rig.state(session).revision, 2)
@@ -101,7 +101,7 @@ test('layer_set_state batches visibility, opacity, and group into one revision',
 test('layer_set_state refuses stale expected revisions and unknown layers with zero residue', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('refusals')
+    const session = await rig.session('refusals')
     await drawPointLayer(rig, session, 'c1', { layerId: 'hospitals' })
     const before = rig.state(session)
     await assert.rejects(
@@ -122,7 +122,7 @@ test('layer_set_state refuses stale expected revisions and unknown layers with z
 test('cancellation before the fold leaves zero changes', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('cancel')
+    const session = await rig.session('cancel')
     await drawPointLayer(rig, session, 'c1', { layerId: 'hospitals' })
     const revisionBefore = rig.state(session).revision
     const call = rig.call(session, 'c2', 'layer_set_state', { states: [{ layer_id: 'hospitals', visible: false }] })
@@ -142,7 +142,7 @@ test('cancellation before the fold leaves zero changes', async () => {
 test('layer_set_style expands presets and auto, keeping transparency tiers', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('styles')
+    const session = await rig.session('styles')
     await drawPointLayer(rig, session, 'c1', { layerId: 'hospitals' })
     const preset = resolveSymbolPreset('marker-square-red-large')
     const presetValue = await setStyle(rig, session, 'c2', { layer_id: 'hospitals', preset: 'marker-square-red-large' })
@@ -175,7 +175,7 @@ test('layer_set_style expands presets and auto, keeping transparency tiers', asy
 test('layer_set_style folds a semantic symbol with a label and refuses an invalid label', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('semantic')
+    const session = await rig.session('semantic')
     await drawPointLayer(rig, session, 'c1', { layerId: 'stops' })
     const draft = { methodVersion: 'map-layers@1', presentation: 'single', semantic: 'transit', label: { field: 'name', minZoom: 12 } }
     const value = await setStyle(rig, session, 'c2', { layer_id: 'stops', symbol: { ...draft, symbolVersion: symbolVersionOf(draft) } })
@@ -198,7 +198,7 @@ test('layer_set_style folds a semantic symbol with a label and refuses an invali
 test('layer_set_style applies overrides to known feature ids and refuses unknown ones', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('overrides')
+    const session = await rig.session('overrides')
     await drawPointLayer(rig, session, 'c1', { layerId: 'clinics' })
     const value = await setStyle(rig, session, 'c2', {
       layer_id: 'clinics',
@@ -222,7 +222,7 @@ test('heatmap presentation refuses non-point layers and classified layers at the
   const rig = await mapRig()
   try {
     await rig.ctx.plugin(spatialCollabPlugin)
-    const session = rig.session('heatmap')
+    const session = await rig.session('heatmap')
     await drawLineLayer(rig, session, 'c1', 'roads')
     const heatmap = resolveSymbolPreset('heatmap-viridis').symbol
     await assert.rejects(
@@ -262,7 +262,7 @@ test('the collab compatibility paths keep symbol, overrides, and group on same-i
   const rig = await mapRig()
   try {
     await rig.ctx.plugin(spatialCollabPlugin)
-    const session = rig.session('collab-compat')
+    const session = await rig.session('collab-compat')
     await drawPointLayer(rig, session, 'c1', { layerId: 'hospitals' })
     await setStyle(rig, session, 'c2', {
       layer_id: 'hospitals',
@@ -308,7 +308,7 @@ test('the collab compatibility paths keep symbol, overrides, and group on same-i
 test('map_add_layer tile branch admits key-free templates and renders imagery into the wire', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('tiles')
+    const session = await rig.session('tiles')
     const args = { tile_url: 'https://tiles.example.org/planet/{z}/{y}/{x}.png', tile_attribution: 'Example', name: 'Example tiles' }
     const call = rig.call(session, 'c1', 'map_add_layer', args)
     const value = await mapAddLayer.execute(args, rig.exec(session, { callId: 'c1' }))
@@ -356,7 +356,7 @@ test('the versioned-layer legend wiring derives deterministically from the layer
 test('layer_set_style derives the symbolVersion of a model-designed symbol', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('model-symbol')
+    const session = await rig.session('model-symbol')
     await drawPointLayer(rig, session, 'c1', { layerId: 'clinics' })
     const draft = { methodVersion: 'map-layers@1', presentation: 'single', point: { shape: 'circle', color: '#E55E5E', sizePx: 9, outlineColor: '#FFFFFF', outlineWidthPx: 1.5 } }
     const value = await setStyle(rig, session, 'c2', { layer_id: 'clinics', symbol: { ...draft, symbolVersion: 'sym-forged@v1' } })
@@ -375,7 +375,7 @@ test('map_draw and map_add_layer land a model-designed symbol in the same revisi
   writeFileSync(join(cwd, 'parks.geojson'), JSON.stringify({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: { name: 'p' }, geometry: { type: 'Polygon', coordinates: [[[116.3, 39.9], [116.31, 39.9], [116.31, 39.91], [116.3, 39.9]]] } }] }))
   const rig = await mapRig({ cwd })
   try {
-    const session = rig.session('add-symbol')
+    const session = await rig.session('add-symbol')
     const fill = { methodVersion: 'map-layers@1', presentation: 'single', semantic: 'green', fill: { color: '#56B881', opacity: 0.35, outlineColor: '#3A8A5C', outlineWidthPx: 1 } }
     const addArgs = { path: 'parks.geojson', layer_id: 'parks', symbol: fill }
     const addCall = rig.call(session, 'c1', 'map_add_layer', addArgs)

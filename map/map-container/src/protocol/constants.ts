@@ -100,6 +100,18 @@ export const MAX_ANNOTATION_TOTAL_COORDINATES = 20_000
 /** Maximum serialized bytes of the annotation layer payload. */
 export const MAX_ANNOTATION_LAYER_BYTES = 512 * 1_024
 
+/** Batch pipeline coordinator tool name tracked in `pendingCalls`. */
+export const SPATIAL_PIPELINE_TOOL_NAME = 'spatial_pipeline' as const
+
+/** Durable `tool/result.meta` kind produced by `spatial_pipeline`. */
+export const SPATIAL_PIPELINE_BATCH_META_KIND = 'spatial-pipeline-batch' as const
+
+/** Current wire schema version for {@link SpatialPipelineBatchMeta}. */
+export const SPATIAL_PIPELINE_BATCH_SCHEMA_VERSION = 1 as const
+
+/** Any tool name tracked in `pendingCalls`: single map/pending tools plus `spatial_pipeline`. */
+export type MapTrackedPendingToolName = MapPendingToolName | typeof SPATIAL_PIPELINE_TOOL_NAME
+
 /** Maximum layers one container accepts; candidate validation rejects beyond. */
 export const MAX_MAP_LAYERS = 32
 

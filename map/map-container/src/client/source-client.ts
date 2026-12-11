@@ -22,7 +22,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'map-source/read-failed': Record<string, never>
   }
 }
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface ResourceProtocolMap {
     /** Bounded public basemap catalog page for one Session. */
     'map-source': BasemapCatalogPage

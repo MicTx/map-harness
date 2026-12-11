@@ -21,7 +21,7 @@ import { MapToolCard } from './MapToolCard.tsx'
 import { MapExportCards } from './MapExportCards.tsx'
 import { turnExportsDefinition } from './turn-exports.ts'
 import { installMapTheme } from './map-theme.ts'
-import { TOOL_CARD_DICTIONARY } from '../tool-cards/index.ts'
+import { ALL_TOOL_CARD_DICTIONARY } from '../tool-cards/index.ts'
 import { mapSourceResourceProvider } from './source-client.ts'
 import { createWaybackCatalogOwner, type WaybackCatalogOwner } from './wayback-catalog.ts'
 
@@ -79,7 +79,7 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'map-container: dictionaries')
   // One keyed conversation row per dictionary tool; unlisted tools keep the generic row.
   ctx.effect(() => ctx.slots.inject('tool.call.toolview', function* () {
-    for (const key of Object.keys(TOOL_CARD_DICTIONARY)) {
+    for (const key of Object.keys(ALL_TOOL_CARD_DICTIONARY)) {
       yield ctx.slots.register({ name: 'tool.call.toolview', key, locale: NS }, MapToolCard)
     }
   }), 'map-container: tool rows')

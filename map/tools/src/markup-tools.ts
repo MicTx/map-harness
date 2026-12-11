@@ -32,6 +32,7 @@ import { serviceOf } from './service-context.ts'
 import { sessionOf } from './catalog-tools.ts'
 import { renderJson } from './output.ts'
 import { assertAutomatedMapUseAllowed } from './basemap-admission.ts'
+import { resolveExecutionMapState, resolvePendingMapMutation } from './shadow-execution.ts'
 
 /** Argument schema for one candidate item, kept model-facing and bounded. */
 const ITEM_DESCRIPTION =
@@ -201,11 +202,13 @@ export const mapMarkup = defineTool({
     const session = sessionOf(exec)
     const map = serviceOf<MapContainerService>(exec, 'map')
     if (map === undefined) throw new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', 'map_markup requires the map container service.')
-    const pending = map.pendingCallOf(session, exec.callId)
-    if (pending === undefined || pending.name !== 'map_markup') {
-      throw new SpatialError('INVALID_ARGUMENT', 'map_markup requires its accepted tool/call in the session log before execution.')
-    }
-    const state = map.stateOf(session)
+    const pending = resolvePendingMapMutation(exec, map, session, 'map_markup', {
+      nestedError: () => new SpatialError('INVALID_ARGUMENT', 'map_markup requires its accepted native tool call in this session.'),
+      missingError: () => new SpatialError('INVALID_ARGUMENT', 'map_markup requires its accepted tool/call in the session log before execution.'),
+      mismatchError: () => new SpatialError('INVALID_ARGUMENT', 'map_markup requires its accepted tool/call in the session log before execution.'),
+      throwIfAborted: false,
+    })
+    const state = resolveExecutionMapState(exec, map, session)
     const observation = observationOf(state, observationId)
     if (state.visualProposals.filter(proposal => proposal.status === 'proposed').length + parsed.length > MAX_ACTIVE_VISUAL_PROPOSALS) {
       throw new SpatialError('PROPOSAL_LIMIT', 'The active visual proposal budget is full; review existing candidates first.')
@@ -213,7 +216,7 @@ export const mapMarkup = defineTool({
     const model = modelIdentityOf(exec)
     await assertObservationEvidence(exec, state, observation)
     exec.signal.throwIfAborted()
-    const live = map.stateOf(session)
+    const live = resolveExecutionMapState(exec, map, session)
     if (observationOf(live, observationId) !== observation || live.revision !== state.revision) {
       throw new SpatialError('STALE_OBSERVATION', 'The map or observation changed during image verification.')
     }

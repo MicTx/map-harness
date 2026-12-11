@@ -23,7 +23,7 @@ const allowedConfig = {
 test('map_list_basemaps returns the bounded public catalog without network', async () => {
   const rig = await mapRig({ mapConfig: allowedConfig })
   try {
-    const session = rig.session('list')
+    const session = await rig.session('list')
     const page = await mapListBasemaps.execute({ provider: 'esri', page_size: 2 }, rig.exec(session))
     assert.equal(page.catalog_version.length > 0, true)
     assert.equal(page.can_change, true)
@@ -43,7 +43,7 @@ test('map_list_basemaps returns the bounded public catalog without network', asy
 test('map_set_basemap refuses historical writes before network in read-only deployments', async () => {
   const rig = await mapRig({ mapConfig: { sources: { allowChanges: false } } })
   try {
-    const session = rig.session('read-only-wayback')
+    const session = await rig.session('read-only-wayback')
     const catalog = rig.ctx.get('mapSourceService').catalog
     const resolve = catalog.selection
     const face = {
@@ -79,7 +79,7 @@ test('map_set_basemap folds a verified historical release and rejects unavailabl
     screenshot: 'allowed', automatedMapUse: 'allowed',
   }
   try {
-    const session = rig.session('wayback-tool')
+    const session = await rig.session('wayback-tool')
     const actual = rig.ctx.get('mapSourceService')
     const face = {
       ...actual,
@@ -106,7 +106,7 @@ test('map_set_basemap folds a verified historical release and rejects unavailabl
 test('map_set_basemap admits, folds, preserves labels by omission, and turns labels off explicitly', async () => {
   const rig = await mapRig({ mapConfig: allowedConfig })
   try {
-    const session = rig.session('set')
+    const session = await rig.session('set')
     const call = rig.call(session, 'set-labels', 'map_set_basemap', {
       source_id: 'esri-world-imagery',
       label_source_id: 'esri-world-boundaries-places',
@@ -146,7 +146,7 @@ test('map_set_basemap admits, folds, preserves labels by omission, and turns lab
 test('map_set_basemap selects an OSM source whose automated-use fact stays unverified', async t => {
   const rig = await mapRig()
   t.after(async () => rig.dispose())
-  const session = rig.session('osm-denied-policy')
+  const session = await rig.session('osm-denied-policy')
   const call = rig.call(session, 'select-osm', 'map_set_basemap', { source_id: 'osm-standard', label_source_id: null })
   const result = await mapSetBasemap.execute({ source_id: 'osm-standard', label_source_id: null }, rig.exec(session, { callId: 'select-osm' }))
   assert.equal(result.selection.basemap.automatedMapUse, 'unverified')
@@ -170,7 +170,7 @@ test('map_set_basemap retains current-view compatibility checks', async () => {
     },
   })
   try {
-    const session = incompatible.session('view')
+    const session = await incompatible.session('view')
     const call = incompatible.call(session, 'bad-view', 'map_set_basemap', { source_id: 'projected-custom' })
     await assert.rejects(
       mapSetBasemap.execute({ source_id: 'projected-custom' }, incompatible.exec(session, { callId: 'bad-view' })),
@@ -225,7 +225,7 @@ test('map_set_basemap refuses a revision that changed while native preparation w
     },
   })
   try {
-    const session = rig.session('concurrent')
+    const session = await rig.session('concurrent')
     rig.call(session, 'blocked-base', 'map_set_basemap', { source_id: 'blocked-native' })
     const viewCall = rig.call(session, 'concurrent-view', 'map_set_view', { center: [1, 1], zoom: 2 })
     const blocked = mapSetBasemap.execute({ source_id: 'blocked-native' }, rig.exec(session, { callId: 'blocked-base' }))
@@ -252,7 +252,7 @@ const waybackReleaseSource = id => ({
 test('map_set_imagery folds visibility and opacity changes that omission preserves', async () => {
   const rig = await mapRig({ mapConfig: allowedConfig })
   try {
-    const session = rig.session('imagery-display')
+    const session = await rig.session('imagery-display')
     const initial = rig.state(session).imageryDisplay
     assert.deepEqual(initial, {
       labelsVisible: true, recentVisible: true, recentOpacity: 1, earlyVisible: false, earlySource: null,
@@ -294,7 +294,7 @@ test('map_set_imagery selects a fixed official release, then clears it', async (
   const requested = []
   try {
     await rig.ctx.plugin(spatialCollabPlugin)
-    const session = rig.session('imagery-release')
+    const session = await rig.session('imagery-release')
     const actual = rig.ctx.get('mapSourceService')
     const face = {
       ...actual,
@@ -356,7 +356,7 @@ test('map_set_imagery honors explicit recent settings and retains prior adjustme
     const actual = rig.ctx.get('mapSourceService')
     const face = { ...actual, async waybackRelease(id) { return waybackReleaseSource(id) } }
     for (const entry of cases) {
-      const session = rig.session(`imagery-${entry.name.replaceAll(' ', '-')}`)
+      const session = await rig.session(`imagery-${entry.name.replaceAll(' ', '-')}`)
       const execute = async (id, args) => {
         const call = rig.call(session, id, 'map_set_imagery', args)
         const exec = { ...rig.exec(session, { callId: id }), agent: { ctx: { get: name => name === 'mapSourceService' ? face : rig.ctx.get(name) }, session } }
@@ -380,7 +380,7 @@ test('map_set_imagery honors explicit recent settings and retains prior adjustme
 test('map_set_imagery admits unverified releases and refuses invalid arguments', async () => {
   const rig = await mapRig({ mapConfig: allowedConfig })
   try {
-    const session = rig.session('imagery-refusals')
+    const session = await rig.session('imagery-refusals')
     const actual = rig.ctx.get('mapSourceService')
     const unverified = {
       ...actual,

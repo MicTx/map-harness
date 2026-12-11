@@ -1,3 +1,4 @@
+import runtimeLock from '../../scripts/primary-runtime/lock.json' with { type: 'json' }
 /** Managed per-user installation transactions use real temporary trees and no mocked filesystem. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -75,7 +76,7 @@ async function makePackage(t, options = {}) {
     : Buffer.from('#!/bin/sh\necho "start-web $(CDPATH= cd -- "$(dirname -- "$0")" && pwd) $*"\n')
   const record = {
     format: 'map-harness-native-1', version, target, sourceDigest,
-    engine: { node: 'v24.21.0', platform: { mac: 'darwin', linux: 'linux', win: 'win32' }[target.split('-')[0]], arch: target.split('-')[1] },
+    engine: { node: `v${runtimeLock.nodeVersion}`, platform: { mac: 'darwin', linux: 'linux', win: 'win32' }[target.split('-')[0]], arch: target.split('-')[1] },
     executable, sha256: sha256(serviceBytes), sourceCoreFiles: 0,
     webService: { format: 1, mode: 'web', profile: 'map-web' },
     install: createInstallDescriptor({ distribution: 'managed', channel, dataCompatibility: initialCompatibility }),

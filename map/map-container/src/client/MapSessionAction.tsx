@@ -1,6 +1,6 @@
 /** Session-scoped navigation to the single map canvas beside the conversation. */
 import { useEffect, type ReactNode } from 'react'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { MapSessionBinding } from './default-open.ts'
 

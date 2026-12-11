@@ -49,7 +49,7 @@ async function rigWithObservation(overrides = {}) {
     observation: { capturePolicy: 'allow' },
     sources: { presets: { 'esri-world-imagery': { automatedMapUse: 'allowed' } } },
   } })
-  const session = rig.session('markup-session')
+  const session = await rig.session('markup-session')
   session.append('turn/start', { turn: 1 })
   const call = session.append('tool/call', { turn: 1, step: 1, callId: 'obs-call', name: 'map_observe', arguments: '{}' })
   const request = rig.state(session).observationRequest
@@ -184,7 +184,7 @@ test('an agent applies and rejects visual candidates without recording user conf
 test('unknown, cross-session, stale and non-affine observations refuse before any write', async t => {
   const { rig, session } = await rigWithObservation()
   t.after(async () => { await rig.dispose() })
-  const foreign = rig.session('other-session')
+  const foreign = await rig.session('other-session')
   const foreignCall = rig.call(foreign, 'foreign-markup', 'map_markup', args())
   await assert.rejects(mapMarkup.execute(args(), execWithModel(rig, foreign, 'foreign-markup')), /UNKNOWN_OBSERVATION/)
   assert.deepEqual(rig.state(foreign).visualProposals, [])

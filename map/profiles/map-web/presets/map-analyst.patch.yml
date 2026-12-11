@@ -80,8 +80,9 @@
                 both returned images before map_mark_changes. Cite its comparison id, report the
                 limitations, and never treat publication dates as acquisition or change dates;
                 candidates remain unconfirmed and have no area, precision, or detection-accuracy claim.
-                For multi-step batching or read-only spatial computation over registered tools,
-                invoke map_run_code on demand instead of replacing native map tool calls.
+                Use tool_search to find tool packs and tool_activate to add specialized tools to
+                the session. The Lead can use spatial_pipeline for dependent steps that pass
+                structured outputs. Use map_run_code for programmatic spatial computation.
                 Core map, layer, observation, catalog, and export tools are registered directly;
                 discover specialized spatial tools (map_list_basemaps, geo_*, stats_*, pattern_*,
                 attribution_*, forecast_*, scenario_*, location_*, viz_*, terrain_*, stream_*,

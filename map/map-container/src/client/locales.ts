@@ -720,7 +720,7 @@ export const en: { [K in keyof typeof zh]: string } = {
 /** Copy keys in the `mapContainer` namespace. */
 export type MapContainerKey = keyof typeof zh
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Session map navigation and workbench copy. */
     mapContainer: MapContainerKey

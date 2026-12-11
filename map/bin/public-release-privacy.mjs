@@ -13,12 +13,16 @@ const PRIVATE_STATE_SEGMENTS = new Set([
 const PRIVATE_TREE_PREFIXES = [
   'logs/', 'user/', 'sessions/',
   'scripts/snapshots/python-sdk-single-exe/',
+  'vendor/im/adapter-qq/tests/fixtures/',
   'packages/experimental/webworker-runtime/tests/fixtures/vfs-example/home/',
   'apps/cli/tests/profiles/acp/tests/goal-expected/',
   'apps/cli/tests/profiles/headless/tests/expected/',
   'packages/test-support/session-snapshot/tests/fixtures/record-suite/',
   'packages/test-support/session-snapshot/tests/fixtures/suite/',
 ]
+
+/** Exact runtime chunk emitted for the Shiki Log syntax grammar. */
+export const LOG_GRAMMAR_CHUNK = 'packages/client/ui-primitives/lib/client.log.js'
 
 /** Source helpers and declarations imported by build:check from the snapshot tree. */
 export const PUBLIC_SNAPSHOT_FIXTURES = new Set(
@@ -40,7 +44,7 @@ export function isPrivate(file) {
     || file === 'map/docs/github-release.md'
     || file === '.github/dependabot.yml'
     || name === 'replay.override.json'
-    || /\.(?:jsonl|ndjson|har|log)(?:\.|$)/iu.test(name)
+    || (file !== LOG_GRAMMAR_CHUNK && /\.(?:jsonl|ndjson|har|log)(?:\.|$)/iu.test(name))
     || name.startsWith('.env.') || /\.env(?:\.[^/]*)?$/u.test(name)
 }
 

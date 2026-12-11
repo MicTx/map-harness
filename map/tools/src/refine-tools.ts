@@ -8,6 +8,7 @@ import { serviceOf } from './service-context.ts'
 import { catalogServiceOf, sessionOf } from './catalog-tools.ts'
 import { resolveLayerFeatureCollection } from './layer-data.ts'
 import { bboxOf, renderJson } from './output.ts'
+import { resolveExecutionMapState, resolvePendingMapMutation } from './shadow-execution.ts'
 
 const EARTH_RADIUS_M = 6371008.8
 
@@ -101,11 +102,10 @@ function refuseSource(error: unknown): never {
 
 /** Resolve the accepted `tool/call` or PTC sub-dispatch this execution pairs with; without it there is no honest `sourceCallSeq`. */
 function requirePendingRefine(exec: ToolRunContext, service: MapContainerService, session: ReturnType<typeof sessionOf>): MapPendingCall {
-  exec.signal.throwIfAborted()
-  const pending = service.pendingCallOf(session, exec.callId)
-  if (pending === undefined) throw new Error('map_refine_aoi requires its accepted tool/call in the session log before execution')
-  if (pending.name !== 'map_refine_aoi') throw new Error(`session call ${exec.callId} is paired with tool ${pending.name}, not map_refine_aoi`)
-  return pending
+  return resolvePendingMapMutation(exec, service, session, 'map_refine_aoi', {
+    missingError: () => new Error('map_refine_aoi requires its accepted tool/call in the session log before execution'),
+    mismatchError: actual => new Error(`session call ${exec.callId} is paired with tool ${actual}, not map_refine_aoi`),
+  })
 }
 
 /** `map_refine_aoi`: fetch building footprints inside a candidate's bbox and propose them as the refined candidate. */
@@ -153,7 +153,7 @@ export const mapRefineAoi = defineTool({
     const session = sessionOf(exec)
     const map = serviceOf<MapContainerService>(exec, 'map')
     if (map === undefined) throw new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', 'the map container service is unavailable in this process')
-    const state = map.stateOf(session)
+    const state = resolveExecutionMapState(exec, map, session)
 
     let window: [number, number, number, number]
     let refines: string | null = null

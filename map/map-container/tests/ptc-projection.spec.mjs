@@ -663,7 +663,7 @@ test('PTC refuses error, unpaired, stale revision, and wrong sourceCallSeq while
 test('PTC events survive real Session log append and SessionStore replay', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('ptc-replay')
+    const session = await rig.session('ptc-replay')
     session.append('turn/start', { turn: 1 })
     const start = session.append('tool/ptc-dispatch-start', {
       rootCallId: 'root-1',

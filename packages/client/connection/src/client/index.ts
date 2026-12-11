@@ -13,6 +13,8 @@ import { createWebConnectionRpc, type RpcFetch, type RpcStreamOpen } from './rpc
 import { isLoopbackHostname } from '../loopback-hostname.ts'
 import type { ClientConnectionRpc } from '../rpc.ts'
 import { resolveConnectionConfig } from '../recovery-config.ts'
+import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
+import type { ConnectionConfig } from '../types.ts'
 import type { ConnectionInteractions } from '../connect-protocol.ts'
 import { openConnectionWebSocket, type ConnectionWebSocket, type ConnectionWebSocketFactory } from './socket.ts'
 
@@ -123,7 +125,6 @@ export interface ClientTransportHooks {
 /** Page global carrying {@link ClientTransportHooks}; absent in the served web app. */
 interface ClientTransportGlobal {
   __DSH_TRANSPORT__?: ClientTransportHooks
-  __DSH_CONNECTION_RECOVERY__?: unknown
   __DSH_BROWSER_STORAGE_NAMESPACE__?: unknown
 }
 
@@ -333,8 +334,15 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
           publishState(state)
           sinks.onStateChange?.(state)
         },
-      }, { ...recovery, ...config })
-      const current = { token, source, controller, stopNetworkWatch: watchNetwork ? watchBrowserNetwork(controller) : () => {} }
+      }, {
+        ...recovery,
+        ...config,
+        followBrowserNetwork: watchNetwork && (config?.followBrowserNetwork ?? recovery.followBrowserNetwork ?? true),
+      })
+      const current = {
+        token, source, controller,
+        stopNetworkWatch: controller.followsBrowserNetwork ? watchBrowserNetwork(controller) : () => {},
+      }
       owner = current
       controller.start()
       return {
@@ -349,8 +357,9 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
 /**
  * Client plugin body: read the page composition and install its Connection service.
  * @param ctx - client Cordis context.
+ * @param config - Host-synced recovery timing, read once here; an absent value uses the recovery defaults.
  */
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, config: SyncedConfig<ConnectionConfig>): void {
   const globals = globalThis as ClientTransportGlobal
   const pageLocation = typeof location === 'undefined' ? undefined : location
   const transport = globals.__DSH_TRANSPORT__
@@ -359,7 +368,7 @@ export function apply(ctx: Context): void {
   installConnection(ctx, {
     browserStorage: createBrowserStorage(namespace),
     ...(transport === undefined ? {} : { transport }),
-    recovery: resolveConnectionConfig(globals.__DSH_CONNECTION_RECOVERY__),
+    recovery: resolveConnectionConfig(config.recovery.get()),
     ...(pageLocation === undefined ? {} : { location: pageLocation }),
   })
 }

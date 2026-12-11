@@ -10,10 +10,13 @@
 import { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-ptc-runtime'
+import type {} from '@map-harness/tool-runtime'
 import { z } from 'zod'
 import { createSpatialMcpToolDefinitions } from './mcp-tools.ts'
 import { ARCGIS_MCP_SERVICE } from './mcp-service.ts'
-import { createMapRunCodeTool } from './ptc-tool.ts'
+import { createSpatialToolPacks } from './packs.ts'
+import { createMapFeedbackProvider, createMapShadowAdapter } from './shadow-adapter.ts'
+import { createMapRunCodeTool, mapRunCodeRegistry } from './ptc-tool.ts'
 import type { SpatialToolName } from './spatial-catalog.ts'
 import { teammateMapWriteGuard } from './team-scope.ts'
 import { withSpatialToolTelemetry } from './telemetry.ts'
@@ -64,15 +67,37 @@ export function apply(ctx: Context, config: MapToolsConfig = {}): void {
       createSpatialToolCallTool(spatialTools),
     ]
   ctx.effect(function* () {
-    for (const tool of exposedTools) yield ctx.tools.register(tool)
+    const runtime = ctx.get('toolRuntime') ?? ctx[Context.root].get('toolRuntime')
+    if (runtime === undefined) {
+      for (const tool of exposedTools) yield ctx.tools.register(tool)
+    } else {
+      const byName = Object.fromEntries(spatialTools.map(tool => [tool.name, tool]))
+      let registered = false
+      for (const pack of createSpatialToolPacks(byName)) {
+        if (runtime.registry.getPack(pack.id) !== undefined) continue
+        const tools = pack.tools.map(spec =>
+          toolSurface === 'full' || CORE_SPATIAL_TOOL_SET.has(spec.definition.name as SpatialToolName)
+            ? { ...spec, exposure: 'core' as const }
+            : spec,
+        )
+        yield runtime.registerPack({ ...pack, tools })
+        registered = true
+      }
+      if (registered) {
+        yield runtime.setMapShadowAdapter(createMapShadowAdapter(ctx))
+        yield runtime.setMapFeedbackProvider(createMapFeedbackProvider())
+        if (toolSurface === 'compact') {
+          yield ctx.tools.register(createSpatialToolSearchTool(spatialTools))
+          yield ctx.tools.register(createSpatialToolCallTool(spatialTools))
+        }
+      }
+    }
     yield ctx.tools.guard(teammateMapWriteGuard)
   }, '@map-harness/map-tools/mcp: tools')
   ctx.inject(['ptcRuntime'], (ptcCtx) => {
     ptcCtx.effect(function* () {
       const mapRunCode = createMapRunCodeTool(ptcCtx, ptcCtx.ptcRuntime, spatialTools)
-      yield ptcCtx.tools.register(mapRunCode, {
-        when: ({ agent }) => agent === undefined || ptcCtx.get('agentPresets', false)?.composedPreset(agent.ctx) !== 'ptc',
-      })
+      yield ptcCtx.tools.include(mapRunCodeRegistry(ptcCtx, mapRunCode))
     }, '@map-harness/map-tools/mcp: map_run_code')
   })
 }

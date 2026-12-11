@@ -1,6 +1,6 @@
 /** The Session's retained ArcGIS canvas, left panel rail, and workbench, driven by its durable mapContainer projection. */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { BrowserStorage } from '@deepseek-ai/dsh-client-store'
 import type { WaybackCatalogOwner } from './wayback-catalog.ts'
 import type { GeoJsonFeatureCollection, MapContainerState, MapLayerDataRef, MapViewRecord } from '../registry.ts'

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Session, SessionId } from '../../../packages/core/session/lib/index.js'
+import { Context } from '../../../vendor/cordis/lib/index.js'
+import SessionStore from '../../../packages/core/session-store/lib/index.js'
+import { createMapTestSession } from '../../tests/support/sessions.mjs'
+import { SessionId } from '../../../packages/core/session/lib/index.js'
 import { createUserMessage } from '../../../packages/llm/llm/lib/index.js'
 import { SPATIAL_CONTEXT_PLUGIN_NAME } from '../src/protocol.ts'
 import { VisibleSnapshotIndex } from '../src/visible-snapshots.ts'
@@ -10,8 +13,11 @@ test('built admission scans and parses only newly visible nodes once', async () 
   await assertIncrementalAdmission()
 })
 
-test('legacy snapshot headers and lines survive out-of-sequence replacements by event sequence', () => {
-  const session = Session.create(SessionId('legacy-index'))
+test('legacy snapshot headers and lines survive out-of-sequence replacements by event sequence', async t => {
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  await ctx.plugin(SessionStore)
+  const session = await createMapTestSession(ctx, SessionId('legacy-index'))
   const index = new VisibleSnapshotIndex()
   const append = (text, surfaceOp = { surfaceOp: 'append' }, plugin = SPATIAL_CONTEXT_PLUGIN_NAME) => session.append('user/message', createUserMessage({
     content: text.split('\n').map(line => ({ type: 'text', text: line })),

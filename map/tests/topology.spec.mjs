@@ -21,6 +21,7 @@ const packageDirs = [
   { name: '@map-harness/ui-settings-lbs', dir: 'ui-settings-lbs', src: 'src' },
   { name: '@map-harness/map-layers', dir: 'layers', src: 'src' },
   { name: '@map-harness/map-container', dir: 'map-container', src: 'src' },
+  { name: '@map-harness/tool-runtime', dir: 'tool-runtime', src: 'src' },
   { name: '@map-harness/map-tools', dir: 'tools', src: 'src' },
   { name: '@map-harness/arcgis-mcp', dir: 'arcgis-mcp', src: 'src' },
   { name: '@map-harness/spatial-storage', dir: 'spatial-storage', src: 'src' },
@@ -43,7 +44,8 @@ const packageDirs = [
 /** Allowed package-level edges inside the map layer (dependency direction). */
 const allowedEdges = new Map([
   ['@map-harness/arcgis-mcp', ['@map-harness/map-tools']],
-  ['@map-harness/map-tools', ['@map-harness/map-container', '@map-harness/map-layers', '@map-harness/spatial-catalog', '@map-harness/spatial-context', '@map-harness/spatial-accessibility', '@map-harness/spatial-statistics', '@map-harness/spatial-decision', '@map-harness/spatial-viz', '@map-harness/spatial-collab', '@map-harness/spatial-terrain', '@map-harness/spatial-realtime', '@map-harness/spatial-scale', '@map-harness/spatial-connect']],
+  ['@map-harness/map-tools', ['@map-harness/map-container', '@map-harness/map-layers', '@map-harness/spatial-catalog', '@map-harness/spatial-context', '@map-harness/spatial-accessibility', '@map-harness/spatial-statistics', '@map-harness/spatial-decision', '@map-harness/spatial-viz', '@map-harness/spatial-collab', '@map-harness/spatial-terrain', '@map-harness/spatial-realtime', '@map-harness/spatial-scale', '@map-harness/spatial-connect', '@map-harness/tool-runtime']],
+  ['@map-harness/tool-runtime', []],
   ['@map-harness/map-container', ['@map-harness/lbs-keyring', '@map-harness/map-layers', '@map-harness/spatial-catalog', '@map-harness/spatial-realtime', '@map-harness/spatial-viz']],
   ['@map-harness/client-ui-brand', []],
   ['@map-harness/lbs-keyring', []],
@@ -248,7 +250,7 @@ test('wrapper, build aggregate, patch rows, and package manifests agree on the p
   const runtimeAppPkg = readJson(join(mapRoot, 'application-runtime', 'package.json'))
   const runtimeDeps = new Set(Object.keys(runtimeAppPkg.dependencies ?? {}))
 
-  assert.deepEqual(new Set(buildPackages), new Set(['@map-harness/client-ui-brand', '@map-harness/lbs-keyring', '@map-harness/ui-settings-lbs', '@map-harness/map-layers', '@map-harness/map-container', '@map-harness/map-tools', '@map-harness/arcgis-mcp', '@map-harness/spatial-storage', '@map-harness/spatial-realtime', '@map-harness/spatial-catalog', '@map-harness/spatial-context', '@map-harness/spatial-accessibility', '@map-harness/spatial-statistics', '@map-harness/spatial-decision', '@map-harness/spatial-viz', '@map-harness/spatial-collab', '@map-harness/spatial-terrain', '@map-harness/spatial-scale', '@map-harness/spatial-perf', '@map-harness/spatial-observability', '@map-harness/spatial-connect', '@map-harness/spatial-python']), 'build aggregate package set')
+  assert.deepEqual(new Set(buildPackages), new Set(['@map-harness/client-ui-brand', '@map-harness/lbs-keyring', '@map-harness/ui-settings-lbs', '@map-harness/map-layers', '@map-harness/map-container', '@map-harness/tool-runtime', '@map-harness/map-tools', '@map-harness/arcgis-mcp', '@map-harness/spatial-storage', '@map-harness/spatial-realtime', '@map-harness/spatial-catalog', '@map-harness/spatial-context', '@map-harness/spatial-accessibility', '@map-harness/spatial-statistics', '@map-harness/spatial-decision', '@map-harness/spatial-viz', '@map-harness/spatial-collab', '@map-harness/spatial-terrain', '@map-harness/spatial-scale', '@map-harness/spatial-perf', '@map-harness/spatial-observability', '@map-harness/spatial-connect', '@map-harness/spatial-python']), 'build aggregate package set')
   assert.deepEqual(new Set(linkedPackages), new Set([...buildPackages, '@map-harness/map-web']), 'wrapper links the built packages plus the map-web bundle')
   for (const name of buildPackages) {
     assert.ok(runtimeDeps.has(name), `application-runtime/package.json dependencies must include ${name}`)

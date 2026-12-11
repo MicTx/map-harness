@@ -37,6 +37,10 @@ export {
   type DecodableMapMetaVersion,
   type MapMutationName,
   type MapPendingToolName,
+  type MapTrackedPendingToolName,
+  SPATIAL_PIPELINE_TOOL_NAME,
+  SPATIAL_PIPELINE_BATCH_META_KIND,
+  SPATIAL_PIPELINE_BATCH_SCHEMA_VERSION,
 } from './protocol/constants.ts'
 export {
   MapChangeValidationError,
@@ -73,6 +77,11 @@ export {
 } from './protocol/types.ts'
 export {
   changeSchema,
+  decodeSpatialPipelineBatchMeta,
+  spatialPipelineBatchMetaSchema,
+  type DecodedSpatialPipelineBatchMeta,
+  type PipelineBatchStepMeta,
+  type SpatialPipelineBatchMeta,
   decodeMapChangeMeta,
   mapChangeMetaSchema,
   mapProjectionStateSchema,

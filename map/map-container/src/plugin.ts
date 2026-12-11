@@ -7,6 +7,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
 import { z } from 'zod'
 import type { CredentialProvider, CredentialRef } from '@deepseek-ai/dsh-credentials'
 import {
@@ -557,16 +558,10 @@ export async function apply(ctx: Context, config?: MapPluginConfig): Promise<voi
         childGuards.add(removeGuard)
         agent.ctx.effect(() => () => { childGuards.delete(removeGuard) }, 'map vision child guard owner')
       })
-      // The projection state is schema-validated on apply; absence (null/undefined) means no authorized route.
       yield ctx.reflect.provide('mapVisionAuthorization', {
-        allowed(session: import('@deepseek-ai/dsh-session').Session, provider: string, model: string): boolean {
-          const routes: unknown = ctx.sessionProjections.stateOf(session, 'subagentModelSelectionPolicy')
+        allowed(_session: import('@deepseek-ai/dsh-session').Session, provider: string, model: string): boolean {
           return provider === route.provider && model === route.model
-            && Array.isArray(routes)
-            && routes.some((entry: unknown) =>
-              typeof entry === 'object' && entry !== null
-              && (entry as { readonly provider?: unknown }).provider === provider
-              && (entry as { readonly model?: unknown }).model === model)
+            && ctx.get('subagentModelSelection')?.allowedRoutes()?.some(entry => entry.provider === provider && entry.model === model) === true
         },
         reserve(childId: string, parentId: string): () => void {
           if (reserved.has(childId)) throw new Error('duplicate map vision child')

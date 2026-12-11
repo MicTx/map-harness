@@ -54,6 +54,7 @@ import { SpatialError } from './spatial-errors.ts'
 import { admitCameraChange, type SourceVerificationFace } from './basemap-admission.ts'
 import { serviceOf } from './service-context.ts'
 import { renderJson } from './output.ts'
+import { resolveExecutionMapState, resolvePendingMapMutation } from './shadow-execution.ts'
 
 /** The accepted projection read face (host-plane service, same pattern as the map tools). */
 function mapServiceOf(exec: ToolRunContext): MapContainerService {
@@ -86,15 +87,10 @@ function requirePendingCollabMutation(
   session: NonNullable<ToolRunContext['agent']>['session'],
   name: 'map_apply_patch' | 'map_undo',
 ): MapPendingCall {
-  exec.signal.throwIfAborted()
-  const pending = service.pendingCallOf(session, exec.callId)
-  if (pending === undefined) {
-    throw new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', `${name} requires its accepted tool/call in the session log before execution`)
-  }
-  if (pending.name !== name) {
-    throw new SpatialError('INVALID_ARGUMENT', `session call ${exec.callId} is paired with tool ${pending.name}, not ${name}`)
-  }
-  return pending
+  return resolvePendingMapMutation(exec, service, session, name, {
+    missingError: () => new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', `${name} requires its accepted tool/call in the session log before execution`),
+    mismatchError: actual => new SpatialError('INVALID_ARGUMENT', `session call ${exec.callId} is paired with tool ${actual}, not ${name}`),
+  })
 }
 
 /** The lifecycle failure codes the collab tools surface. */
@@ -405,7 +401,7 @@ export const mapApplyPatch = defineTool({
     const { writer, gate } = writerGateOf(collab, session, parsedArgs.writerId)
     try {
       exec.signal.throwIfAborted()
-      const state = mapService.stateOf(session)
+      const state = resolveExecutionMapState(exec, mapService, session)
       const result = commitPatch(collabDocOf(state), patch, { ledger: ledgerOf(state) })
       if (result.status === 'invalid') throw new SpatialError('INVALID_ARGUMENT', result.detail)
       if (result.status === 'duplicate') {
@@ -433,7 +429,7 @@ export const mapApplyPatch = defineTool({
       // pre-validate bounds. One op compiles to its bare change; several ops
       // become one atomic patch change (one revision on the fold).
       const compiled: BaseMapChange[] = result.ops.map(op => compileOp(op, pending.callSeq, layerId =>
-        mapService.stateOf(session).layers.find(layer => layer.id === layerId)))
+        resolveExecutionMapState(exec, mapService, session).layers.find(layer => layer.id === layerId)))
       const change: MapChange = compiled.length === 1 ? compiled[0] as BaseMapChange : { op: 'patch', changes: compiled }
       admitCameraChange(state, change, sourceServiceOf(exec))
       let targetRevision: number
@@ -501,7 +497,7 @@ export const mapUndo = defineTool({
     const { writer, gate } = writerGateOf(collab, session, parsedArgs.writerId)
     try {
       exec.signal.throwIfAborted()
-      const state = mapService.stateOf(session)
+      const state = resolveExecutionMapState(exec, mapService, session)
       if (parsedArgs.expectedRevision !== undefined && state.revision !== parsedArgs.expectedRevision) {
         return conflictResult('stale_revision', state.revision, {
           expected_revision: parsedArgs.expectedRevision,

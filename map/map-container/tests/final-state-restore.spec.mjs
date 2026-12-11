@@ -1,3 +1,4 @@
+import { createMapTestSession } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mapRig, layerPayload, pointCollection } from './map-rig.mjs'
@@ -31,7 +32,7 @@ test('the final camera and final layer state survive full replay and a fresh ses
   let stored
   let sessionId
   try {
-    const session = first.session('final-state')
+    const session = await first.session('final-state')
     sessionId = session.id
     const addCall = first.call(session, 'c1', 'map_add_layer', {})
     first.result(session, addCall, { meta: addLayerMeta(addCall.seq, 0) })
@@ -64,7 +65,7 @@ test('the final camera and final layer state survive full replay and a fresh ses
 
   const second = await mapRig()
   try {
-    const restored = second.ctx.sessions.create(sessionId, {
+    const restored = await createMapTestSession(second.ctx, sessionId, {
       seed: stored.map(event => JSON.parse(JSON.stringify(event))),
     })
     const state = second.state(restored)
@@ -79,7 +80,7 @@ test('the final camera and final layer state survive full replay and a fresh ses
 test('a later model set-view overrides the persisted user camera and stays final after replay', async () => {
   const rig = await mapRig()
   try {
-    const session = rig.session('final-state-model-overrides')
+    const session = await rig.session('final-state-model-overrides')
     const addCall = rig.call(session, 'c1', 'map_add_layer', {})
     rig.result(session, addCall, { meta: addLayerMeta(addCall.seq, 0) })
     appendUserChange(session, 'camera-2', '用户调整了地图视图', {

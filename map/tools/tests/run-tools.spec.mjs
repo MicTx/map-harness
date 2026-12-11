@@ -58,7 +58,7 @@ async function runRig(label, catalogOptions = {}) {
 
 /** Register the fixture resources and return their refs. */
 async function registerFixtures(rig, sessionId = 'run') {
-  const session = rig.rig.session(sessionId)
+  const session = await rig.rig.session(sessionId)
   const populationPath = rig.write('population.geojson', POPULATION)
   rig.rig.call(session, 'c-pop', 'catalog_register', { path: populationPath, name: 'population' })
   const population = await catalogRegister.execute({ path: populationPath, name: 'population' }, rig.rig.exec(session, { callId: 'c-pop' }))
@@ -128,7 +128,7 @@ test('the recorded vendor refusal contains one failed run and no fabricated cove
 test('run_submit resolves the exact versions, submits durably, and run_get settles the real numbers', async () => {
   const rig = await runRig('submit-get')
   try {
-    const session = rig.rig.session('run')
+    const session = await rig.rig.session('run')
     const registrations = await registerFixtures(rig, 'run')
     rig.rig.call(session, 'r-1', 'run_submit', submitArgs(registrations))
     const submitted = await runSubmit.execute(submitArgs(registrations), rig.rig.exec(session, { callId: 'r-1' }))
@@ -172,7 +172,7 @@ test('run_submit resolves the exact versions, submits durably, and run_get settl
 test('retry_of returns the original submission; an unpublished retry is refused loudly', async () => {
   const rig = await runRig('retry')
   try {
-    const session = rig.rig.session('run')
+    const session = await rig.rig.session('run')
     const registrations = await registerFixtures(rig, 'run')
     const originalCall = rig.rig.call(session, 'r-1', 'run_submit', submitArgs(registrations))
     const submitted = await runSubmit.execute(submitArgs(registrations), rig.rig.exec(session, { callId: 'r-1' }))
@@ -197,7 +197,7 @@ test('retry_of returns the original submission; an unpublished retry is refused 
 test('invalid extents fail loud at the boundary and a cancel request is accepted', async () => {
   const rig = await runRig('invalid-cancel')
   try {
-    const session = rig.rig.session('run2')
+    const session = await rig.rig.session('run2')
     const registrations = await registerFixtures(rig, 'run2')
     const bad = submitArgs(registrations)
     bad.support_extent = [115.9, 39.4, 115.95, 39.45]
@@ -240,7 +240,7 @@ function stringEncodedArgs(parsed) {
 test('run_submit accepts the session-36e92064 string encoding of every json argument', async () => {
   const rig = await runRig('string-submit')
   try {
-    const session = rig.rig.session('run-string')
+    const session = await rig.rig.session('run-string')
     const registrations = await registerFixtures(rig, 'run-string')
     const parsed = submitArgs(registrations)
     const encoded = stringEncodedArgs(parsed)
@@ -271,7 +271,7 @@ test('run_submit accepts the session-36e92064 string encoding of every json argu
 test('run_submit names the parameter when a json argument string is not JSON', async () => {
   const rig = await runRig('malformed-submit')
   try {
-    const session = rig.rig.session('run-bad-json')
+    const session = await rig.rig.session('run-bad-json')
     const registrations = await registerFixtures(rig, 'run-bad-json')
     const malformed = { ...submitArgs(registrations), facility_refs: '[not json' }
     rig.rig.call(session, 'r-bad-json', 'run_submit', malformed)
@@ -347,7 +347,7 @@ async function settleRun(rig, session, runId) {
 test('properties.id binds entrances and run_get names the excluded facility', async () => {
   const rig = await runRig('properties-id')
   try {
-    const session = rig.rig.session('run-b0fce40d')
+    const session = await rig.rig.session('run-b0fce40d')
     const populationRef = await registerNamed(rig, session, 'c-pop', 'population', POPULATION)
     const clinicA = await registerNamed(rig, session, 'c-a', 'clinic-a', clinicCollection('clinic-a', 116.0))
     const clinicB = await registerNamed(rig, session, 'c-b', 'clinic-b', clinicCollection('clinic-b', 116.02))
@@ -377,7 +377,7 @@ test('properties.id binds entrances and run_get names the excluded facility', as
 test('a repeated string properties.id inside one population resource is refused by name', async () => {
   const rig = await runRig('unit-properties-id')
   try {
-    const session = rig.rig.session('run-units')
+    const session = await rig.rig.session('run-units')
     const units = {
       type: 'FeatureCollection',
       features: [
@@ -403,7 +403,7 @@ test('a repeated string properties.id inside one population resource is refused 
 test('positional fallback ids stay unique across resources that carry no id', async () => {
   const rig = await runRig('positional')
   try {
-    const session = rig.rig.session('run-positional')
+    const session = await rig.rig.session('run-positional')
     const populationRef = await registerNamed(rig, session, 'c-pop', 'population', POPULATION)
     const bare = lon => ({
       type: 'FeatureCollection',
@@ -433,7 +433,7 @@ test('positional fallback ids stay unique across resources that carry no id', as
 test('an explicit id claimed by two resources is refused by name', async () => {
   const rig = await runRig('conflict')
   try {
-    const session = rig.rig.session('run-conflict')
+    const session = await rig.rig.session('run-conflict')
     const populationRef = await registerNamed(rig, session, 'c-pop', 'population', POPULATION)
     const left = await registerNamed(rig, session, 'c-left', 'left', clinicCollection('clinic-a', 116.0))
     const right = await registerNamed(rig, session, 'c-right', 'right', clinicCollection('clinic-a', 116.001))
@@ -466,7 +466,7 @@ test('run_submit reads population and facilities using catalog.deploymentDomain(
     assert.equal(settled.metrics.coveredPopulation, 150)
 
     // A resource published under a foreign domain ('local') is refused when the deployment domain is 'sensitive'.
-    const foreignSession = rig.rig.session('run-foreign')
+    const foreignSession = await rig.rig.session('run-foreign')
     const catalog = rig.rig.ctx.get('spatialCatalog').forSession(foreignSession.id)
     const foreignPop = await catalog.register({
       bytes: new TextEncoder().encode(JSON.stringify(POPULATION)),

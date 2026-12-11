@@ -20,7 +20,10 @@ async function serve(t) {
     configFile: false,
     root: new URL('../../..', import.meta.url).pathname,
     appType: 'custom',
-    resolve: { alias: { 'react-dom/client': webRequire.resolve('react-dom/client') } },
+    resolve: { alias: [
+      { find: '@deepseek-ai/dsh-client-ui-primitives/client', replacement: new URL('../../../packages/client/ui-primitives/src/client/index.ts', import.meta.url).pathname },
+      { find: 'react-dom/client', replacement: webRequire.resolve('react-dom/client') },
+    ] },
     server: { middlewareMode: true, hmr: { port: await freeHmrPort() }, watch: { ignored: ['**/.spec/**', '**/website/.dist/**'] } },
   })
   t.after(() => vite.close())

@@ -46,6 +46,7 @@ import { catalogServiceOf, sessionOf } from './catalog-tools.ts'
 import { resolveLayerFeatureCollection } from './layer-data.ts'
 import { decodeJsonParam } from './json-param.ts'
 import { renderJson } from './output.ts'
+import { resolveExecutionMapState, resolvePendingMapMutation } from './shadow-execution.ts'
 
 /** Reach the projection read face from the tool's execution context (host-plane service). */
 function mapServiceOf(exec: ToolRunContext): MapContainerService {
@@ -61,15 +62,10 @@ function requirePendingLayerMutation(
   session: ReturnType<typeof sessionOf>,
   name: 'layer_set_state' | 'layer_set_style',
 ): MapPendingCall {
-  exec.signal.throwIfAborted()
-  const pending = service.pendingCallOf(session, exec.callId)
-  if (pending === undefined) {
-    throw new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', `${name} requires its accepted tool/call in the session log before execution`)
-  }
-  if (pending.name !== name) {
-    throw new SpatialError('INVALID_ARGUMENT', `session call ${exec.callId} is paired with tool ${pending.name}, not ${name}`)
-  }
-  return pending
+  return resolvePendingMapMutation(exec, service, session, name, {
+    missingError: () => new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', `${name} requires its accepted tool/call in the session log before execution`),
+    mismatchError: actual => new SpatialError('INVALID_ARGUMENT', `session call ${exec.callId} is paired with tool ${actual}, not ${name}`),
+  })
 }
 
 /** Refuse when the caller's expected revision no longer matches the accepted one. */
@@ -169,7 +165,7 @@ export const layerSetState = defineTool({
     const session = sessionOf(exec)
     const service = mapServiceOf(exec)
     const pending = requirePendingLayerMutation(exec, service, session, 'layer_set_state')
-    const state = service.stateOf(session)
+    const state = resolveExecutionMapState(exec, service, session)
     assertExpectedRevision(state, expectedRevision)
     for (const entry of decoded) {
       requireLayer(state, (entry as { layer_id: string }).layer_id)
@@ -370,7 +366,7 @@ export const layerSetStyle = defineTool({
     const session = sessionOf(exec)
     const service = mapServiceOf(exec)
     const pending = requirePendingLayerMutation(exec, service, session, 'layer_set_style')
-    const state = service.stateOf(session)
+    const state = resolveExecutionMapState(exec, service, session)
     assertExpectedRevision(state, expectedRevision)
     const layer = requireLayer(state, layerId)
     const needsResolvedData = (rawSymbol !== undefined || preset !== undefined || auto !== undefined || (rawOverrides !== undefined && rawOverrides !== null))

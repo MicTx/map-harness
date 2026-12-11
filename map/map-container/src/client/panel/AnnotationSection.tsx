@@ -4,9 +4,9 @@
  * @module @map-harness/map-container/client/panel/AnnotationSection
  */
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SYMBOL_PRESETS } from '@map-harness/map-layers'
-import { Button, Input, Menu, MenuItemButton, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input, Menu, MenuItemButton, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AnnotationGeometry } from '../../protocol.ts'
 import type { GeoJsonFeatureCollection } from '../../registry.ts'
 import type { AnnotationDrawKind } from '../annotation-drawing.ts'

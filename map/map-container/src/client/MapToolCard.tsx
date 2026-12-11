@@ -5,7 +5,7 @@
  * durable call slice, so live streaming and replay render identically.
  */
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallBlock } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { CardLine } from '../tool-cards/index.ts'
 import { toolCardEntryOf } from '../tool-cards/index.ts'

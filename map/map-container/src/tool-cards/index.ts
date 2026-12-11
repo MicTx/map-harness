@@ -7,6 +7,7 @@
  */
 import { ANALYSIS_ENTRIES } from './dictionary-analysis.ts'
 import { MAP_ENTRIES } from './dictionary-map.ts'
+import { RUNTIME_ENTRIES } from './dictionary-runtime.ts'
 import type { CardField, PresentationEntry } from './entry.ts'
 
 /** Card field, per-tool entry, and icon category types of the dictionary. */
@@ -18,11 +19,20 @@ export const MAX_CARD_LINES = 5
 /** Longest error reason a failed card shows. */
 export const MAX_ERROR_CHARS = 160
 
-/** Every map tool's card entry; keys are the wire tool names. */
+/** Every spatial-catalog tool's card entry; keys are the wire tool names. */
 export const TOOL_CARD_DICTIONARY = Object.freeze({ ...MAP_ENTRIES, ...ANALYSIS_ENTRIES })
 
-/** One wire tool name the dictionary describes. */
+/** Core tool-runtime meta-tool card entries (`tool_search`, `tool_activate`, `spatial_pipeline`). */
+export const TOOL_RUNTIME_CARD_ENTRIES = Object.freeze({ ...RUNTIME_ENTRIES })
+
+/** Combined dictionary covering spatial-catalog tools and tool-runtime meta-tools. */
+export const ALL_TOOL_CARD_DICTIONARY = Object.freeze({ ...TOOL_CARD_DICTIONARY, ...TOOL_RUNTIME_CARD_ENTRIES })
+
+/** One wire tool name in {@link TOOL_CARD_DICTIONARY}. */
 export type ToolCardName = keyof typeof TOOL_CARD_DICTIONARY
+
+/** One wire tool name in {@link ALL_TOOL_CARD_DICTIONARY}. */
+export type ExtendedToolCardName = keyof typeof ALL_TOOL_CARD_DICTIONARY
 
 /** One labeled card line. */
 export interface CardLine {
@@ -38,7 +48,7 @@ export interface CardLine {
  * @returns the entry, or `undefined` for a tool outside the dictionary.
  */
 export function toolCardEntryOf(name: string): PresentationEntry | undefined {
-  return Object.hasOwn(TOOL_CARD_DICTIONARY, name) ? TOOL_CARD_DICTIONARY[name as ToolCardName] : undefined
+  return Object.hasOwn(ALL_TOOL_CARD_DICTIONARY, name) ? ALL_TOOL_CARD_DICTIONARY[name as ExtendedToolCardName] : undefined
 }
 
 function readPath(source: unknown, key: string): unknown {

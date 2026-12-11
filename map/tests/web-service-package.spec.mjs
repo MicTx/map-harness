@@ -1,3 +1,4 @@
+import runtimeLock from '../../scripts/primary-runtime/lock.json' with { type: 'json' }
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -53,7 +54,7 @@ function executableFixture(directory, target) {
   const recordPath = join(directory, `${stem}.json`)
   const record = {
     format: 'map-harness-native-1', version: '0.1.13', target,
-    engine: { node: 'v24.21.0', platform: target.startsWith('mac-') ? 'darwin' : target.startsWith('win-') ? 'win32' : 'linux', arch: target.endsWith('arm64') ? 'arm64' : 'x64' },
+    engine: { node: `v${runtimeLock.nodeVersion}`, platform: target.startsWith('mac-') ? 'darwin' : target.startsWith('win-') ? 'win32' : 'linux', arch: target.endsWith('arm64') ? 'arm64' : 'x64' },
     executable: basename(executable), sha256: sha(bytes), webService: { format: 1, mode: 'web', profile: 'map-web' },
     install, coreModules: 1, sourceCoreFiles: 0, notices, noticesSha256: sha(readFileSync(join(directory, notices))),
     resources, sourceDigest: 'a'.repeat(64), smokes: { config: true, worker: true, system: true, terminal: true },
