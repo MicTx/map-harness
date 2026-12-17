@@ -9,7 +9,7 @@ kind: package-reference
 
 ## 概述
 
-`createMapCuaBackend(ports, config)` 把会话地图变成一个 CUA 应用（`map`，"Session map"），它只有一个窗口（`main`），上游 `cua` 与 `cua_run_code` 工具观察和操作它的方式与观察和操作桌面应用完全一致：发现应用及其窗口、截图、读取无障碍树，然后点击、拖拽、滚动、移动、按键并执行元素动作。该后端是一个进程内的 `CuaBackend`：其 `createChannel` 返回一个由两个 PassThrough 流组成、讲上游换行分隔 JSON 协议的 `NativeChannel`，因此不启动任何进程，也不涉及桌面、辅助进程或系统输入。除通道与处理器外的每个模块都是纯模块，宿主行为只通过三个端口进入：`screenshot()`、`act(action)` 与 `snapshot()`。
+`map-analyst` 使用 `cua` 观察和操作当前会话的地图。其他预设使用 `cua_run_code`。两者都只看到一个应用（`map`）和一个窗口（`main`）。`createMapCuaBackend` 为每个连接创建进程内通道，无需启动桌面助手。先看[隐藏图层的例子](../docs/agent-loop/README.zh.md#observe)，再查下方方法。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: package-reference
 
 ### 何时选择
 
-当 Agent 组合希望让标准 Computer Use 工具在上游的用户同意、日志记录与取消流程下驾驭会话地图，而不是新增地图专用工具时，选择 `@map-harness/map-cua`。当组合需要 `map_use` 与 `map_observe` 的预算与观察围栏时，继续使用它们。
+需要让助手读取地图元素、切换图层或操作视口时，使用 `@map-harness/map-cua`。指针与按键动作仍经过 `map_use` 的预算与接管检查。已有调用方可以继续直接使用 `map_observe` 与 `map_use`。
 
 ### 宿主端口
 
@@ -61,7 +61,7 @@ installCua(ctx, config, backend)
 | `key` | `key`、`binding`、`modifiers` | `pressKey` |
 | `screenshot` | 无 | `screenshot` |
 | `tree` | `options` | `getState` |
-| `element` | `elementId`、`ref`、`action`、`argument?` | `performAction`、`invoke` |
+| `element` | `elementId`、`ref`、`action`、`argument?`、`revision` | `performAction`、`invoke` |
 
 `sendKeyEvent` 协议上可接收，但以 `UNSUPPORTED_ACTION` 拒绝：会话地图把按键视为完整按下，因此请使用 `pressKey`。
 
@@ -99,7 +99,8 @@ installCua(ctx, config, backend)
 
 | 源文件 | 职责 |
 |---|---|
-| `src/index.ts` | `createMapCuaBackend(ports, config)`：每个连接一条进程内通道的 `CuaBackend` |
+| `src/plugin.ts`、`src/backend.ts` | 安装工具，为连接绑定会话并创建通道 |
+| `src/ports.ts`、`src/call-scope.ts` | 检查地图修订号，通过工具注册表执行子调用并记录结果 |
 | `src/surface.ts` | 应用、窗口与能力构建器；提供的方法列表；树限制常量 |
 | `src/actions.ts` | `translateOperation`：参数校验与到 `MapAction` 的纯转换；`MapCuaError`；按键绑定 |
 | `src/tree.ts` | `projectMapTree`：大纲与元素索引；动作 schema；元素动作绑定；`diffOutline` |
@@ -147,7 +148,7 @@ installCua(ctx, config, backend)
 ## 已知限制与延期工作
 
 - 不提供 `permissionStatus`、`requestPermission`、`openPermissionSettings` 与 `applicationIcons`：任何调用方都会收到 `UNSUPPORTED_METHOD`，而地图不需要系统权限。
-- 元素动作在分发时不检查实时地图修订；在意的端口应在 `act` 中于地图对象不复存在时拒绝。
+- 会话地图在执行元素动作前会核对地图修订号。若地图已经变化，调用会返回 `STALE_SNAPSHOT`。再次调用 `getState`，使用新快照中的元素标识。
 - 上游宿主在通道看到之前就把相对输入转换成窗口像素，因此 `translateOperation` 的相对分支服务于直接调用通道的调用方。
 
 <a id="dev-note"></a>
@@ -156,6 +157,6 @@ installCua(ctx, config, backend)
 <details>
 <summary>维护者工作上下文 — 展开查看</summary>
 
-`pnpm --filter @map-harness/map-cua run test` 以 `node --test` 运行 `tests/*.spec.mjs`，无需任何上游构建产物：仅类型的导入会被擦除，因此源码面即测试面。
+先按[构建说明](../README.zh.md)构建运行时和地图包，再执行 `pnpm --filter @map-harness/map-cua run test`。处理器测试会通过插件入口加载地图工具的构建产物。
 
 </details>

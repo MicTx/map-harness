@@ -2,11 +2,20 @@
 
 [English](README.md) | 中文
 
-map harness 基于 [DeepSeek Harness](../README.upstream.md)（上游）构建。本目录是本仓库**唯一的自有代码区**：品牌、地图工具、patches、profiles 全部在这里，通过上游官方扩展机制挂载，**不修改任何上游文件**。
+第一次用 Map Harness？先做[选址实验](docs/first-analysis/README.zh.md)，再看[助手如何操作地图](docs/agent-loop/README.zh.md)。本页面向希望修改工具、界面或运行配置的开发者。
+
+## 从任务找到代码
+
+| 要回答的问题 | 先读哪里 |
+| --- | --- |
+| 这份数据能用于分析吗？ | [数据导入和工具参数](tools/README.zh.md) · [资源版本](docs/spatial-catalog.md) |
+| 怎样核对步行覆盖和选址？ | [选址验收](docs/facility-decision-acceptance.md) · [步行网络](docs/spatial-accessibility.md) |
+| AI 看到了哪些地图信息？ | [会话地图](map-container/README.zh.md) · [地图操作](map-cua/README.zh.md) |
+| 怎样扩展工具？ | [工具发现](tool-runtime/README.zh.md) · [能力登记](docs/capability-index.md) |
 
 ## 插槽契约
 
-上游以 Cordis patch 分层提供扩展点（bundle → profile patch → home patch → `--patch` overlay，按 id 覆盖行或 `insert:` 新行）。本仓库自有层只通过以下机制接入：
+Map Harness 通过 Cordis 插件接入 [DeepSeek Harness](../README.upstream.md)。配置按组合包、运行档案、用户配置和 `--patch` 的顺序叠加。下表列出各目录提供的能力和挂载位置。上游文件的兼容性修改见[集成记录](UPSTREAM.md)。
 
 | 目录 | 职责 | 接入机制 |
 |---|---|---|
@@ -45,13 +54,12 @@ map harness 基于 [DeepSeek Harness](../README.upstream.md)（上游）构建�
 
 ## 构建与运行
 
-clean checkout 有两个构建 owner：上游根构建负责上游包，随后 map aggregate 构建 wrapper 链接的全部 map 包。`build-web.mjs` 先运行 `build:artifacts`（全部上游构建产物，含 Web 前端），再运行 map aggregate。
+从 Git 工作副本的根目录运行以下命令。`build-web.mjs` 会先清理社区版构建产物，再构建运行时、Web 前端和地图包。
 
 ```sh
 pnpm install
-pnpm run build
 node map/bin/build-web.mjs
-node map/bin/map-harness.mjs --no-open
+node map/bin/map-harness.mjs web --no-open
 ```
 
 上游产物与 Web 前端已是最新时，`node map/bin/build.mjs` 只重建 map runtime 包。

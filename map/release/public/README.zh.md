@@ -2,25 +2,28 @@
 
 [English](README.md) | 中文
 
-Map Harness 是自托管的地理任务智能体：在实时地图上绘制、查看并分析。
+Map Harness 是可自托管的地图 AI 助手。你可以用自然语言导入数据、比较选址方案，再打开图层核对结果。
 
-从 [Releases](https://github.com/MicTx/map-harness/releases) 下载脚本启动的 Web 服务包。本仓按下方许可公开发布完整允许清单源码树；release 附件是预编译的 Web 服务归档。
+## 先确认下载了什么
 
-## 安装
+在 [Releases](https://github.com/MicTx/map-harness/releases) 中查看该版本的附件。只有 Source code 的版本需要[从源码构建](https://github.com/MicTx/map-harness#run-from-source)。以下步骤适用于附带 `web-service-release.json` 和对应服务包的版本。
 
-下载与运行 Web 服务的计算机操作系统及 CPU 对应的附件（`mac-arm64`、`mac-x64`、`linux-arm64`、`linux-x64`、`win-x64`；Linux 目标使用 GNU libc），并对照 `SHASUMS256.txt` 校验 SHA-256；`web-service-release.json` 列出已验收目标及其附件。解压后，Windows 运行 `start-web.cmd`，macOS/Linux 运行 `./start-web.sh`。managed（每用户安装）发行还附带 `install-map.*` 与 `uninstall-map.*` 安装器。启动脚本校验发行包，引导首次凭据配置，启动服务并检查实际 Web 页面，最后输出完整访问地址。无需 Node.js、npm、Python、桌面安装器、源码或本地编译；Windows 使用 Windows PowerShell。仅在配置模型访问时需要你自己的 DeepSeek API Key，输入隐藏并保存在程序目录之外。仅该版本实际附带并通过验收的目标受支持。访问服务的浏览器不必与服务主机使用相同平台。
+1. 按运行服务的主机选择系统和 CPU，浏览器可以在另一种平台上。仅清单列出并实际提供的目标可用。Linux 包使用 GNU libc。
+2. 对照 `SHASUMS256.txt` 核对归档的 SHA-256，再解压。校验值不一致时停止安装。
+3. Windows 运行 `start-web.cmd`，macOS 或 Linux 运行 `./start-web.sh`。按提示配置凭据，打开脚本打印的网址。
 
-Map Harness 使用独立的用户数据根（默认 `~/.map-harness`，可用 `MAPHARNESS_HOME` 覆盖），与已安装的 DeepSeek Harness 互不共享。会话、凭据与地图数据在该数据根内跨重启和升级保留。要把此前共用安装中的选定会话与地图资源迁移过来，使用随版本提供的导入命令（`manage import`）；旧数据不会被修改或删除。
+预编译服务包无需安装 Node.js、npm 或 Python。Windows 需要 Windows PowerShell。只有按用户安装的 managed 版本随附 `install-map.*` 和 `uninstall-map.*`。
 
-## 功能
+## 第一次使用
 
-- 检索地点与地理资源。
-- 用自然语言绘制和管理图层。
-- 创建、编辑、恢复并导出私有地图标注。
-- 选择受控底图与文字注记。
-- 执行空间分析、比较选址方案。
-- 查看地图截图，在对话中保留地理上下文。
+先读[安全说明](https://github.com/MicTx/map-harness/blob/main/SAFETY.md)。使用独立的空目录作为工作区，配置模型后，试着问「用离线地名查找乌鲁木齐市并移动地图」。地名表只给出大致位置。
+
+使用 DeepSeek 时需要自己的 API Key。模型和在线地图服务可能收到请求中的数据。请先使用[合成选址样例](https://github.com/MicTx/map-harness/tree/main/map/docs/first-analysis)，不要把业务点位、工作区快照或密钥放进问题报告。
+
+## 数据与升级
+
+稳定版默认将会话、凭据与地图资源存放在 `~/.map-harness`，与 DeepSeek Harness 分开。用 `MAPHARNESS_HOME` 更改位置。升级前备份数据目录。需要从旧共享安装迁入选定会话和地图资源时，使用 `manage import`，原数据保留。
 
 ## 许可
 
-Map Harness 以 [PolyForm Noncommercial License 1.0.0](https://github.com/MicTx/map-harness/blob/main/LICENSE) 发布；商业使用需另行书面授权。旧版本保留随附的许可。内置的 DeepSeek Harness 代码仍可依 MIT License 使用；第三方许可权利和必要的源码要约保留在 [THIRD_PARTY_NOTICES.md](https://github.com/MicTx/map-harness/blob/main/THIRD_PARTY_NOTICES.md)。
+Map Harness 使用 [PolyForm Noncommercial 1.0.0](https://github.com/MicTx/map-harness/blob/main/LICENSE)，商业使用需另行书面授权。旧版本保留随附许可。内置 DeepSeek Harness 代码保留 MIT 许可。第三方许可和必要的源码要约见[第三方声明](https://github.com/MicTx/map-harness/blob/main/THIRD_PARTY_NOTICES.md)。

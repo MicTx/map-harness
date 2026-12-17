@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`createMapCuaBackend(ports, config)` turns the session map into one CUA application (`map`, "Session map") with one window (`main`) that the upstream `cua` and `cua_run_code` tools observe and operate exactly as they observe and operate a desktop application: discover the application and its window, screenshot, read an accessibility tree, then click, drag, scroll, move, press keys, and perform element actions. The backend is an in-process `CuaBackend`: its `createChannel` returns a `NativeChannel` made of two PassThrough streams that speak the upstream newline-JSON protocol, so nothing is spawned and no desktop, helper process, or system input is involved. Every module except the channel and the handler is pure, and host behavior enters only through three ports: `screenshot()`, `act(action)`, and `snapshot()`.
+The `map-analyst` preset uses `cua` to inspect and operate the current session map. Other presets use `cua_run_code`. Both see one application (`map`) and one window (`main`). `createMapCuaBackend` creates an in-process channel per connection without launching a desktop helper. Start with the [layer visibility example](../docs/agent-loop/README.md#observe).
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Call it from a provider plugin that owns the host ports and passes the returned 
 
 ### When to choose it
 
-Choose `@map-harness/map-cua` when an Agent composition should let the standard Computer Use tools drive the session map under the upstream consent, logging, and cancellation flow instead of adding map-specific tools. Keep using `map_use` and `map_observe` when a composition needs their budget and observation fencing.
+Use `@map-harness/map-cua` to inspect elements, toggle layers or control the viewport. Pointer and key actions still go through the budget and takeover checks in `map_use`. Existing callers can continue using `map_observe` and `map_use` directly.
 
 ### Host ports
 
@@ -61,7 +61,7 @@ installCua(ctx, config, backend)
 | `key` | `key`, `binding`, `modifiers` | `pressKey` |
 | `screenshot` | none | `screenshot` |
 | `tree` | `options` | `getState` |
-| `element` | `elementId`, `ref`, `action`, `argument?` | `performAction`, `invoke` |
+| `element` | `elementId`, `ref`, `action`, `argument?`, `revision` | `performAction`, `invoke` |
 
 `sendKeyEvent` is accepted by the protocol but refused with `UNSUPPORTED_ACTION`: the session map binds keys as whole presses, so use `pressKey`.
 
@@ -99,7 +99,8 @@ Every other key, including `Enter`, fails with `UNSUPPORTED_KEY`: the session ma
 
 | Source | Responsibility |
 |---|---|
-| `src/index.ts` | `createMapCuaBackend(ports, config)`: the `CuaBackend` over one in-process channel per connection |
+| `src/plugin.ts`, `src/backend.ts` | Install tools, bind the session and create a channel per connection |
+| `src/ports.ts`, `src/call-scope.ts` | Check revisions, dispatch nested calls through the tool registry and record outcomes |
 | `src/surface.ts` | application, window, and capability builders; the served method list; tree limit constants |
 | `src/actions.ts` | `translateOperation`: parameter validation and the pure translation to `MapAction`; `MapCuaError`; key bindings |
 | `src/tree.ts` | `projectMapTree`: the outline and element index; action schemas; element action binding; `diffOutline` |
@@ -147,7 +148,7 @@ The guidance is static per tool form, so it keeps the system prefix stable acros
 ## Known Limitations and Deferred Work
 
 - `permissionStatus`, `requestPermission`, `openPermissionSettings`, and `applicationIcons` are not served: any caller receives `UNSUPPORTED_METHOD`, and the map needs no system permission.
-- Element actions do not check the live map revision at dispatch time; a port that cares should refuse in `act` when the map object no longer exists.
+- The session map checks the map revision before an element action. If it changed, the call returns `STALE_SNAPSHOT`. Call `getState` again and use the new snapshot’s element IDs.
 - The upstream host converts relative input into window pixels before the channel sees it, so the relative branch of `translateOperation` serves direct channel callers.
 
 <a id="dev-note"></a>
@@ -156,6 +157,6 @@ The guidance is static per tool form, so it keeps the system prefix stable acros
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-`pnpm --filter @map-harness/map-cua run test` runs `node --test` over `tests/*.spec.mjs` with no built upstream artifacts: type-only imports are erased, so the source plane is the test plane.
+Follow the [build instructions](../README.md) for the runtime and map packages before running `pnpm --filter @map-harness/map-cua run test`. Handler tests load built map tools through the plugin entry.
 
 </details>
