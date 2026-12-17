@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write map/release/public/README.md
 /map-harness:
-  en: caa5e5d252b3ea88
-  zh: 2c563d7769e7ddf1
+  en: 1ed6ec143c1b937e
+  zh: 568d11bd3d5f2475
 /map-harness/check-your-download:
   en: 2f757fda1727e87d
-  zh: 9e778146d28878da
+  zh: 9a4965c760e87295
 /map-harness/your-first-session:
   en: 997264175d034cdd
-  zh: b92a341b18eb32d5
+  zh: 66bde33d0a53ff44
 /map-harness/data-and-upgrades:
   en: 4094a1f241543e13
   zh: fcdd3a015e00ffbb

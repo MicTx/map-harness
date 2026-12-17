@@ -42,7 +42,7 @@ Choose it for sessions that need one shared map state: the model writes through 
 
 | Field | Default | Meaning |
 |---|---|---|
-| `sources` | built-in presets | Deployment overrides for basemap presets, credential bindings, custom source descriptors, catalog limits, the outbound proxy, and the source-write lock. |
+| `sources` | built-in presets | Deployment overrides for basemap presets, credential bindings, custom source descriptors, catalog limits, the outbound proxy, and the source-write lock. `amap-streets` is a 2D AMap street map with GCJ-02 offset correction. Roads and place names are built in, so select it without a separate label layer. |
 | `observation.capturePolicy` | `unverified` | Source-policy metadata recorded with an observation; it does not block capture. |
 | `observation.maxBytes` | `8388608` | Maximum admitted PNG bytes. |
 | `observation.maxPixels` | `16777216` | Maximum decoded pixels. |

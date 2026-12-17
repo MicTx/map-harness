@@ -42,7 +42,7 @@ kind: package-reference
 
 | 字段 | 缺省 | 含义 |
 |---|---|---|
-| `sources` | 内建预设 | 部署对底图预设、凭据绑定、自定义来源描述、目录限制、出站代理与来源写入锁的覆盖。 |
+| `sources` | 内建预设 | 部署对底图预设、凭据绑定、自定义来源描述、目录限制、出站代理与来源写入锁的覆盖。 `amap-streets` 是经 GCJ-02 纠偏的二维高德电子地图，已包含道路和地名，单独使用时无需另选注记。 |
 | `observation.capturePolicy` | `unverified` | 随观察记录来源策略元数据；不阻止截图。 |
 | `observation.maxBytes` | `8388608` | 已准入 PNG 字节上限。 |
 | `observation.maxPixels` | `16777216` | 解码像素上限。 |

@@ -2,23 +2,23 @@
 
 [English](README.md) | 中文
 
-Map Harness 是可自托管的地图 AI 助手。你可以用自然语言导入数据、比较选址方案，再打开图层核对结果。
+Map Harness 是一款可自行部署的地图 Agent。你在左侧会话里提出任务，Agent 自主调用地图工具，在右侧地图上移动视图、绘制要素、调整图层。
 
 ## 先确认下载了什么
 
-在 [Releases](https://github.com/MicTx/map-harness/releases) 中查看该版本的附件。只有 Source code 的版本需要[从源码构建](https://github.com/MicTx/map-harness#run-from-source)。以下步骤适用于附带 `web-service-release.json` 和对应服务包的版本。
+在[版本下载页](https://github.com/MicTx/map-harness/releases) 中查看该版本的附件。仅提供源码的版本需要[从源码构建](https://github.com/MicTx/map-harness#run-from-source)。以下步骤适用于附带 `web-service-release.json` 和对应服务包的版本。
 
-1. 按运行服务的主机选择系统和 CPU，浏览器可以在另一种平台上。仅清单列出并实际提供的目标可用。Linux 包使用 GNU libc。
+1. 按运行服务的主机选择系统和 CPU，浏览器可以在另一种平台上。请确认清单中列出了对应平台，且附件中有匹配的服务包。Linux 包使用 GNU libc。
 2. 对照 `SHASUMS256.txt` 核对归档的 SHA-256，再解压。校验值不一致时停止安装。
 3. Windows 运行 `start-web.cmd`，macOS 或 Linux 运行 `./start-web.sh`。按提示配置凭据，打开脚本打印的网址。
 
-预编译服务包无需安装 Node.js、npm 或 Python。Windows 需要 Windows PowerShell。只有按用户安装的 managed 版本随附 `install-map.*` 和 `uninstall-map.*`。
+预编译服务包无需安装 Node.js、npm 或 Python。Windows 需要 Windows PowerShell。只有按用户安装的托管版随附 `install-map.*` 和 `uninstall-map.*`。
 
 ## 第一次使用
 
 先读[安全说明](https://github.com/MicTx/map-harness/blob/main/SAFETY.md)。使用独立的空目录作为工作区，配置模型后，试着问「用离线地名查找乌鲁木齐市并移动地图」。地名表只给出大致位置。
 
-使用 DeepSeek 时需要自己的 API Key。模型和在线地图服务可能收到请求中的数据。请先使用[合成选址样例](https://github.com/MicTx/map-harness/tree/main/map/docs/first-analysis)，不要把业务点位、工作区快照或密钥放进问题报告。
+使用 DeepSeek 时需要自己的 API 密钥。模型和在线地图服务可能收到请求中的数据。请先使用[合成选址样例](https://github.com/MicTx/map-harness/tree/main/map/docs/first-analysis)，不要把业务点位、工作区快照或密钥放进问题报告。
 
 ## 数据与升级
 

@@ -3,20 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
 /map-harness:
-  en: 17774ad5a4478927
-  zh: 436a3f16fec1e563
-/map-harness/which-site-serves-more-people:
-  en: 1cd1f6cda485e2a5
-  zh: 547440f60a21650a
+  en: 88a632b829178d8b
+  zh: 36e629690d2d385b
+/map-harness/field-inspections-and-site-comparisons:
+  en: 5111ef279730d020
+  zh: 5ef402639dbafa7c
 /map-harness/quick-start-from-source:
-  en: 0964d05cb026272f
-  zh: 11a25ced1b75b1c3
-/map-harness/explore-by-task:
-  en: b8c4a0ba6018b0f5
-  zh: 8e2c31282f8f8115
-/map-harness/harness-what-does-the-harness-do:
-  en: 01cc35698a14e11b
-  zh: 9cdc5fa5a1d05f8d
+  en: ae59c6fed27ecb0e
+  zh: efd6cfd2d51b7052
+/map-harness/how-can-i-check-what-the-assistant-did:
+  en: 60a32b0e85ae0f11
+  zh: 667e2449ffaeb344
 /map-harness/feedback-and-license:
-  en: 8078cd0191681abe
+  en: 45f2b1c4b788d2e2
   zh: 1021f436f5502ece
