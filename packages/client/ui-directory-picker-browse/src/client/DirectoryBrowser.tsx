@@ -1119,7 +1119,7 @@ export function DirectoryBrowser({ open, listDirectory, create, onOpen, onClose,
               onChange={(event) => { setFolderDraft(event.target.value) }}
               {...compositionGuard}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && !composingRef.current) {
+                if (isSubmitEnter(event, composingRef.current)) {
                   event.preventDefault()
                   confirmCreate()
                 }

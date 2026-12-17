@@ -301,7 +301,7 @@
 
 /* A docked page that opts into the narrow stacked layout fills the frame at L0
    while the conversation sits above it as an L3 three-snap bottom sheet. */
-.frame:has(> .rightbarCol :global([data-rightbar-row])) > .rightbarCol {
+.frame[data-rightbar-stacked] > .rightbarCol {
   position: absolute;
   inset: 0;
   grid-area: auto;
@@ -310,7 +310,7 @@
   border-bottom: none;
 }
 
-.frame:has(> .rightbarCol :global([data-rightbar-row])) > .centerCol {
+.frame[data-rightbar-stacked] > .centerCol {
   position: absolute;
   left: 0;
   right: 0;
@@ -320,8 +320,10 @@
   grid-area: auto;
   z-index: 30;
   min-height: 0;
-  border-radius: 16px 16px 0 0;
-  box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.12);
+  border-radius: var(--dsw-radius-lg) var(--dsw-radius-lg) 0 0;
+  box-shadow:
+    0 -0.5px 0 light-dark(transparent, var(--dsw-alias-border-l3)),
+    0 -6px 24px light-dark(rgba(15, 23, 42, 0.12), rgba(0, 0, 0, 0.42));
   background: var(--dsw-alias-bg-base);
   padding-top: 20px;
   padding-bottom: max(8px, env(safe-area-inset-bottom));
@@ -331,16 +333,11 @@
     bottom var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
-:global([data-ds-dark-theme]) .frame:has(> .rightbarCol :global([data-rightbar-row])) > .centerCol {
-  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.42);
-  border-top: 0.5px solid var(--dsw-alias-border-l3);
-}
-
-.frame[data-sheet-snap='collapsed']:has(> .rightbarCol :global([data-rightbar-row])) > .centerCol {
+.frame[data-sheet-snap='collapsed'][data-rightbar-stacked] > .centerCol {
   padding-top: 14px;
 }
 
-.frame:has(> .rightbarCol :global([data-rightbar-row])) > .leadingSeat {
+.frame[data-rightbar-stacked] > .leadingSeat {
   position: absolute;
   grid-area: auto;
   top: auto;
@@ -354,12 +351,12 @@
   transition: bottom var(--ds-transition-duration-slow) var(--ds-ease-in-out);
 }
 
-.frame[data-sheet-snap='collapsed']:has(> .rightbarCol :global([data-rightbar-row])) > .leadingSeat,
-.frame[data-sheet-keyboard]:has(> .rightbarCol :global([data-rightbar-row])) > .leadingSeat {
+.frame[data-sheet-snap='collapsed'][data-rightbar-stacked] > .leadingSeat,
+.frame[data-sheet-keyboard][data-rightbar-stacked] > .leadingSeat {
   display: none;
 }
 
-.frame:has(> .rightbarCol :global([data-rightbar-row])) > .handle[data-side='rightbar'] {
+.frame[data-rightbar-stacked] > .handle[data-side='rightbar'] {
   display: none;
 }
 
@@ -367,7 +364,7 @@
   display: none;
 }
 
-.frame:has(> .rightbarCol :global([data-rightbar-row])) > .stackHandle {
+.frame[data-rightbar-stacked] > .stackHandle {
   position: absolute;
   grid-area: auto;
   left: 0;
@@ -385,13 +382,13 @@
   cursor: row-resize;
   touch-action: none;
   outline: none;
-  border-radius: 16px 16px 0 0;
+  border-radius: var(--dsw-radius-lg) var(--dsw-radius-lg) 0 0;
   transition: bottom var(--ds-transition-duration-slow) var(--ds-ease-in-out);
 }
 
-.frame[data-dragging]:has(> .rightbarCol :global([data-rightbar-row])) > .centerCol,
-.frame[data-dragging]:has(> .rightbarCol :global([data-rightbar-row])) > .stackHandle,
-.frame[data-dragging]:has(> .rightbarCol :global([data-rightbar-row])) > .leadingSeat {
+.frame[data-dragging][data-rightbar-stacked] > .centerCol,
+.frame[data-dragging][data-rightbar-stacked] > .stackHandle,
+.frame[data-dragging][data-rightbar-stacked] > .leadingSeat {
   transition: none;
 }
 
@@ -405,17 +402,23 @@
     background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
-.stackHandle:hover .stackGrip,
 .stackHandle[data-dragging] .stackGrip,
 .stackHandle:focus-visible .stackGrip {
   width: 48px;
   background: var(--dsw-alias-label-primary);
 }
 
+@media (hover: hover) {
+  .stackHandle:hover .stackGrip {
+    width: 48px;
+    background: var(--dsw-alias-label-primary);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .frame:has(> .rightbarCol :global([data-rightbar-row])) > .centerCol,
-  .frame:has(> .rightbarCol :global([data-rightbar-row])) > .stackHandle,
-  .frame:has(> .rightbarCol :global([data-rightbar-row])) > .leadingSeat,
+  .frame[data-rightbar-stacked] > .centerCol,
+  .frame[data-rightbar-stacked] > .stackHandle,
+  .frame[data-rightbar-stacked] > .leadingSeat,
   .stackGrip {
     transition: none;
   }

@@ -31,8 +31,11 @@ async function mount(desktop?: DesktopFileActions) {
   runtime.slots.installLocale(locale)
   const stat = vi.fn(async () => ({ ok: true as const, value: { absolutePath: '/workspace/out/report.pdf' } }))
   const readBytes = vi.fn(async (_sessionId: SessionId, _path: string, _options: object, _signal: AbortSignal) => BYTES)
-  const openWorkspacePath = vi.fn(async () => ({ ok: true as const, value: undefined }))
-  runtime.remote.provideNamespaces({ workspaceFiles: { stat, readBytes }, session: { openWorkspacePath } })
+  const openDesktopFile = vi.fn(async () => ({ ok: true as const, value: undefined }))
+  runtime.remote.provideNamespaces({
+    desktopFiles: { open: openDesktopFile },
+    workspaceFiles: { stat, readBytes },
+  })
   const feature = await runtime.mount({ apply })
   const sessionId = await runtime.sessions.add({ id: 'viewed' })
   const session = runtime.sessions.retain(sessionId)
@@ -40,7 +43,7 @@ async function mount(desktop?: DesktopFileActions) {
   const { view } = runtime.renderSlot('deliverables.file.actions', {
     actionUrl: 'api/present.open', path: PATH, available: false, pending: false, onAction: vi.fn(),
   }, { session })
-  return { ctx, feature, sessionId, notify, stat, readBytes, openWorkspacePath,
+  return { ctx, feature, sessionId, notify, stat, readBytes, openDesktopFile,
     button: () => view.getByRole<HTMLButtonElement>('button', { name: 'Download report.pdf' }) }
 }
 
@@ -75,14 +78,14 @@ it.each([['darwin', 'Show in Finder'], ['win32', 'Show in folder']])('saves on %
     save: vi.fn(async () => ({ status: 'saved' as const, path: '/Users/me/Downloads/report.pdf' })),
     readClipboardImage: vi.fn(),
   }
-  const { notify, openWorkspacePath, button } = await mount(desktop)
+  const { notify, openDesktopFile, button } = await mount(desktop)
   fireEvent.click(button())
   await waitFor(() => { expect(notify).toHaveBeenCalledOnce() })
   expect(desktop.save).toHaveBeenCalledWith({ url: 'blob:delivery', mode: 'download', name: 'report.pdf', mediaType: 'application/pdf' })
   const [label, success, reveal] = notify.mock.calls[0]!
   expect([label, success, reveal?.label]).toEqual(['Download complete', true, revealLabel])
   await reveal?.run()
-  expect(openWorkspacePath).toHaveBeenCalledWith({ path: '/Users/me/Downloads/report.pdf', action: 'reveal' }, expect.any(AbortSignal))
+  expect(openDesktopFile).toHaveBeenCalledWith({ path: '/Users/me/Downloads/report.pdf', action: 'reveal' }, expect.any(AbortSignal))
 })
 
 it.each(['stat', 'readBytes'] as const)('reports a failed %s call without invoking save', async (method) => {

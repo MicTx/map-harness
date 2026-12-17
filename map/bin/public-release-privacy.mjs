@@ -4,6 +4,43 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { runtimeBytes } from './release-content.mjs'
 
+// Reviewed synthetic GeoJSON from the map tests, recorded cases and map smoke checks.
+const SAMPLE_GEOJSON = new Set([
+  '64699f065ab2f4e1964a511d15471279aba0bc72c13a8e2bef309ef917a315e8',
+  '1245f581f687f6891781e903f593867f7456f1aea41df1becef7b75e70b66a9d',
+  '7873dc08d33ba0f0648033160cd547080ae6b2dddc51dfa2c84550a4d012baf2',
+  '6a7a2226a03159cb0337cec9347313bbbdfe368663e35149b8caa2d934e97d6c',
+  '5d3045a3ecd9a94b000faebe7f5302b134fcd9638ddc81c8312167d73dfd677e',
+  'b446c6615c515ff1f025a14222b5e51db658eedcfd2ad4a6ac11bcb5e581ee63',
+])
+
+/**
+ * Identify standalone map imports without including record values in diagnostics.
+ * @param {string} file - Repository-relative path.
+ * @param {Buffer} bytes - Staged file contents.
+ * @returns {boolean} Whether the file must stay outside Git and public source archives.
+ */
+export function isMapImport(file, bytes) {
+  if (/\.geojson$/iu.test(file)) {
+    return !SAMPLE_GEOJSON.has(createHash('sha256').update(bytes.toString('utf8').replaceAll('\r\n', '\n')).digest('hex'))
+  }
+  const text = bytes.toString('utf8').trimStart()
+  if (!text.startsWith('{') && !text.startsWith('[')) return false
+  let value
+  try {
+    value = JSON.parse(text)
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    return false
+  }
+  const state = value.state ?? value
+  if (state.schemaVersion === 2 && typeof state.workspaceId === 'string' && Array.isArray(state.datasets) && Array.isArray(state.features)) return true
+  if (['FeatureCollection', 'Feature', 'Point', 'MultiPoint'].includes(value.type)
+    && (Array.isArray(value.features) || value.geometry || Array.isArray(value.coordinates))) return true
+  return (Array.isArray(value) ? value : [value]).some(row =>
+    (row?.lng != null || row?.longitude != null) && (row?.lat != null || row?.latitude != null))
+}
+
 /** Path segments that never enter a published tree, at any depth. */
 const PRIVATE_STATE_SEGMENTS = new Set([
   '.spec', '.agents', '.claude', '.codex', '.pi', '.zcode', '.cursor', '.paseo', '.maintainer',
@@ -361,6 +398,7 @@ export function assertPublicSources(root, stage, published) {
     throw new Error('Public source tree must contain exactly the allowlisted source files.')
   }
   for (const file of files) {
+    if (isMapImport(file, readFileSync(join(stage, file)))) throw new Error(`Map import in public source tree: ${file}`)
     if (isPrivate(file) || !isPublicSourcePath(file)) throw new Error(`Public source tree contains an excluded path: ${file}`)
   }
 }

@@ -447,6 +447,24 @@ describe('AppFrame normal width concessions', () => {
 })
 
 describe('AppFrame right panel presentation', () => {
+  it('marks only a visible narrow panel without a track or fullscreen overlay as stacked', () => {
+    frameWidth = 767
+    const { frame, instance } = mountFrame()
+    expect(frame.dataset.rightbarStacked).toBeUndefined()
+    act(() => { instance.actions.openRightbar(false, false) })
+    expect(frame.dataset.rightbarStacked).toBe('true')
+    resize(768)
+    expect(frame.dataset.rightbarStacked).toBeUndefined()
+    resize(767)
+    expect(frame.dataset.rightbarStacked).toBe('true')
+    act(() => { instance.actions.openRightbar(false, true) })
+    expect(frame.dataset.rightbarStacked).toBeUndefined()
+    act(() => { instance.actions.openRightbar(true, false) })
+    expect(frame.dataset.rightbarStacked).toBeUndefined()
+    act(() => { instance.actions.openRightbar(false, false); instance.actions.closeRightbar() })
+    expect(frame.dataset.rightbarStacked).toBeUndefined()
+  })
+
   it('releases the fullscreen track with the instant marker while clearing fullscreen', () => {
     const { frame, instance } = mountFrame()
     act(() => { instance.actions.openRightbar(true, true) })

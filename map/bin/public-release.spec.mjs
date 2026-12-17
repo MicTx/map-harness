@@ -15,6 +15,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { auditPublicTree } from './audit-public-tree.mjs'
 import { filterPublicSources, publicReleaseInputs } from './pack-runtime.mjs'
 import { collectWebServiceRelease } from './collect-web-service-release.mjs'
 import { assertCommunityEnvironment, forceWithLease, PUBLIC_BUILD_RECORD, recordPublicBuild as sealPublicBuild, updateNotesOf } from './public-release-privacy.mjs'
@@ -23,6 +24,51 @@ import { PUBLIC_FACADE } from './release-content.mjs'
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const PUBLIC_ENV = { DSH_CLIENT_MAP_ORG_NAME: '', DSH_CLIENT_TITLE: 'Map Harness · 社区版' }
 const REAL_GIT = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+
+test('map imports stay out of public snapshots even under fixture names', t => {
+  const stage = mkdtempSync(join(tmpdir(), 'map-import-audit-'))
+  t.after(() => rmSync(stage, { recursive: true, force: true }))
+  const file = 'map/tools/tests/fixtures/facility-decision/east.geojson'
+  mkdirSync(dirname(join(stage, file)), { recursive: true })
+  copyFileSync(join(repo, file), join(stage, file))
+  const audit = path => auditPublicTree(stage, { published: [path], excluded: [] }).violations
+  assert.deepEqual(audit(file), [])
+  writeFileSync(join(stage, file), '{"type":"Point","coordinates":[1,2]}')
+  assert.deepEqual(audit(file), [`map import: ${file}`])
+  rmSync(join(stage, file))
+  const renamed = 'map/tools/tests/fixtures/example.txt'
+  const state = { schemaVersion: 2, workspaceId: 'test', datasets: [], features: [] }
+  for (const data of [state, { state }, [{ lng: 1, lat: 2 }], [{ longitude: 1, latitude: 2 }], { type: 'FeatureCollection', features: [] }]) {
+    writeFileSync(join(stage, renamed), JSON.stringify(data))
+    assert.ok(audit(renamed).includes(`map import: ${renamed}`))
+  }
+})
+
+test('pre-commit checks the staged map payload even after a local edit', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'map-import-index-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const git = (...args) => assert.equal(spawnSync('git', args, { cwd }).status, 0)
+  const check = () => spawnSync(process.execPath, [join(repo, 'map/bin/check-map-imports.mjs')], { cwd, encoding: 'utf8' })
+  git('init', '-q')
+  const file = 'example export.json'
+  writeFileSync(join(cwd, file), '[{"lng":1,"lat":2,"name":"sensitive-value"}]')
+  git('add', file)
+  writeFileSync(join(cwd, file), '{}')
+  const blocked = check()
+  assert.equal(blocked.status, 1)
+  assert.match(blocked.stderr, /Map import blocked/u)
+  assert.doesNotMatch(blocked.stderr, /sensitive-value/u)
+  git('add', file)
+  assert.equal(check().status, 0)
+})
+
+test('publisher refuses an unreviewed GeoJSON file before any GitHub push', t => {
+  const fixture = publisherFixture(t, { extra: ['map/tools/example.geojson'] })
+  const result = runPublisher(fixture)
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /Map import in public source tree/u)
+  assert.equal(githubMainOid(fixture), '')
+})
 
 test('forceWithLease carries the exact remote OID or requires an unborn branch', () => {
   assert.equal(forceWithLease(''), '--force-with-lease=refs/heads/main:')

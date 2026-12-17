@@ -813,8 +813,12 @@ function providedExternalPlugin(
     // Either half of the same file provides: the source the entry names, or its `lib/types` counterpart, which the
     // artifact pass bundles and every importer sees.
     for (const { id: provide, input, file } of provided) {
-      owners.set(resolvePath(packageDir, file), provide)
-      owners.set(resolvePath(packageDir, input), provide)
+      // Rolldown resolves symlinks in importer ids, including aliases of the package directory.
+      for (const path of new Set([file, input])) {
+        const absolute = resolvePath(packageDir, path)
+        owners.set(absolute, provide)
+        if (existsSync(absolute)) owners.set(realpathSync(absolute), provide)
+      }
     }
   }
   /** Provided ids each module imports, keyed by module id. */

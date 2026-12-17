@@ -74,7 +74,10 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
   async function addNewFolderWorkspace(parent: string, name: string): Promise<void> {
     const dialog = await browseTo(parent)
     await dialog.getByRole('button', { name: 'New folder' }).click()
-    await page.getByLabel('Folder name').fill(name)
+    const folder = page.getByLabel('Folder name')
+    await folder.fill(name)
+    await folder.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    expect(await folder.isEditable()).toBe(true)
     await page.getByRole('button', { name: 'Create', exact: true }).click()
     // Creating selects the new folder in the listing; Open adopts it.
     await dialog.getByRole('button', { name: 'Open', exact: true }).click()

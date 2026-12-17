@@ -42,7 +42,7 @@
 }
 
 @media (max-width: 767px) {
-  :global([data-sheet-snap]:has([data-rightbar-row])) .scroll {
+  :global([data-rightbar-stacked][data-sheet-snap]) .scroll {
     padding: 8px 12px;
   }
 }
