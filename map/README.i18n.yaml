@@ -3,14 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write map/README.md
 /map-harness-map-layer-slots:
-  en: c32dd569982276b7
-  zh: 73ea95a92ee7f04c
+  en: e390afc0fa43ffab
+  zh: e3d6aa367ed269bf
+/map-harness-map-layer-slots/find-the-implementation-by-task:
+  en: 3592f38d70c57814
+  zh: 1154f230b42f7f54
 /map-harness-map-layer-slots/slot-contract:
-  en: 27c01065dc7f0607
-  zh: e8223a80a889f588
+  en: 0c3ecfba3c0dcfa1
+  zh: fd1cc6127bacd84e
 /map-harness-map-layer-slots/build-and-run:
-  en: 789b5a6376dde35b
-  zh: 093cddf3ea19bbe4
+  en: 2c62b67e844aa030
+  zh: 2d45cf8fc52547b7
 /map-harness-map-layer-slots/tests-and-engineering-gates:
   en: 63dd3fe97e0e977c
   zh: be4cb19593140359

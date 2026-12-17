@@ -1,5 +1,7 @@
 # 设施选址与人口覆盖验收
 
+第一次读这个案例，先用[选址教程](first-analysis/README.zh.md)手算覆盖人数，再按[工具调用顺序](agent-loop/README.zh.md#trace)核对输入。
+
 本案例用三个人口点和两个设施候选，验证资源注册、网络覆盖、方案比较、地图分级、持久化与恢复。所有人口和路网均为合成数据；卫星底图只提供位置参照，不是人口或出行时间的数据来源。
 
 ## 结果与方法
@@ -18,16 +20,24 @@
 
 ## 自动验证
 
-从仓库根运行：
+完成[源码构建](../../README.zh.md#run-from-source)后，从仓库根目录运行前两项测试。它们只读取随源码提供的合成数据。
+
+```sh
+node --test --experimental-strip-types --test-name-pattern="measured coverage|missing data" map/tools/tests/facility-decision.spec.mjs
+```
+
+这两项测试通过真实工具、目录、作业和地图投影核对手算人数、排名、图层图例色块/属性表/导出身份，并在关闭首个实例后从磁盘读取日志与资源。它同时覆盖缺文件、提交前取消、非法外延、撤权和超预算候选；错误覆盖期望的负样本必须被拒绝。
+
+### 开发仓库中的录制回放
+
+公开源码不含会话录制。只有具备相应测试录制的开发仓库才能执行以下命令和下方浏览器用例。
 
 ```sh
 node --test --experimental-strip-types map/tools/tests/facility-decision.spec.mjs
 pnpm run test:snapshot -t 'map-(analyst-turn|facility-decision)'
 ```
 
-第一条通过真实工具、目录、作业和地图投影核对手算人数、排名、图层图例色块/属性表/导出身份，并在关闭首个实例后从磁盘读取日志与资源。它同时覆盖缺文件、提交前取消、非法外延、撤权和超预算候选；错误覆盖期望的负样本必须被拒绝。
-
-第二条回放真实模型录制的 Session。`snapshots/session/map-facility-decision/` 保存样例、当前会话与请求头。两个随机 run id 通过该场景的 `replay.override.json` 按 request digest 从真实 `run_submit` 输出绑定；覆盖指标与工具结果仍由当前实现计算，绝不替换成录制结果。`map-analyst-turn` 保留 v3 原件，并由 v4 successor 承载当前写入器输出。
+第一条额外核对录制中的工具调用。第二条回放真实模型录制的 Session。`snapshots/session/map-facility-decision/` 保存样例、当前会话与请求头。两个随机 run id 通过该场景的 `replay.override.json` 按 request digest 从真实 `run_submit` 输出绑定；覆盖指标与工具结果仍由当前实现计算，绝不替换成录制结果。`map-analyst-turn` 保留 v3 原件，并由 v4 successor 承载当前写入器输出。
 
 重录需要当前 Messages 提供者接受的有效 `DEEPSEEK_API_KEY`；配置了变量不等于认证有效。注入凭据后运行 `pnpm run test:snapshot:record -t map-facility-decision`。重录必须复核调用顺序，并同步 override 中被替换的调用索引与 request digest；只绑定易变身份，不覆盖指标。任务须来自 Session 的原始 inbox 消息，不能只替换派生的 user/message。
 

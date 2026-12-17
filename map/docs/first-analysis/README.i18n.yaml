@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write map/docs/first-analysis/README.md
+/one-service-center-three-settlements:
+  en: 87f797e2db0c3de1
+  zh: 707f545176bfa0b0
+/one-service-center-three-settlements/count-people-then-compare-sites:
+  en: f757b6648f301d28
+  zh: 27bd8c252ba42c9e
+/one-service-center-three-settlements/who-can-get-there-in-ten-minutes:
+  en: f68acb62307f638d
+  zh: 9e07c6ba3c437563
+/one-service-center-three-settlements/what-if-the-budget-drops-to-5:
+  en: bba62dbeba051a97
+  zh: e5f28e3b9fbb8c47
+/one-service-center-three-settlements/reproduce-the-result-without-a-model:
+  en: ccd76269c63d8ba0
+  zh: c8f24f55547db69e
+/one-service-center-three-settlements/try-it-in-a-conversation:
+  en: 8cecbffd1db78398
+  zh: f05611f5b479efec

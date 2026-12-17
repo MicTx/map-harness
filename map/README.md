@@ -2,11 +2,20 @@
 
 English | [中文](README.zh.md)
 
-Map Harness is built on [DeepSeek Harness](../README.upstream.md) (the upstream). This directory is the **only owned-code area** of this repository: branding, map tools, patches, and profiles all live here, mounted through the upstream official extension mechanisms, **without modifying any upstream file**.
+New to Map Harness? Start with the [site selection exercise](docs/first-analysis/README.md), then [follow a map action](docs/agent-loop/README.md). This page is for developers changing tools, UI or runtime configuration.
+
+## Find the implementation by task
+
+| Question | Start here |
+| --- | --- |
+| Can I use these data for analysis? | [Import and tool parameters](tools/README.md) · [Resource versions (Chinese)](docs/spatial-catalog.md) |
+| How can I check walking coverage and site selection? | [Acceptance case (Chinese)](docs/facility-decision-acceptance.md) · [Walking network (Chinese)](docs/spatial-accessibility.md) |
+| What can the agent see on the map? | [Session map](map-container/README.md) · [Map controls](map-cua/README.md) |
+| How do I extend the tools? | [Tool discovery](tool-runtime/README.md) · [Registration checklist (Chinese)](docs/capability-index.md) |
 
 ## Slot contract
 
-The upstream provides extension points through Cordis patch layering (bundle → profile patch → home patch → `--patch` overlay, overriding rows by id or inserting new rows via `insert:`). The owned layer of this repository attaches only through the following mechanisms:
+Map Harness connects to [DeepSeek Harness](../README.upstream.md) through Cordis plugins. Configuration layers apply in order from bundle to profile, user configuration and `--patch`. The table lists each directory and its integration point. See the [integration record](UPSTREAM.md) for compatibility changes to upstream files.
 
 | Directory | Responsibility | Attachment mechanism |
 |---|---|---|
@@ -45,13 +54,12 @@ The upstream provides extension points through Cordis patch layering (bundle →
 
 ## Build and run
 
-A clean checkout has two build owners: the upstream root builds upstream packages, then the map aggregate builds every package linked by the wrapper. `build-web.mjs` runs `build:artifacts` (every upstream build artifact, including the Web frontend), then the map aggregate.
+Run these commands at the root of a Git checkout. For a community build, `build-web.mjs` cleans previous outputs, builds the runtime and Web frontend, then builds the map packages.
 
 ```sh
 pnpm install
-pnpm run build
 node map/bin/build-web.mjs
-node map/bin/map-harness.mjs --no-open
+node map/bin/map-harness.mjs web --no-open
 ```
 
 When upstream artifacts and the Web frontend are already current, `node map/bin/build.mjs` rebuilds only the map runtime packages.

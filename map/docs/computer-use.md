@@ -1,5 +1,7 @@
 # 会话地图的 Computer Use（`@map-harness/map-cua`）
 
+想先试操作，可以从[隐藏图层并核对结果](agent-loop/README.zh.md#observe)开始。
+
 本文说明 Map 会话里上游 `cua`/`cua_run_code` 工具如何观察与操作实时会话地图：模型看到什么、每个 cua 方法落到哪条地图服务路径、按键与元素动作的精确绑定、限制与配置、失败码，以及与 `map_use` 的关系和会话绑定规则。协议与模块清单见 [map-cua 包 README](../map-cua/README.zh.md)；上游工具、同意与取消流程见 [上游 Computer Use 包](../../packages/computer-use/cua/README.zh.md)；档案层面的变更见 [升级说明](../../docs/upgrade-guide/v0.3.0-rc.3/map-computer-use/guide.zh.md)。
 
 ## 模型看到什么
@@ -17,7 +19,7 @@ click / drag / scroll / key ───► 经 map_use 客户端围栏驱动实时
 listActions / performAction / invoke ──► 元素动作（zoom-in / zoom-out / select / toggle-visibility / zoom-to / delete）
 ```
 
-- **一个会话、一张地图、一个应用。** 应用 id 为 `map`，显示名与窗口标题为 `Session map`，窗口 id 为 `main`。`getApp` 为本连接签发 `appHandle`（`map:<nonce>`）与固定的 consent 身份（sha256 摘要），因此一次「始终允许」覆盖所有会话的地图。
+- **一个会话、一张地图、一个应用。** 应用 id 为 `map`，显示名与窗口标题为 `Session map`，窗口 id 为 `main`。`getApp` 为本连接签发 `appHandle`（`map:<nonce>`）与固定的 consent 身份（sha256 摘要），地图插件会把该应用加入 `allowedApps`。这项许可只适用于会话地图，不提供桌面控制权限。
 - **观察 → 动作 → 验证。** 模型指导（`mapGuidance`，raw 与 standalone 两种形式）要求：每会话 `getApp` 一次并复用句柄；任何坐标输入前先 `getState` 与 `screenshot`；元素 id 只来自最新一次 `getState`；动作回复只是分发证据，继续操作前必须再次观察。
 - **回复不携带结果。** 指针与按键回复为 `{ dispatched: true }`（`mouseMove` 另带 `hoverRoute: 'window-message'`、`systemPointerMoved: false`）。点击分发的是只读命中测试，相机动作（按键、滚轮、拖拽、`zoom-to`）提出候选修订；命中与相机变化只能经 `screenshot`/`getState` 读回。
 - **不涉及桌面。** 通道在进程内由两条 PassThrough 流构成，讲上游换行分隔 JSON 协议：不启动进程、不请求辅助功能或录屏权限、不发系统鼠标键盘事件，`getCapabilities` 报告 `platform: 'map'`、`permissions: { accessibility: true, screenRecording: true }`、`systemInput: false`、`keyboard: ['window']`、`coordinateSpace: 'screenshot-pixels'`、`browser: false`、`sessionLocked: false`。
@@ -34,7 +36,7 @@ listActions / performAction / invoke ──► 元素动作（zoom-in / zoom-out
 | `click` / `drag` / `scroll` / `mouseMove` / `toggleMouse` | `translateOperation` 校验并换算坐标 → 宿主端口 `act(action)`，经 `map_use` 客户端围栏进入实时地图 | `{ dispatched: true }` |
 | `pressKey` | `MAP_KEY_BINDINGS` 解析 → `act({ kind: 'key', key, binding, modifiers })` | `{ dispatched: true }` |
 | `listActions` / `getActionSchema` | 当前快照的元素索引（`listActionsOf` / `actionSchemaOf`） | 动作名数组 / `{ argument }` 的 JSON Schema |
-| `performAction` / `invoke` | `describeElementAction` 绑定元素与动作 → `act({ kind: 'element', elementId, ref, action, argument? })`；`invoke` 执行该元素的首个动作 | `{ dispatched: true }` |
+| `performAction` / `invoke` | `describeElementAction` 绑定元素与动作 → `act({ kind: 'element', elementId, ref, action, argument?, revision })`；执行前检查地图修订号，`invoke` 执行该元素的首个动作 | `{ dispatched: true }` |
 | `launchApp` / `activate` / `show` / `setValue` / `selectText` / `typeText` / `paste` | 不服务 | `UNSUPPORTED_METHOD` |
 | `sendKeyEvent` | 地图只绑定整次按键，不服务按下/抬起事件 | `UNSUPPORTED_ACTION` |
 
