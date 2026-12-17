@@ -75,7 +75,6 @@ The projection's state version is `5 × 2^32` plus a 32-bit hash of the recogniz
 - [Forge subsystem](../../../docs/subsystems/forge.md) — change request types and service reference.
 - [Forge registry](../forge/README.md) — providers and shared polling.
 - [Session projections](../../session/session-projection/README.md) — projection registration and checkpoints.
-- Binding decision — why bindings derive from shell results and status stays on the host.
 
 -----
 

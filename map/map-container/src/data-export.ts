@@ -19,6 +19,12 @@ export type DataExportToolName = typeof DATA_EXPORT_TOOLS[number]
 /** The supported map export formats. */
 export const DATA_EXPORT_FORMATS = ['geojson', 'csv', 'kml', 'shapefile'] as const
 
+/** Maximum selected feature IDs in a single export request. */
+export const MAX_DATA_EXPORT_FEATURE_IDS = 32
+
+/** Maximum length of a selected feature ID in UTF-16 code units. */
+export const MAX_DATA_EXPORT_FEATURE_ID_LENGTH = 64
+
 /** One map export format. */
 export type DataExportFormat = typeof DATA_EXPORT_FORMATS[number]
 

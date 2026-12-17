@@ -345,9 +345,8 @@ export const UsagePill = memo(function UsagePill({ useChat, useProjection, usePe
   const counts = t('stats.counts', { turns: stats.turns, steps: stats.steps })
   const speed = stats.decodeMs > 0 ? decodeSpeed(stats, t) : null
   const hasActivityRows = stats.llmMs > 0 || stats.toolMs > 0 || stats.ttftSteps > 0 || speed !== null
-  const labelReading = narrow
-    ? reading(totalText, cacheHit !== null ? `${cacheHit}%` : null)
-    : reading(totalText, cacheHitText)
+  const narrowCacheHit = cacheHit !== null ? `${cacheHit}%` : null
+  const labelReading = narrow ? reading(totalText, narrowCacheHit) : reading(totalText, cacheHitText)
   return (
     <DialogPill
       stat="usage"

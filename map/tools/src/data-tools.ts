@@ -14,7 +14,8 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { CatalogError, type SessionSpatialCatalog } from '@map-harness/spatial-catalog'
 import { MAX_REGISTER_BYTES } from '@map-harness/spatial-catalog'
-import { DATA_EXPORT_FORMATS, type GeoJsonFeatureCollection, type MapLayerDataRef } from '@map-harness/map-container'
+import { DATA_EXPORT_FORMATS, MAX_DATA_EXPORT_FEATURE_IDS, MAX_DATA_EXPORT_FEATURE_ID_LENGTH, type GeoJsonFeatureCollection, type MapLayerDataRef } from '@map-harness/map-container'
+import { featureIdOf } from '@map-harness/spatial-viz'
 import { buildCatalogResultMeta } from './catalog-meta.ts'
 import { buildDataExportMeta, decodeDataExportMeta, type DataExportArtifactEntry, type DataExportMeta } from './data-meta.ts'
 import { assertValidRetryOf, catalogServiceOf, requirePendingPublish, sessionOf, type ToolSession } from './catalog-tools.ts'
@@ -46,7 +47,7 @@ export const dataImport = defineTool({
   name: 'data_import',
   description:
     'Import one workspace data file (GeoJSON, CSV, KML, or a Shapefile ZIP) as an immutable, versioned catalog '
-    + 'resource and use its ref for map_add_layer and analysis. CSV coordinate columns, a missing or '
+    + 'resource and use its ref for map_add_layer and analysis. Use legacy_source for AI-Map points or MapX snapshots. CSV coordinate columns, a missing or '
     + 'unrecognizable Shapefile CRS, and undetectable formats stop at needs_confirmation with candidates and a '
     + 'fingerprint; choose supported candidates from the available evidence, then resend with the decisions and confirm.fingerprint. Imported coordinates '
     + 'normalize to WGS84; the registered copy is immutable. Retry returns the original publication without '
@@ -59,6 +60,9 @@ export const dataImport = defineTool({
     lon_column: { type: 'string', description: 'Explicit CSV longitude column; skips the column confirmation. Pair with lat_column.' },
     lat_column: { type: 'string', description: 'Explicit CSV latitude column; skips the column confirmation. Pair with lon_column.' },
     id_column: { type: 'string', description: 'Optional explicit CSV id column that becomes feature.id.' },
+    legacy_source: { type: 'string', description: 'Explicit JSON adapter: ai-map (POI array) or mapx (WorkspaceStateV2 or {state}). Omit for standard exports.' },
+    mapx_dataset: { type: 'string', description: 'MapX dataset ID; defaults to active or sole dataset. Mutually exclusive with mapx_selection.' },
+    mapx_selection: { type: 'string', description: 'Import only selected features of this MapX layer ID.' },
     confirm: { type: 'json', description: CONFIRM_DESCRIPTION },
     name: { type: 'string', description: 'Stable resource name; re-importing one name publishes the next version of that resource.' },
     authorization: { type: 'string', description: 'Authorization domain to publish under; defaults to the local domain.' },
@@ -73,7 +77,7 @@ export const dataImport = defineTool({
     exec.signal.throwIfAborted()
     const {
       path, format, crs, encoding, lon_column: lonColumn, lat_column: latColumn, id_column: idColumn,
-      confirm, name, authorization, retry_of: retryOf,
+      confirm, name, authorization, retry_of: retryOf, legacy_source: legacy, mapx_dataset: dataset, mapx_selection: selection,
     } = args as {
       path?: string
       format?: string
@@ -82,6 +86,9 @@ export const dataImport = defineTool({
       lon_column?: string
       lat_column?: string
       id_column?: string
+      legacy_source?: string
+      mapx_dataset?: string
+      mapx_selection?: string
       confirm?: JsonValue
       name?: string
       authorization?: string
@@ -90,6 +97,15 @@ export const dataImport = defineTool({
     if (path === undefined && retryOf === undefined) throw new SpatialError('INVALID_ARGUMENT', 'data_import requires a workspace-relative path (only retry_of needs none)')
     if (format !== undefined && !IMPORT_FORMATS.includes(format as ImportFormat)) {
       throw new SpatialError('INVALID_ARGUMENT', `format "${format}" is not one of ${IMPORT_FORMATS.join(' | ')}`)
+    }
+    if (legacy !== undefined && legacy !== 'ai-map' && legacy !== 'mapx') {
+      throw new SpatialError('INVALID_ARGUMENT', 'legacy_source must be ai-map or mapx')
+    }
+    if ((dataset !== undefined || selection !== undefined) && (legacy !== 'mapx' || (dataset !== undefined && selection !== undefined))) {
+      throw new SpatialError('INVALID_ARGUMENT', 'choose one MapX selector and set legacy_source to mapx')
+    }
+    if (legacy && ((format !== undefined && format !== 'geojson') || confirm !== undefined)) {
+      throw new SpatialError('INVALID_ARGUMENT', 'legacy imports use JSON; omit format and confirm')
     }
     let fingerprint: string | undefined
     if (confirm !== undefined) {
@@ -153,6 +169,9 @@ export const dataImport = defineTool({
     const outcome = await admitImport({
       path,
       ...(format === undefined ? {} : { format: format as ImportFormat }),
+      ...(legacy === undefined ? {} : { legacy }),
+      ...(dataset === undefined ? {} : { dataset }),
+      ...(selection === undefined ? {} : { selection }),
       ...(crs === undefined ? {} : { crs }),
       ...(encoding === undefined ? {} : { encoding }),
       ...(lonColumn === undefined ? {} : { lonColumn }),
@@ -188,7 +207,7 @@ export const dataImport = defineTool({
     const { resource, featureRefs, deduplicated } = await catalog.register({
       ...(name === undefined ? {} : { name }),
       bytes: Buffer.from(JSON.stringify(geojson), 'utf8'),
-      sourceLabel: `import:${admission.format}:${path}`,
+      sourceLabel: `import:${legacy ?? admission.format}:${path}`,
       nativeCrs: 'EPSG:4326',
       enforceWgs84Range: true,
       authorization: publishDomain,
@@ -217,6 +236,7 @@ export const dataImport = defineTool({
       deduplicated,
       import: {
         format: admission.format,
+        ...(legacy === undefined ? {} : { legacy_source: legacy }),
         encoding: admission.encoding,
         source_digest: admission.sourceDigest,
       },
@@ -318,6 +338,31 @@ async function publishExport(parts: {
   }
 }
 
+function exportFeatureIds(value: JsonValue | undefined): ReadonlySet<string> | undefined {
+  if (value === undefined) return undefined
+  const ids = decodeJsonParam(value, 'feature_ids')
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_DATA_EXPORT_FEATURE_IDS
+    || ids.some(id => typeof id !== 'string' || id.trim().length === 0 || id.length > MAX_DATA_EXPORT_FEATURE_ID_LENGTH)) {
+    throw new SpatialError('INVALID_ARGUMENT', `feature_ids must contain 1..${MAX_DATA_EXPORT_FEATURE_IDS} non-empty bounded string IDs`)
+  }
+  const unique = new Set(ids as string[])
+  if (unique.size !== ids.length) throw new SpatialError('INVALID_ARGUMENT', 'feature_ids must be unique')
+  return unique
+}
+
+function selectExportFeatures(collection: GeoJsonFeatureCollection, ids: ReadonlySet<string>): GeoJsonFeatureCollection {
+  const matched = new Set<string>()
+  const features = collection.features.filter((feature, index) => {
+    const id = featureIdOf(feature, index)
+    if (!ids.has(id)) return false
+    if (matched.has(id)) throw new SpatialError('INVALID_ARGUMENT', 'a requested feature ID is ambiguous in this source')
+    matched.add(id)
+    return true
+  })
+  if (matched.size !== ids.size) throw new SpatialError('INVALID_ARGUMENT', 'a requested feature ID was not found in this source')
+  return { type: 'FeatureCollection', features }
+}
+
 /** `data_export`: publish exact-ref, loaded-layer, or whole-map data as immutable artifacts. */
 export const dataExport = defineTool({
   name: 'data_export',
@@ -325,12 +370,14 @@ export const dataExport = defineTool({
     'Publish map data as immutable, fixed-version artifacts in geojson, csv (points), kml, or shapefile ZIP. '
     + 'Choose exactly one source: an exact resource/artifact ref, one loaded layer (must be ref-loaded), or the '
     + 'whole map (one artifact per loaded layer, with per-layer success and failure reported honestly). Exports '
+    + 'can select feature_ids for one exact ref or one loaded layer (never whole map or retry). They '
     + 'carry data only — no map styles or camera. Retry returns the already-published artifact without re-reading '
     + 'the source.',
   parameters: {
     ref: { type: 'string', description: 'Exact resource/artifact ref (`res-…@vN` or `art-…@vN`); mutually exclusive with layer_id and map.' },
     layer_id: { type: 'string', description: 'Loaded layer id to export (map_get_state lists layers); must be ref-loaded. Mutually exclusive with ref and map.' },
     map: { type: 'boolean', description: 'Export every loaded layer, one artifact per layer; per-layer failures are reported, never hidden. Mutually exclusive with ref and layer_id.' },
+    feature_ids: { type: 'json', description: 'Optional JSON array of unique, exact feature ID strings as shown in the attribute table. Omit for all features. No partial export on a missing or ambiguous ID.' },
     format: { type: 'string', description: 'geojson | csv | kml | shapefile. CSV carries points only; shapefile requires one geometry family.' },
     name: { type: 'string', description: 'Artifact name; defaults to <source>.<extension>.' },
     retry_of: { type: 'number', description: 'Seq of this session\'s original data_export `tool/call` to retry: returns the already-published artifact and never re-reads the source.' },
@@ -342,16 +389,21 @@ export const dataExport = defineTool({
   },
   async execute(args, exec) {
     exec.signal.throwIfAborted()
-    const { ref, layer_id: layerId, map: wholeMap, format, name, retry_of: retryOf } = args as {
+    const { ref, layer_id: layerId, map: wholeMap, format, name, feature_ids: rawFeatureIds, retry_of: retryOf } = args as {
       ref?: string
       layer_id?: string
       map?: boolean
+      feature_ids?: JsonValue
       format?: string
       name?: string
       retry_of?: number
     }
     if (format !== undefined && !EXPORT_FORMATS.includes(format)) {
       throw new SpatialError('INVALID_ARGUMENT', `format "${format}" is not one of ${EXPORT_FORMATS.join(' | ')}`)
+    }
+    const selectedIds = exportFeatureIds(rawFeatureIds)
+    if (selectedIds !== undefined && (wholeMap !== undefined || retryOf !== undefined)) {
+      throw new SpatialError('INVALID_ARGUMENT', 'feature_ids cannot be combined with map or retry_of')
     }
     const session = sessionOf(exec)
     const catalog = catalogServiceOf(exec)
@@ -409,7 +461,7 @@ export const dataExport = defineTool({
         catalog,
         session,
         pending,
-        source,
+        source: selectedIds === undefined ? source : { ...source, collection: selectExportFeatures(source.collection, selectedIds) },
         format: format as ExportFormat,
         name: name ?? `${source.layerId ?? source.sourceRef}.${exportExtensionOf(format as ExportFormat)}`,
         ...(options.operationSlot === undefined ? {} : { operationSlot: options.operationSlot }),
@@ -465,6 +517,7 @@ export const dataExport = defineTool({
         throw new SpatialError('INVALID_ARGUMENT', `layer ${layerId} carries no feature data to export`)
       }
       if (layer.role === 'user-annotation') {
+        if (selectedIds !== undefined) throw new SpatialError('INVALID_ARGUMENT', 'feature_ids requires a version-ref-loaded data layer or exact ref')
         if (format !== 'geojson') throw new SpatialError('INVALID_ARGUMENT', 'user annotations export only GeoJSON')
         const sourceRef = `user-annotations@revision:${state.revision}`
         const result = await exportOne({

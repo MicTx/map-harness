@@ -52,7 +52,7 @@ Provider 通过抛出带有 `SynthesisFailureCode` 的 `SpeechSynthesisError` �
 <a id="further-exploration"></a>
 ## 进一步探索
 
-[朗读子系统](../../../docs/subsystems/read-aloud.zh.md) · 分段控速决策
+[朗读子系统](../../../docs/subsystems/read-aloud.zh.md)
 
 -----
 

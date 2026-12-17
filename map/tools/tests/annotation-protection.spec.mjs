@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mapRig } from '../../map-container/tests/map-rig.mjs'
+import { restoreMapLog } from '../../tests/support/sessions.mjs'
 import * as spatialCatalogPlugin from '../../spatial-catalog/src/plugin.ts'
 import * as spatialCollabPlugin from '../../spatial-collab/src/plugin.ts'
 import { MAP_USER_CHANGE_SOURCE, userChangeNoticeText } from '../../map-container/src/user-change.ts'
@@ -163,7 +164,7 @@ test('an agent updates, deletes, and undoes a user annotation with its own durab
   assert.equal(state.layers[0].data.features[0].properties.name, 'Updated by agent')
   assert.equal(state.layers[0].data.features[0].properties.dshAuthor, 'user')
   assert.equal(state.operations.at(-1).writerId, 'agent')
-  const restored = chain.rig.ctx.sessionProjections.restore({}, session.snapshotEvents(), 0, session.header, session.inheritedEventCount)
+  const restored = restoreMapLog(chain.rig.ctx, session)
   assert.deepEqual(restored.checkpoint.mapContainer.val, state)
 })
 
@@ -214,7 +215,7 @@ test('an agent styles and reorders user annotations, then safely undoes each ope
   await assert.rejects(mapEditAnnotation.execute(undoArgs, chain.rig.exec(session, { callId: 'agent-stale-style-undo' })), /stale-revision/)
   state = chain.rig.state(session)
   assert.equal(state.layers.find(entry => entry.id === USER_ANNOTATION_LAYER_ID).data.features[0].properties.name, 'User updated')
-  const restored = chain.rig.ctx.sessionProjections.restore({}, session.snapshotEvents(), 0, session.header, session.inheritedEventCount)
+  const restored = restoreMapLog(chain.rig.ctx, session)
   assert.deepEqual(restored.checkpoint.mapContainer.val, state)
 })
 

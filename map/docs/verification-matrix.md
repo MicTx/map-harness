@@ -41,7 +41,7 @@
 
 - owner: map-container 包（状态与协议基础）
 - command: `pnpm --filter @map-harness/map-container run test`
-- suites: `map/map-container/tests/projection.spec.mjs`, `map/map-container/tests/ptc-projection.spec.mjs`, `map/map-container/tests/observation.spec.mjs`, `map/map-container/tests/interaction-protocol.spec.mjs`, `map/map-container/tests/interaction-projection.spec.mjs`, `map/map-container/tests/interaction.spec.mjs`, `map/map-container/tests/map-use-math.spec.mjs`, `map/map-container/tests/layer-state.spec.mjs`, `map/map-container/tests/basemap-state.spec.mjs`, `map/map-container/tests/imagery-display-state.spec.mjs`, `map/map-container/tests/source-overlay-render.spec.mjs`, `map/map-container/tests/annotation-state.spec.mjs`, `map/map-container/tests/annotation-pending.spec.mjs`, `map/map-container/tests/sources.spec.mjs`, `map/map-container/tests/source-cache-policy.spec.mjs`, `map/map-container/tests/source-cache.spec.mjs`, `map/map-container/tests/source-image.spec.mjs`, `map/map-container/tests/source-mapserver.spec.mjs`, `map/map-container/tests/source-network.spec.mjs`, `map/map-container/tests/source-network-proxy.spec.mjs`, `map/map-container/tests/source-render-protocol.spec.mjs`, `map/map-container/tests/source-resource.spec.mjs`, `map/map-container/tests/source-route.spec.mjs`, `map/map-container/tests/source-scope.spec.mjs`, `map/map-container/tests/source-service.spec.mjs`, `map/map-container/tests/source-wmts.spec.mjs`, `map/map-container/tests/plugin.spec.mjs`, `map/map-container/tests/artifact-route.spec.mjs`, `map/map-container/tests/tile-route.spec.mjs`, `map/map-container/tests/health-route.spec.mjs`, `map/map-container/tests/turn-exports.spec.mjs`, `map/map-container/tests/occurrence.spec.mjs`, `map/map-container/tests/final-state-restore.spec.mjs`, `map/map-container/tests/view-policy.spec.mjs`, `map/map-container/tests/state.spec.mjs`, `map/map-container/tests/default-open.spec.mjs`, `map/map-container/tests/wayback-service.spec.mjs`, `map/map-container/tests/wayback-worker.spec.mjs`, `map/map-container/tests/wayback-state.spec.mjs`, `map/map-container/tests/wayback-source.spec.mjs`, `map/map-container/tests/visual-proposal-protocol.spec.mjs`, `map/map-container/tests/visual-proposal-math.spec.mjs`, `map/map-container/tests/visual-change-protocol.spec.mjs`, `map/map-container/tests/visual-change-ui.spec.mjs`, `map/map-container/tests/feature-card-anchor.spec.mjs`, `map/map-container/tests/feature-card-integration.spec.mjs`, `map/map-container/tests/feature-card-placement.spec.mjs`, `map/map-container/tests/externalized-layer.spec.mjs`
+- suites: `map/map-container/tests/projection.spec.mjs`, `map/map-container/tests/ptc-projection.spec.mjs`, `map/map-container/tests/map-cua.spec.mjs`, `map/map-container/tests/observation.spec.mjs`, `map/map-container/tests/interaction-protocol.spec.mjs`, `map/map-container/tests/interaction-projection.spec.mjs`, `map/map-container/tests/interaction.spec.mjs`, `map/map-container/tests/map-use-math.spec.mjs`, `map/map-container/tests/layer-state.spec.mjs`, `map/map-container/tests/basemap-state.spec.mjs`, `map/map-container/tests/imagery-display-state.spec.mjs`, `map/map-container/tests/source-overlay-render.spec.mjs`, `map/map-container/tests/annotation-state.spec.mjs`, `map/map-container/tests/annotation-pending.spec.mjs`, `map/map-container/tests/sources.spec.mjs`, `map/map-container/tests/source-cache-policy.spec.mjs`, `map/map-container/tests/source-cache.spec.mjs`, `map/map-container/tests/source-image.spec.mjs`, `map/map-container/tests/source-mapserver.spec.mjs`, `map/map-container/tests/source-network.spec.mjs`, `map/map-container/tests/source-network-proxy.spec.mjs`, `map/map-container/tests/source-render-protocol.spec.mjs`, `map/map-container/tests/source-resource.spec.mjs`, `map/map-container/tests/source-route.spec.mjs`, `map/map-container/tests/source-scope.spec.mjs`, `map/map-container/tests/source-service.spec.mjs`, `map/map-container/tests/source-wmts.spec.mjs`, `map/map-container/tests/plugin.spec.mjs`, `map/map-container/tests/artifact-route.spec.mjs`, `map/map-container/tests/tile-route.spec.mjs`, `map/map-container/tests/health-route.spec.mjs`, `map/map-container/tests/turn-exports.spec.mjs`, `map/map-container/tests/occurrence.spec.mjs`, `map/map-container/tests/final-state-restore.spec.mjs`, `map/map-container/tests/view-policy.spec.mjs`, `map/map-container/tests/state.spec.mjs`, `map/map-container/tests/default-open.spec.mjs`, `map/map-container/tests/wayback-service.spec.mjs`, `map/map-container/tests/wayback-worker.spec.mjs`, `map/map-container/tests/wayback-state.spec.mjs`, `map/map-container/tests/wayback-source.spec.mjs`, `map/map-container/tests/visual-proposal-protocol.spec.mjs`, `map/map-container/tests/visual-proposal-math.spec.mjs`, `map/map-container/tests/visual-change-protocol.spec.mjs`, `map/map-container/tests/visual-change-ui.spec.mjs`, `map/map-container/tests/feature-card-anchor.spec.mjs`, `map/map-container/tests/feature-card-integration.spec.mjs`, `map/map-container/tests/feature-card-placement.spec.mjs`, `map/map-container/tests/externalized-layer.spec.mjs`
 - out-of-scope: 持久化 renderedRevision 回执已于 2026-10-07 交付（occurrence 级 applied/rendered/failed，见 `map-container/` browser 半 owner 行与 [map-container-binding.md](map-container-binding.md)「渲染回执」）；浏览器真实渲染画面由 composition lane 的像素用例覆盖
 
 ### `map-container/`（browser 半：occurrence/渲染身份/view tabs/手势写通道）
@@ -144,6 +144,36 @@
 - command: `pnpm --filter @map-harness/arcgis-mcp run test`
 - suites: `map/arcgis-mcp/tests/arcgis-mcp.spec.mjs`, `map/arcgis-mcp/tests/lifecycle.spec.mjs`, `map/arcgis-mcp/tests/mcp-apps.spec.mjs`, `map/arcgis-mcp/tests/map-use-live.spec.mjs`, `map/arcgis-mcp/tests/map-use-replay.spec.mjs`
 - out-of-scope: 已部署远程端点运维
+
+### `map-cua/`（会话地图的进程内 CUA 后端：表面/动作翻译/树投影/通道/处理器/指导）
+
+- unit: `map/map-cua/tests/surface.spec.mjs` 覆盖应用、窗口与能力构建器（`listApps` 唯一运行中记录、`findApps` 空查询与大小写不敏感部分匹配、`getApp` 本连接句柄与固定 64 位十六进制 consent 身份、`listWindows` 给定边界与未知 Space 成员、能力报告 `platform: 'map'`/窗口键盘范围/服务方法且不含桌面专属操作）；`map/map-cua/tests/actions.spec.mjs` 覆盖 `translateOperation`：绝对像素直通、相对千分比向下取整且不超最后一像素、首次截图前两种模式均 `SCREENSHOT_REQUIRED`、越界 `OUTSIDE_SCREENSHOT`、拖拽两点同模式并携带时长/步数、滚轮行数 ±10 且全零拒绝、双击仅左键、`toggleMouse` 必填按钮与方向、按键经绑定解析且事件形式带方向、每个绑定键效果与未绑定键 `UNSUPPORTED_KEY`、`translateTreeOptions` 类型与原生上限范围、作用域/坐标字段缺失或错型 `INVALID_ARGUMENT`、指针与按键输入拒绝元素目标与 `useSystemInput`、未服务方法 `UNSUPPORTED_METHOD`；`map/map-cua/tests/tree.spec.mjs` 覆盖 `projectMapTree` 大纲（窗口、相机、底图、图层可见性与要素数、标注、选择）、稀疏快照回退 id、元素 id 不透明/跨快照稳定/快照内唯一且不含地图 id（含重复 id 加盐）、每类元素的动作与 `invoke` 默认动作、`details` 行、`maxElements`/`maxDepth` 分别截断并报告、长选择摘要、`listActionsOf`/`describeElementAction` 的 `STALE_SNAPSHOT`/`UNSUPPORTED_ACTION` 绑定与拒绝、`actionSchemaOf` 的布尔参数 schema、`diffOutline`、`isMapJsonValue`、`resolveMapTreeOptions` 默认值；`map/map-cua/tests/handler.spec.mjs` 覆盖 `createMapHandler` 的观察→动作→验证流程、发现方法与 `getApp` 拒绝其他选择器、翻译码透传、元素动作绑定最新读取（替换后的快照为 stale）、`showDiff` 与应用级读取无窗口、外来/缺失句柄与未知窗口拒绝、端口拒绝码透传与失败截图保留上一张、每连接独立句柄与相同能力、端口结算后报告 signal 中止；`map/map-cua/tests/channel.spec.mjs` 覆盖换行 JSON 分帧与请求 id 回显、无 params 与 `prepare` 忽略、跨写入分帧、`MapCuaError` 码透传与其他拒绝 `NATIVE_FAILURE`、单请求在途 `NATIVE_BUSY`、`cancel` 控制帧经 `AbortSignal` 中止并回 `NATIVE_CANCELLED`（含忽略中止的 handler 与完成后取消）、请求帧超限 `NATIVE_REQUEST_LIMIT` 与跨写入超限帧丢弃到换行、响应超限替换为 `NATIVE_RESPONSE_LIMIT`、畸形帧 `NATIVE_REQUEST` 不停通道、`close()` 幂等与 `waitForClose` 等待在途结算、stdin 结束后写入忽略、接入上游流角色；`map/map-cua/tests/guidance.spec.mjs` 覆盖 raw/standalone 指导文本的调用形式、每个绑定键、未支持操作与仅服务方法；`map/map-cua/tests/call-scope.spec.mjs` 覆盖嵌套子调用作用域（缺失/存在作用域、命名空间子调用 id、拒绝越界、成功/失败的 `tool/ptc-dispatch` 数据与 `dispatchMapTool` 结果）；`map/map-cua/tests/ports.spec.mjs` 覆盖宿主端口（截图分发与附件读取、不完备图像拒绝、点击/平移/拖拽/滚轮/按键映射、元素修订检查、停止交互、teammate/无 owner、树投影）
+- integration: none — 宿主端口（截图/动作/快照）由接线侧的真实地图服务提供，本包只以注入端口验证；组合链路证据归 `map-container/` 行与 composition lane
+- Loader: none — 本包是 `CuaBackend` 库，没有自己的 Loader 行；持有端口的提供方插件经上游 `installCua` 挂载它
+- snapshot: none — 本包不产生会话事件；`cua` 调用经上游 `cua` 工具进入会话日志，map 自有场景不因本包改写
+- numeric: none — 无数值计算路径；相对千分比到像素的确定性缩放由 `actions.spec.mjs` 断言
+- perf: none — 无性能敏感路径的既定预算；进程内 PassThrough 通道无 I/O 等待
+- ops: none — 无持久状态与运维面；`disposeNative` 为空操作
+
+- owner: map-cua 包
+- command: `pnpm --filter @map-harness/map-cua run test`
+- suites: `map/map-cua/tests/actions.spec.mjs`, `map/map-cua/tests/call-scope.spec.mjs`, `map/map-cua/tests/channel.spec.mjs`, `map/map-cua/tests/guidance.spec.mjs`, `map/map-cua/tests/handler.spec.mjs`, `map/map-cua/tests/ports.spec.mjs`, `map/map-cua/tests/surface.spec.mjs`, `map/map-cua/tests/tree.spec.mjs`
+- out-of-scope: 上游 `NativeChannelFactory` 的 `agent` 参数补丁由上游包自己的套件验证（`packages/computer-use/cua/tests/agent-scopes.spec.ts`，登记于 [UPSTREAM.md](../UPSTREAM.md)）
+
+### `community/`（社区版地图插件发布物：host/client bundle 与离线 HTML）
+
+- unit: `map/community/tests/host.spec.mjs` 无网络无凭据运行 host bundle（视图/搜索工具注册、坐标与 CRS 提示、失败提示脱敏）；`map/community/tests/view.spec.mjs` 在隔离 VM 中执行 client bundle（注册/渲染入口签名）
+- integration: `map/community/tests/distribution.spec.mjs` 打包清单/字节/市场索引/版本引擎与 Git 源固定；`map/community/tests/web.e2e.mjs` built CLI + Playwright 启动隔离 Web profile 的端到端回放
+- Loader: `map/community/tests/distribution.spec.mjs` 插件包 `cordis.patch.yml` 仅插入 `dsh-plugin-map` 行
+- snapshot: none — 发布物无模型-会话快照；端到端行为由 `map/community/tests/web.e2e.mjs` 断言
+- numeric: none — 渲染与搜索仅透传几何数值，无本地数值预算
+- perf: none — 发布包大小由打包清单字节断言承担，无运行时预算
+- ops: `map/community/tests/distribution.spec.mjs` 隔离 staging/打包/索引生成；`map/community/tests/web.e2e.mjs` 隔离 profile 启动与清理
+
+- owner: community 插件发布物
+- command: `node --test map/community/tests/distribution.spec.mjs`
+- suites: `map/community/tests/distribution.spec.mjs`, `map/community/tests/host.spec.mjs`, `map/community/tests/view.spec.mjs`, `map/community/tests/web.e2e.mjs`
+- out-of-scope: `web.e2e.mjs` 是浏览器发布回放，保持在聚合外的独立 lane
 
 ### `client-ui-brand/`（侧栏品牌行）
 
@@ -646,21 +676,23 @@ map 层测试的共用约定由 `map/tests/support/reliability.mjs` 提供，`ma
 17. `spatial-python package tests (worker/isolation/degradation)`
 18. `tool-runtime package tests (packs/search/activation/pipeline/mcp-bridge)`
 19. `map-tools package tests`
-20. `arcgis-mcp package tests (incl. provider lifecycle)`
-21. `ui-settings-lbs package tests (controller/form credentials)`
-22. `lbs-keyring package tests (policy/service)`
-23. `client-ui-brand package tests (brand slots/edition)`
-24. `map engineering topology gates`
-25. `map standalone instance gates`
-26. `map resource reliability gates`
-27. `map built-artifact replay parity`
-28. `map built-artifact smoke`
-29. `map Loader composition smoke`
-30. `map GLM/DeepSeek corpus parity gates`
-31. `map runtime release and brand privacy gates`
-32. `map public release and link gates`
-33. `map native application sealing gate`
-34. `map GIS benchmark gate`
-35. `map verification matrix gate`
+20. `map-cua package tests (backend/channel/handler/projection wiring)`
+21. `arcgis-mcp package tests (incl. provider lifecycle)`
+22. `map-community plugin tests (distribution/host/view)`
+23. `ui-settings-lbs package tests (controller/form credentials)`
+24. `lbs-keyring package tests (policy/service)`
+25. `client-ui-brand package tests (brand slots/edition)`
+26. `map engineering topology gates`
+27. `map standalone instance gates`
+28. `map resource reliability gates`
+29. `map built-artifact replay parity`
+30. `map built-artifact smoke`
+31. `map Loader composition smoke`
+32. `map GLM/DeepSeek corpus parity gates`
+33. `map runtime release and brand privacy gates`
+34. `map public release and link gates`
+35. `map native application sealing gate`
+36. `map GIS benchmark gate`
+37. `map verification matrix gate`
 
 composition e2e 保持独立 lane（`pnpm --filter @map-harness/arcgis-mcp run test:composition`），不在聚合内。

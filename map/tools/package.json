@@ -60,6 +60,7 @@
     "@xmldom/xmldom": "0.9.12",
     "bytenode": "2.1.0",
     "csv-parse": "7.0.3",
+    "node-pty": "1.2.0-beta.15",
     "proj4": "2.22.0",
     "shpjs": "6.2.0",
     "zod": "^4.4.3"

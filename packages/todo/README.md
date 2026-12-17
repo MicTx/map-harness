@@ -34,8 +34,6 @@ The todo group gives agents a session-level task list to plan with: add tasks, m
 - [Todo subsystem](../../docs/subsystems/todo.md) — the `todo/write` event payload, ownership rules, and `TodoItem`.
 - [Generated tool catalog](../../docs/tool-catalog.md#deepseek-aidsh-tool-todo) — the `todo_write` schema the model receives.
 - [Generated configuration catalog](../../docs/config-catalog.md#deepseek-aidsh-tool-todo) — every accepted config field, including `reminder`.
-- todo_write tool Agent Note — the original design and its alternatives.
-- Todo update reminder Agent Note — reminder scheduling, opt-in default, and package ownership rationale.
 
 -----
 

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.3/map-computer-use/guide.md
+/:
+  en: 006aeacef805a426
+  zh: 458ce032ee673f23
+/map-is-the-only-computer-use-application-in-map-harness:
+  en: da74f209d98a9074
+  zh: c49e7f52a994e8e7
+/map-is-the-only-computer-use-application-in-map-harness/change:
+  en: fdd216f6c13f8a4b
+  zh: e575a6f341ec9528
+/map-is-the-only-computer-use-application-in-map-harness/migration:
+  en: f95901492d512b31
+  zh: f6bc827356d779a3

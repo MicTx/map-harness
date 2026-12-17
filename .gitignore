@@ -27,6 +27,7 @@ coverage/
 .env.*.local
 CLAUDE.local.md
 apps/desktop/.env.windows
+apps/desktop/.env.linux
 apps/desktop/.env.macos
 apps/desktop/*.p12
 .storages/
@@ -63,7 +64,7 @@ worktrees/
 native/system/test/bin/
 
 # Generated company-signed CUA release record.
-/packages/experimental/cua-macos/cua-helper.json
+/packages/computer-use/cua-macos/cua-helper.json
 
 # Spec harness runtime cache (archive index rebuild)
 .spec/cache/

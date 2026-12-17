@@ -62,7 +62,6 @@ The [MCP helper](src/mcp.ts) connects within serial `agent/created`; [AgentLoop]
 
 - [Browser use](../../../docs/subsystems/browser-use.md) — provider selection and Session ownership.
 - [MCP client](../../mcp/mcp-client/README.md) — discovery, cancellation, and result admission.
-- Browser ownership decision — registration-only service and resource lifetime.
 
 -----
 

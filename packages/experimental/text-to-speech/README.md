@@ -52,7 +52,7 @@ A second registration of one id throws and leaves the first in place. The dispos
 <a id="further-exploration"></a>
 ## Further Exploration
 
-[Read-aloud subsystem](../../../docs/subsystems/read-aloud.md) · Segment pacing decision
+[Read-aloud subsystem](../../../docs/subsystems/read-aloud.md)
 
 -----
 

@@ -1,4 +1,4 @@
-import { createMapTestSession } from '../../tests/support/sessions.mjs'
+import { createMapTestSession, ensureMapTestSessionData } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -153,6 +153,7 @@ test('Metric A — Standalone progressive mode reduces initial prompt schema + p
   // Measure the standalone runtime with its default core pack.
   const ctx = new Context()
   try {
+    await ensureMapTestSessionData(ctx)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {
@@ -212,6 +213,7 @@ test('Metric B — 4-step GIS workflow reduces tool-call turns 4 -> 1 (-75%) wit
 
   const ctx = new Context()
   try {
+    await ensureMapTestSessionData(ctx)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -458,6 +460,7 @@ test('Metric D — KV-cache prefix remains byte-identical across deferred pack a
 
   const ctx = new Context()
   try {
+    await ensureMapTestSessionData(ctx)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {

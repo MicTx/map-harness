@@ -13,6 +13,7 @@ import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { mapRig } from '../../map-container/tests/map-rig.mjs'
 import { createToolResultMessage } from '../../../packages/llm/llm/lib/index.js'
+import { restoreCheckpoint } from '../../../packages/test-support/agent-loop-testkit/lib/index.js'
 import * as JsonlSessionPersistence from '../../../packages/session/session-persistence-jsonl/lib/index.js'
 import {
   admitCollection,
@@ -94,8 +95,12 @@ function sessionPortOf(rig, session) {
       return rig.view(session)
     },
     coldReplay() {
-      const registry = rig.ctx.sessionProjections
-      const cold = registry.restore({}, session.snapshotEvents(), 0, session.header, session.inheritedEventCount)
+      const cold = restoreCheckpoint(rig.ctx, {}, {
+        header: session.header,
+        events: session.snapshotEvents(),
+        inheritedEventCount: session.inheritedEventCount,
+        eventState: 'shared-frozen',
+      })
       return cold.checkpoint.mapContainer.val
     },
     async flush() {

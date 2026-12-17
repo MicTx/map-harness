@@ -46,7 +46,7 @@ A reply is submitted for synthesis one segment at a time as playback advances, s
 <a id="further-exploration"></a>
 ## Further Exploration
 
-[Read-aloud subsystem](../../../docs/subsystems/read-aloud.md) · Segment pacing decision
+[Read-aloud subsystem](../../../docs/subsystems/read-aloud.md)
 
 -----
 

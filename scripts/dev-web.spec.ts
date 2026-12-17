@@ -100,7 +100,7 @@ describe('parseDevWebArguments', () => {
 
   it('selects a distribution profile and resolves its preload without forwarding either as app arguments', () => {
     expect(parseDevWebArguments(['--profile', 'map-web', '--preload=./map/bin/instance-preload.mjs', '--no-open'])).toEqual({
-      skipBuild: false, serve: true, pollInterval: undefined, appArgs: ['--no-open'],
+      skipBuild: false, serve: true, pollInterval: undefined, appArgs: ['--no-open'], isolate: [],
       profile: 'map-web', preload: resolve('map/bin/instance-preload.mjs'),
     })
     expect(parseDevWebArguments(['--profile=map-web']).profile).toBe('map-web')

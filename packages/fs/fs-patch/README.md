@@ -92,7 +92,6 @@ The [parser](src/parse.ts) builds syntax records without a Session or provider d
 ## Further Exploration
 
 - [Filesystem package group](../README.md) — providers, policies, and file tools.
-- Apply patch file editing — decision record.
 
 ## Known Limitations and Deferred Work
 

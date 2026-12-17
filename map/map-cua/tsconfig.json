@@ -1,0 +1,26 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    { "path": "../../vendor/cordis" },
+    { "path": "../../vendor/schemastery" },
+    { "path": "../../packages/computer-use/cua/tsconfig.host.json" },
+    { "path": "../../packages/attachment/attachment" },
+    { "path": "../../packages/core/agent" },
+    { "path": "../../packages/core/session" },
+    { "path": "../../packages/core/tool-registry-ptc" },
+    { "path": "../../packages/core/tools" },
+    { "path": "../../packages/llm/llm" },
+    { "path": "../../packages/subagent/subagent" },
+    { "path": "../../packages/util/brand" },
+    { "path": "../../packages/util/values" },
+    { "path": "../map-container" },
+    { "path": "../tools" }
+  ]
+}

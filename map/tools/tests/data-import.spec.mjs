@@ -275,3 +275,74 @@ test('CSV-only parameters refuse on other formats; catalog_register keeps its ve
     await chain.dispose()
   }
 })
+
+function legacyWorkspace() {
+  const workspaceId = 'w'
+  return {
+    workspaceId, schemaVersion: 2, revision: 8, activeDatasetId: 'places',
+    datasets: [
+      { workspaceId, id: 'other', featureIds: ['a'] },
+      { workspaceId, id: 'places', featureIds: ['z', 'b', 'z'] },
+    ],
+    layers: [{ workspaceId, id: 'stations', datasetId: 'places' }],
+    selections: [{ layerId: 'stations', featureIds: ['z'] }],
+    features: ['a', 'b', 'z'].map((id, i) => ({
+      workspaceId, id, datasetId: i === 0 ? 'other' : 'places',
+      properties: { name: id }, geometry: { type: 'Point', coordinates: [80 + i, 42] },
+    })),
+  }
+}
+
+test('legacy data_import publishes AI-Map and MapX data through catalog and the accepted layer projection', async t => {
+  const chain = await chainRig('legacy')
+  t.after(() => chain.dispose())
+  const session = await chain.rig.session('legacy')
+  const state = legacyWorkspace()
+  const cases = [
+    ['points', [{ id: 'p', longitude: 88, latitude: 40, name: 'POI' }, { id: 'q', lng: 87, lat: 42 }], { legacy_source: 'ai-map' }, ['p', 'q']],
+    ['active', { state, lastSequence: 8 }, { legacy_source: 'mapx' }, ['b', 'z']],
+    ['other', state, { legacy_source: 'mapx', mapx_dataset: 'other' }, ['a']],
+    ['selected', state, { legacy_source: 'mapx', mapx_selection: 'stations' }, ['z']],
+  ]
+  for (const [name, input, adapter, ids] of cases) {
+    const path = chain.put(name + '.json', utf8(JSON.stringify(input)))
+    const args = { path, name, ...adapter }
+    const call = chain.rig.call(session, name, 'data_import', args)
+    const imported = await dataImport.execute(args, chain.rig.exec(session, { callId: name }))
+    chain.rig.result(session, call, { meta: imported.meta })
+    assert.equal(imported.status, 'succeeded')
+    assert.equal(imported.import.legacy_source, adapter.legacy_source)
+    assert.deepEqual(imported.feature_refs.map(f => f.original_id), ids)
+    const layer = { ref: imported.resource.ref, layer_id: name }
+    const add = chain.rig.call(session, 'add-' + name, 'map_add_layer', layer)
+    const result = await mapAddLayer.execute(layer, chain.rig.exec(session, { callId: 'add-' + name }))
+    chain.rig.result(session, add, { meta: result.meta })
+    assert.equal(chain.rig.state(session).layers.find(l => l.id === name).resourceRef, layer.ref)
+  }
+})
+
+test('legacy data_import fails closed on bad ownership, broken selections, invalid coordinates or ambiguous adapters', async t => {
+  const chain = await chainRig('legacy-invalid')
+  t.after(() => chain.dispose())
+  const session = await chain.rig.session('legacy-invalid')
+  const state = legacyWorkspace()
+  const bad = [
+    [{ ...state, schemaVersion: 3 }, { legacy_source: 'mapx' }],
+    [{ ...state, workspaceId: 'foreign' }, { legacy_source: 'mapx' }],
+    [{ ...state, features: state.features.slice(0, 2) }, { legacy_source: 'mapx' }],
+    [{ ...state, selections: [{ layerId: 'stations', featureIds: ['a'] }] }, { legacy_source: 'mapx', mapx_selection: 'stations' }],
+    [state, { legacy_source: 'mapx', mapx_dataset: 'other', mapx_selection: 'stations' }],
+    [state, { mapx_dataset: 'other' }],
+    [state, {}],
+    [[{ longitude: 88, latitude: 91 }], { legacy_source: 'ai-map' }],
+    [[{ longitude: 88, lng: 87, latitude: 42 }], { legacy_source: 'ai-map' }],
+  ]
+  for (const [index, [input, options]] of bad.entries()) {
+    const callId = 'invalid-' + index
+    const args = { path: chain.put(callId + '.json', utf8(JSON.stringify(input))), ...options }
+    chain.rig.call(session, callId, 'data_import', args)
+    await assert.rejects(dataImport.execute(args, chain.rig.exec(session, { callId })), /IMPORT_FORMAT_INVALID|INVALID_ARGUMENT|INVALID_GEOJSON/)
+  }
+  const listing = await chain.catalog.searchResources({ search: {}, authorization: chain.catalog.deploymentDomain() })
+  assert.equal(listing.resources.length, 0)
+})

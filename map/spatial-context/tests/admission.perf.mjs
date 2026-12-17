@@ -1,5 +1,6 @@
 /** Keyless, process-isolated diagnostics for the built pre-step listener. */
-import { createMapTestSession } from '../../tests/support/sessions.mjs'
+import { createMapTestSession, ensureMapTestSessionData, restoreMapSession } from '../../tests/support/sessions.mjs'
+import { checkpointRowsOf } from '../../../packages/test-support/agent-loop-testkit/lib/index.js'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -29,6 +30,7 @@ async function fixture(directory, scenario, size = SIZE) {
   const host = await import(pathToFileURL(join(directory, 'index.js')).href)
   const agent = await import(pathToFileURL(join(directory, 'agent.js')).href)
   const ctx = new Context()
+  await ensureMapTestSessionData(ctx)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(host)
@@ -60,15 +62,7 @@ async function fixture(directory, scenario, size = SIZE) {
 }
 
 async function restore(ctx, session) {
-  const checkpoint = structuredClone(ctx.sessionProjections.checkpoint(session))
-  const events = session.snapshotEvents()
-  const id = SessionId('restored')
-  const restored = await createMapTestSession(ctx, id, {
-    seed: events, meta: { ...session.header, id }, inheritedEventCount: session.inheritedEventCount,
-  })
-  const floor = ctx.sessionProjections.restoreFloor(checkpoint)
-  ctx.sessionProjections.hydrate(restored, checkpoint, events.slice(floor), floor)
-  return restored
+  return restoreMapSession(ctx, SessionId('restored'), session, checkpointRowsOf(ctx, session))
 }
 
 function beforeSample(rig, scenario) {

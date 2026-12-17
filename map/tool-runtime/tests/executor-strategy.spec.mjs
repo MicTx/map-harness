@@ -1,5 +1,5 @@
 import { ToolStep } from '../../../packages/core/tools/lib/pipeline.js'
-import { createMapTestSession } from '../../tests/support/sessions.mjs'
+import { createMapTestSession, ensureMapTestSessionData } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
@@ -74,6 +74,7 @@ function makeFakeAgent(ctx, session) {
 test('ToolRuntimeService mounts core tools, enforces progressive activation, heals unactivated calls, updates prompt, and collects telemetry', async () => {
   const ctx = new Context()
   try {
+    await ensureMapTestSessionData(ctx)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)

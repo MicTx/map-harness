@@ -28,8 +28,8 @@ class FixtureCredentials extends CredentialProvider {
   override unset = unexpectedCredentialOperation
   override describeRecord = unexpectedCredentialOperation
   override listRecords = unexpectedCredentialOperation
-  override readRecord(): Promise<CredentialRecord | undefined> { return this.records.readRecord() }
-  override deleteRecord(): Promise<void> { return this.records.deleteRecord() }
+  override readRecord(key: CredentialKey): Promise<CredentialRecord | undefined> { return this.records.readRecord(key) }
+  override deleteRecord(key: CredentialKey): Promise<void> { return this.records.deleteRecord(key) }
   override modifyRecord(key: CredentialKey, mutate: Parameters<CredentialProvider['modifyRecord']>[1]): Promise<CredentialRecord | undefined> {
     return this.records.modifyRecord(key, mutate)
   }

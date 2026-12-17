@@ -92,7 +92,6 @@ if (operation?.kind === 'update') {
 ## 进一步探索
 
 - [文件系统包组](../README.zh.md)——提供方、策略和文件工具。
-- Apply patch 文件编辑——决策记录。
 
 ## 已知限制与后续工作
 

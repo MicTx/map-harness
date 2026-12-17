@@ -35,6 +35,7 @@ const packages = [
   '@map-harness/spatial-connect',
   '@map-harness/spatial-python',
   '@map-harness/map-tools',
+  '@map-harness/map-cua',
   '@map-harness/arcgis-mcp',
 ]
 const directories = new Map()

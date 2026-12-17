@@ -23,7 +23,7 @@ import { parseSessionLog } from '@deepseek-ai/dsh-llm-replay'
 import type { MapSourceService } from '@map-harness/map-container'
 import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden, fixtureUserPrompts, launchWebScaffold, readPersistedEvents,
-  watchConsole, webSnapshotMode, type WebScaffold,
+  watchConsole, webSnapshotMode, type LaunchOptions, type WebScaffold,
 } from './scaffold.ts'
 import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './support.ts'
 import { createMapUseRequestVerifier, deriveMapUseRequestPlan } from './map-use-session-replay.ts'
@@ -195,6 +195,10 @@ describe('web e2e: map-use-session recorded layer', () => {
       mapUseVerifier = createMapUseRequestVerifier(deriveMapUseRequestPlan(fixtureEvents))
     }
     const verifier = mapUseVerifier
+    const replayVerifier: Pick<LaunchOptions, 'replayVerifyResolvedEntry'> = verifier === undefined
+      ? {} : { replayVerifyResolvedEntry: (input) => { verifier.verifyResolvedEntry(input) } }
+    const replay: Pick<LaunchOptions, 'replayFixture' | 'replayOverride' | 'paceMs' | 'replayVerifyResolvedEntry'> = MODE === 'record'
+      ? {} : { replayFixture: FIXTURE, replayOverride: OVERRIDE, paceMs: 15, ...replayVerifier }
     scaffold = await launchWebScaffold({
       compareReplaySession: true,
       extraOverlayPath: [OVERLAY, PRESET],
@@ -231,8 +235,7 @@ describe('web e2e: map-use-session recorded layer', () => {
           },
         ],
       }],
-      ...(MODE === 'record' ? {} : { replayFixture: FIXTURE, replayOverride: OVERRIDE, paceMs: 15,
-        ...(verifier === undefined ? {} : { replayVerifyResolvedEntry: (input) => { verifier.verifyResolvedEntry(input) } }) }),
+      ...replay,
     })
     await mkdir(`${scaffold.workspaceCwd}/workspace`, { recursive: true })
     await writeFile(`${scaffold.workspaceCwd}/workspace/${GEOJSON_NAME}`, GEOJSON_TEXT)

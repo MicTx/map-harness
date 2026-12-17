@@ -413,11 +413,11 @@ function mount(
       moveDraft,
       t,
     }
-    const useFactorySlot = ((name: string, fallback: (props: never) => ReactNode) => (
-      name === 'views' ? StableConversationViews
-        : name === 'widthControls' && factoryOptions?.slots?.[name] !== undefined
-          ? StableConversationWidthControls : factoryOptions?.slots?.[name] ?? fallback
-    )) as ConversationContentProps['useFactorySlot']
+    const useFactorySlot = ((name: string, fallback: (props: never) => ReactNode) => {
+      if (name === 'views') return StableConversationViews
+      if (name === 'widthControls' && factoryOptions?.slots?.[name] !== undefined) return StableConversationWidthControls
+      return factoryOptions?.slots?.[name] ?? fallback
+    }) as ConversationContentProps['useFactorySlot']
     return (
       <FactoryViewsTestContext.Provider value={common}>
         <ConversationContent {...({ ...common, ...runtimeProps, ...input, useFactorySlot })} />

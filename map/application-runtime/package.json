@@ -21,6 +21,7 @@
     "@map-harness/ui-settings-lbs": "workspace:*",
     "@map-harness/map-layers": "workspace:*",
     "@map-harness/map-container": "workspace:*",
+    "@map-harness/map-cua": "workspace:*",
     "@map-harness/arcgis-mcp": "workspace:*",
     "@map-harness/map-tools": "workspace:*",
     "@map-harness/spatial-storage": "workspace:*",

@@ -10,6 +10,7 @@ import { createMapTestSession, forkMapTestSession } from '../../tests/support/se
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import { checkpointRowsOf, restoreCheckpoint } from '../../../packages/test-support/agent-loop-testkit/lib/index.js'
 import { snapshotJsonValue } from '../../../packages/util/values/lib/index.js'
 import {
   MapChangeValidationError,
@@ -610,40 +611,37 @@ test('the projection-cache ladder: checkpoint seeds restore, and version mismatc
     assert.equal(live.revision, 2)
     assert.equal(live.latestObservation.observationId, 'obs-1')
 
-    const registry = rig.ctx.sessionProjections
-    const checkpoint = registry.checkpoint(session)
+    const checkpoint = checkpointRowsOf(rig.ctx, session)
     const row = checkpoint.mapContainer
     assert.ok(row)
     assert.equal(row.ver, MAP_PROJECTION_STATE_VERSION)
     assert.notEqual(snapshotJsonValue(row.val), undefined)
+    const log = (events = session.snapshotEvents()) => ({
+      header: session.header,
+      events,
+      inheritedEventCount: session.inheritedEventCount,
+      eventState: 'shared-frozen',
+    })
 
-    // A stale ver-2 row (the pre-P0a Map-based generation) must not serve views.
-    assert.deepEqual(registry.viewCheckpoint({ mapContainer: { ver: 2, seq: row.seq, val: row.val } }), {})
-    assert.deepEqual(registry.viewCheckpoint({ mapContainer: row }).mapContainer.layers.length, 1)
-    // restoreFloor pulls a mismatched row's key down to a full replay.
-    assert.equal(registry.restoreFloor({ mapContainer: { ver: 2, seq: row.seq, val: row.val } }), 0)
+    // A stale ver-2 row (the pre-P0a Map-based generation) is discarded and its key refolds from init.
+    const stale = restoreCheckpoint(rig.ctx, { mapContainer: { ver: 2, seq: row.seq, val: row.val } }, log())
+    assert.deepEqual(stale.checkpoint.mapContainer.val, live)
+    assert.deepEqual(stale.snapshot.values.mapContainer, rig.view(session))
 
     // Full replay without any row equals the live fold.
     const events = session.snapshotEvents()
-    const cold = registry.restore({}, events, 0, session.header, session.inheritedEventCount)
+    const cold = restoreCheckpoint(rig.ctx, {}, log(events))
     assert.deepEqual(cold.checkpoint.mapContainer.val, live)
     assert.equal(cold.snapshot.values.mapContainer.latestObservation.observationId, 'obs-1')
 
-    // Tail replay seeded from the checkpoint row continues across new events.
+    // A checkpoint row seeds the next replay across new events.
     const tailCall = rig.call(session, 'c3', 'map_set_mode', { mode: 'scene' })
     const tailResult = rig.result(session, tailCall, { meta: buildMapChangeMeta(tailCall.seq, 2, { op: 'set-mode', mode: 'scene' }) })
     const allEvents = session.snapshotEvents()
-    const floor = registry.restoreFloor(checkpoint)
-    const continued = registry.restore(
-      checkpoint,
-      allEvents.filter(event => event.seq >= floor),
-      floor,
-      session.header,
-      session.inheritedEventCount,
-    )
+    const continued = restoreCheckpoint(rig.ctx, checkpoint, log(allEvents))
     assert.equal(continued.snapshot.values.mapContainer.mode, 'scene')
     assert.equal(continued.snapshot.values.mapContainer.latestObservation.observationId, 'obs-1')
-    const fullReplay = registry.restore({}, allEvents, 0, session.header, session.inheritedEventCount)
+    const fullReplay = restoreCheckpoint(rig.ctx, {}, log(allEvents))
     assert.deepEqual(continued.snapshot.values.mapContainer, fullReplay.snapshot.values.mapContainer)
     assert.equal(continued.checkpoint.mapContainer.seq, tailResult.seq)
   } finally {
@@ -690,30 +688,25 @@ test('a corrupted cache row at the current version drops its cached read and rec
     const call = rig.call(session, 'c1', 'map_add_layer', { path: 'a.geojson' })
     rig.result(session, call, { meta: addLayerMeta(call.seq, 0) })
     const live = rig.state(session)
-    const registry = rig.ctx.sessionProjections
-    const row = registry.checkpoint(session).mapContainer
+    const row = checkpointRowsOf(rig.ctx, session).mapContainer
     // Same ver as the live unit, but the stored val is garbage: the damage
     // case a version bump cannot cover.
     const corrupted = { ver: MAP_PROJECTION_STATE_VERSION, seq: row.seq, val: { broken: true, layers: 'not-an-array' } }
-
-    // The zero-I/O rung refuses to serve the malformed row: no partial defaults.
-    assert.deepEqual(registry.viewCheckpoint({ mapContainer: corrupted }), {})
-
-    // A tail restore seeded from the corrupted row fails loud — a matching
-    // ver alone never makes the val trustworthy.
-    const floor = registry.restoreFloor({ mapContainer: corrupted })
     const events = session.snapshotEvents()
-    const tail = events.filter(event => event.seq >= floor)
-    assert.throws(() => registry.restore({ mapContainer: corrupted }, tail, floor, session.header, session.inheritedEventCount))
 
-    // Recovery: the cache row is dropped and the raw log refolds whole. The
+    // The malformed row is dropped and the raw log refolds whole. The
     // recovered view equals the live fold, and the refreshed row serves
     // reads again — the log stayed the sole authority throughout.
-    const cold = registry.restore({}, events, 0, session.header, session.inheritedEventCount)
+    const cold = restoreCheckpoint(rig.ctx, { mapContainer: corrupted }, {
+      header: session.header,
+      events,
+      inheritedEventCount: session.inheritedEventCount,
+      eventState: 'shared-frozen',
+    })
     assert.deepEqual(cold.snapshot.values.mapContainer.layers.map(layer => layer.id), rig.view(session).layers.map(layer => layer.id))
-    assert.deepEqual(cold.snapshot.values.mapContainer, registry.viewCheckpoint(cold.checkpoint).mapContainer)
+    assert.deepEqual(cold.snapshot.values.mapContainer, rig.view(session))
     assert.deepEqual(cold.checkpoint.mapContainer.val, live)
-    assert.equal(registry.restoreFloor(cold.checkpoint), row.seq, 'the refreshed row carries the refolded watermark')
+    assert.equal(cold.checkpoint.mapContainer.seq, row.seq, 'the refreshed row carries the refolded watermark')
   } finally {
     await rig.dispose()
   }

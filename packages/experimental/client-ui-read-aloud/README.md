@@ -54,7 +54,7 @@ The control registers as `read-aloud` in `conversation.chat.assistant-actions` (
 <a id="further-exploration"></a>
 ## Further Exploration
 
-[Read-aloud subsystem](../../../docs/subsystems/read-aloud.md) · Segment pacing decision
+[Read-aloud subsystem](../../../docs/subsystems/read-aloud.md)
 
 -----
 

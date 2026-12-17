@@ -265,8 +265,8 @@ export const SPATIAL_TOOL_METADATA: Readonly<Record<SpatialToolName, SpatialTool
     metaSchemaVersion: MAP_META_SCHEMA_VERSION,
     concurrency: 'safe',
     pipeline: 'read',
-    summary: 'Geocode a place name or run a bounded POI search inside a WGS84 bbox.',
-    keywords: ['locate', 'geocode', 'poi', 'search', 'place', '定位', '地名', '地理编码', '检索'],
+    summary: 'Locate places online or search bundled Chinese administrative names offline.',
+    keywords: ['locate', 'geocode', 'poi', 'search', 'place', 'offline', '离线', '定位', '地名', '地理编码', '检索'],
   },
   map_add_layer: {
     packId: 'map-core',
@@ -385,7 +385,7 @@ export const SPATIAL_TOOL_METADATA: Readonly<Record<SpatialToolName, SpatialTool
     metaSchemaVersion: DATA_META_SCHEMA_VERSION,
     concurrency: 'exclusive',
     pipeline: 'read',
-    summary: 'Export a ref, loaded layer, or entire map to GeoJSON, CSV, KML, or Shapefile artifacts.',
+    summary: 'Export a ref, loaded layer, or entire map to GeoJSON, CSV, KML, or Shapefile artifacts. A ref or one data layer may be narrowed to exact feature IDs.',
     keywords: ['export', 'geojson', 'csv', 'kml', 'shapefile', '导出', '数据'],
   },
 
@@ -707,8 +707,8 @@ export const SPATIAL_TOOL_METADATA: Readonly<Record<SpatialToolName, SpatialTool
     metaSchemaVersion: CATALOG_META_SCHEMA_VERSION,
     concurrency: 'exclusive',
     pipeline: 'publish',
-    summary: 'Import GeoJSON, CSV, KML, or Shapefile data into an immutable versioned catalog resource.',
-    keywords: ['import', 'csv', 'kml', 'shapefile', 'crs', '导入', '数据'],
+    summary: 'Import GeoJSON, CSV, KML, Shapefile, AI-Map points or MapX datasets into the versioned catalog.',
+    keywords: ['import', 'csv', 'kml', 'shapefile', 'crs', 'ai-map', 'mapx', '导入', '数据'],
   },
 
   // ── decision-frame (1) ───────────────────────────────────────────────────

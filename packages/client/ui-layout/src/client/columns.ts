@@ -52,7 +52,9 @@ export const SHEET_FLICK_THRESHOLD_PX = 40
  * @returns resolved discrete snap state.
  */
 export function resolveSheetSnap(current: SheetSnap, ratio: number, deltaY: number): SheetSnap {
-  const nearest: SheetSnap = ratio < 0.32 ? 'collapsed' : ratio > 0.68 ? 'full' : 'half'
+  let nearest: SheetSnap = 'half'
+  if (ratio < 0.32) nearest = 'collapsed'
+  else if (ratio > 0.68) nearest = 'full'
   if (nearest !== current || Math.abs(deltaY) < SHEET_FLICK_THRESHOLD_PX) return nearest
   if (current === 'collapsed') return deltaY < 0 ? 'half' : 'collapsed'
   if (current === 'full') return deltaY > 0 ? 'half' : 'full'

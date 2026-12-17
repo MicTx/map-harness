@@ -122,8 +122,7 @@ Read all surviving system messages when inspecting a transcript; later messages 
 ## Further Exploration
 
 - [System-prompt API reference](../subsystems/system-prompt.md) — types and service methods.
-- Section admission rationale — registration, scoped overrides, and retirement.
-- Deferred compaction rebuilding — captured sections and the rebuilt instructions after compaction.
+- [System-prompt package reference](../../packages/core/system-prompt/README.md) — section admission, scoped overrides, retirement, and post-compaction rebuilding.
 
 <a id="dev-note"></a>
 

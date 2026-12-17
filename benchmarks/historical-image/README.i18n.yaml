@@ -3,5 +3,5 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write benchmarks/historical-image/README.md
 /historical-image-benchmark:
-  en: 2394fd0b769965eb
-  zh: 00dafe0992bbf2c5
+  en: d1b5ee397b3b7c7d
+  zh: 7c365f6407e6134b

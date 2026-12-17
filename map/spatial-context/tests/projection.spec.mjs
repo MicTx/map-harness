@@ -5,7 +5,7 @@
  * the parity of this package's consumer-side readers with the map-tools
  * producer codecs they must never drift from.
  */
-import { createMapTestSession } from '../../tests/support/sessions.mjs'
+import { createMapTestSession, ensureMapTestSessionData } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
@@ -53,6 +53,7 @@ function decisionMeta(claimLevel) {
 
 async function contextWithProjection() {
   const ctx = new Context()
+  await ensureMapTestSessionData(ctx)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   ctx.sessionProjections.register(spatialContextProjectionDefinition)

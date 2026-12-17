@@ -52,7 +52,7 @@ function inertProps(inert: boolean): object {
 
 /** Center column grid item (session-body building block). */
 function CenterColumn(props: { children?: ReactNode; inert: boolean }) {
-  return <div className={css.centerCol} data-center-col="" {...inertProps(props.inert === true)}>{props.children}</div>
+  return <div className={css.centerCol} data-center-col="" {...inertProps(props.inert)}>{props.children}</div>
 }
 
 /** Publish the live `--sheet-height` token on both frame and document root for plugin avoidance. */
@@ -76,7 +76,7 @@ function MainPanel({ usePanelInfo, renderSlot }: Pick<PropsRuntime<'root'>, 'use
  * moves, so it can hang over the centre when there is no track.
  */
 function RightbarColumn(props: { children?: ReactNode; inert: boolean }) {
-  return <div className={css.rightbarCol} data-rightbar-col {...inertProps(props.inert === true)}>{props.children}</div>
+  return <div className={css.rightbarCol} data-rightbar-col {...inertProps(props.inert)}>{props.children}</div>
 }
 
 interface DragHandleProps {
@@ -101,12 +101,15 @@ interface DragHandleProps {
 
 /**
  * One drag handle: pointer capture, rAF-throttled delta reports against the drag-start origin.
+ * A press that never leaves its origin reports nothing, so it cannot replace a
+ * width preference with the rendered drag base.
  * `side` keys the hover-reveal CSS to the owning column or stacked split.
  */
 function DragHandle(props: DragHandleProps) {
   const [dragging, setDragging] = useState(false)
   const origin = useRef(0)
   const latest = useRef(0)
+  const moved = useRef(false)
   const frame = useRef<number | null>(null)
   const capture = useRef<{ element: HTMLDivElement; id: number } | null>(null)
   const axisRef = useRef(props.axis)
@@ -133,12 +136,15 @@ function DragHandle(props: DragHandleProps) {
     const coord = axisRef.current === 'y' ? e.clientY : e.clientX
     origin.current = coord
     latest.current = coord
+    moved.current = false
     callbacks.current.onStart()
     setDragging(true)
   }, [])
   const onPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (capture.current?.id !== e.pointerId) return
     latest.current = axisRef.current === 'y' ? e.clientY : e.clientX
+    if (latest.current !== origin.current) moved.current = true
+    if (!moved.current) return
     frame.current ??= requestAnimationFrame(() => {
       frame.current = null
       callbacks.current.onDrag(latest.current - origin.current)
@@ -147,7 +153,8 @@ function DragHandle(props: DragHandleProps) {
   const onPointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (capture.current?.id !== e.pointerId) return
     const delta = (axisRef.current === 'y' ? e.clientY : e.clientX) - origin.current
-    callbacks.current.onDrag(delta)
+    // The stacked sheet handle reads a null delta as a cancelled press, so a release always reports one.
+    if (moved.current || delta !== 0) callbacks.current.onDrag(delta)
     endDrag(delta)
   }, [endDrag])
   const onPointerCancel = useCallback((e: React.PointerEvent<HTMLDivElement>) => {

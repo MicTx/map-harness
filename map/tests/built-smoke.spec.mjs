@@ -42,6 +42,12 @@ const librarySubpaths = new Set([
   '@map-harness/tool-runtime/pack',
   '@map-harness/tool-runtime/mcp-adapter',
   '@map-harness/tool-runtime/pipeline',
+  '@map-harness/map-cua/channel',
+  '@map-harness/map-cua/handler',
+  '@map-harness/map-cua/actions',
+  '@map-harness/map-cua/tree',
+  '@map-harness/map-cua/guidance',
+  '@map-harness/map-cua/surface',
 ])
 const skippedNodeSubpaths = new Set(['./src/*', './package.json', './client', './parquet', './wayback-worker'])
 
@@ -76,7 +82,7 @@ function assertBuilt(path) {
 }
 
 test('every built Node entry loads under plain Node with named plugin or library exports', async () => {
-  assert.equal(runtimePackages.length, 23, 'must cover all 23 runtime map packages')
+  assert.equal(runtimePackages.length, 24, 'must cover all 24 runtime map packages')
   const coveredDirs = new Set([...pluginEntries, ...libraryEntries].map(([, , dir]) => dir))
   assert.deepEqual([...coveredDirs].sort(), runtimePackages, 'every runtime package must expose a tested Node entry')
 

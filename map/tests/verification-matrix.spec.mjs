@@ -29,6 +29,8 @@ const OWNER_DIR_TOKENS = [
   'tools',
   'tools',
   'arcgis-mcp',
+  'map-cua',
+  'community',
   'client-ui-brand',
   'lbs-keyring',
   'ui-settings-lbs',
@@ -184,6 +186,7 @@ test('map/bin/test.mjs references only existing suites and leaves no orphaned sp
     'map/tests/install-isolation.e2e.mjs',
     'map/bin/public-snapshot.spec.mjs',
     'map/arcgis-mcp/tests/composition.e2e.mjs',
+    'map/community/tests/web.e2e.mjs',
   ])
   const allSuites = []
   for (const file of readdirSync(join(mapRoot, 'tests'))) {

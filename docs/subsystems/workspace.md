@@ -170,7 +170,7 @@ interface SessionActivity {
 }
 ```
 
-`SessionActivityItem` carries the family-specific `id` (a session, job, or schedule id) and an optional display `label`. `archiveSession(sessionId)` asks the waterfall once, after the existence check, and rejects a non-empty answer with `WorkspaceActiveSessionError` (`sessionId`, `activity`) without writing; the controller maps it to the `workspace/session-active` error, whose details carry the same two fields. `archiveSession(sessionId, { stopActivity: true })` — the `ArchiveSessionOptions` field the transport request exposes as `stopActivity` — skips the check, writes the archive, then dispatches `workspace/session-stop`; a rejecting provider is logged and the archive stays, and the stopped work is never awaited to settlement. An already archived id neither asks nor stops. The shipped providers, what they stop, and the `agent/pre-step` gate that keeps an archived Session from running a model step are documented with the [registry package](../../packages/workspace/workspace/README.md#api-behavior); the decision record is the archive-stops-running-work Agent Note.
+`SessionActivityItem` carries the family-specific `id` (a session, job, or schedule id) and an optional display `label`. `archiveSession(sessionId)` asks the waterfall once, after the existence check, and rejects a non-empty answer with `WorkspaceActiveSessionError` (`sessionId`, `activity`) without writing; the controller maps it to the `workspace/session-active` error, whose details carry the same two fields. `archiveSession(sessionId, { stopActivity: true })` — the `ArchiveSessionOptions` field the transport request exposes as `stopActivity` — skips the check, writes the archive, then dispatches `workspace/session-stop`; a rejecting provider is logged and the archive stays, and the stopped work is never awaited to settlement. An already archived id neither asks nor stops. The shipped providers, what they stop, and the `agent/pre-step` gate that keeps an archived Session from running a model step are documented with the [registry package](../../packages/workspace/workspace/README.md#api-behavior).
 
 `archiveAllSessions(workspaceId)` archives every unarchived Session a Workspace accounts in one durable write and drops their pins; the Workspace, its accounting slots, and already archived members stay unchanged, so each Session can be restored individually. It asks the waterfall once per candidate and, when any candidate is active, rejects with `WorkspaceActiveSessionsError` (`workspaceId`, `sessions`, each entry carrying `sessionId` and `activity`) without writing; the controller maps it to `workspace/sessions-active`. It never stops work. It resolves the newly archived ids in Workspace order, an empty list when none remained, or `undefined` for an unknown Workspace, which the controller reports as `workspace/not-found`. Deleting the Workspace afterwards leaves the archive set unchanged, so those Sessions stay hidden from the default list under Ungrouped.
 
@@ -321,7 +321,8 @@ Typed Remote control of transient Session-owned terminal processes.
 
 /**
  * Open a terminal for the Session's Agent under a caller-resolved sandbox policy; it appears in every
- * window that watches the Session and passes to the person on the person's first typed input.
+ * window that watches the Session, passes to the person on the person's first typed input and returns
+ * to the Agent when the person hands it back.
  * @param agent - Session owner whose Agent requests the terminal.
  * @param request - title, directory, dimensions, sandbox policy and shell preference.
  * @param signal - allocation cancellation; a committed terminal outlives it.
@@ -382,6 +383,18 @@ inspectActivity(agent: Agent, id: WebTerminalId): Promise<'idle' | 'busy' | 'unk
  * @param title - nonempty display title, at most 120 characters.
  */
 @Remote rename(agent: Agent, id: WebTerminalId, title: string): void
+
+/**
+ * Return input control of an Agent terminal to its Agent at the person's request.
+ * @param agent - Session owner supplied by the Gateway.
+ * @param id - terminal identity.
+ * @param confirmed - the person accepted that a program other than the shell may receive the Agent's input.
+ * @returns `returned` once the Agent controls input; `needs-confirmation` when the shell does not own the
+ *   foreground, or the foreground cannot be observed, and `confirmed` is false; `unavailable` for a terminal the
+ *   person opened, one its Agent released, or one that is not running.
+ * @throws RemoteError `terminal/unavailable` when the terminal is missing or closed.
+ */
+@Remote handBack(agent: Agent, id: WebTerminalId, confirmed: boolean): Promise<TerminalHandBackOutcome>
 
 /**
  * Close an identity to future creation and kill its process range; repeated closes succeed.

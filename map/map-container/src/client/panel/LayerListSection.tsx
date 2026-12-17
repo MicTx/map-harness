@@ -8,9 +8,10 @@ import { useEffect, useMemo, useState, type DragEvent, type MutableRefObject, ty
 import { PanelTableHeader } from './PanelTableHeader.tsx'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SYMBOL_PRESETS } from '@map-harness/map-layers'
-import { MAX_ATTRIBUTE_ROWS } from '@map-harness/spatial-viz/browser'
+import { featureIdOf, MAX_ATTRIBUTE_ROWS } from '@map-harness/spatial-viz/browser'
 import { Button, Input, Menu, MenuItemButton, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { DATA_EXPORT_FORMATS } from '../../data-export.ts'
+import { DATA_EXPORT_FORMATS, MAX_DATA_EXPORT_FEATURE_IDS, MAX_DATA_EXPORT_FEATURE_ID_LENGTH } from '../../data-export.ts'
+import type { GeoJsonFeatureCollection } from '../../registry.ts'
 import type { MapOccurrence } from '../face.ts'
 import { singleSymbolOf } from '../layer-colors.ts'
 import type { PanelExportFormat } from '../panel-request.ts'
@@ -97,6 +98,30 @@ export function LayerLegend({ rows, t }: { readonly rows: readonly PanelLegendRo
   </section>
 }
 
+/** Download only the selected visible-version data; never queue a model action. */
+function downloadSelection(collection: GeoJsonFeatureCollection, selection: ReadonlySet<string>): void {
+  const seen = new Set<string>()
+  const features = collection.features.filter((feature, index) => {
+    const id = featureIdOf(feature, index)
+    if (!selection.has(id)) return false
+    seen.add(id)
+    return true
+  })
+  if (seen.size !== selection.size || features.length !== selection.size) throw new Error('Selection is no longer an exact match')
+  const blob = new Blob([JSON.stringify({ type: 'FeatureCollection', features })], { type: 'application/geo+json' })
+  const href = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = href
+  anchor.download = 'selected-features.geojson'
+  try {
+    document.body.append(anchor)
+    anchor.click()
+  } finally {
+    anchor.remove()
+    setTimeout(() => URL.revokeObjectURL(href), 0)
+  }
+}
+
 /**
  * Render the paged attribute table for one data layer.
  * @param props - layer face, wire state, paging, and feature zoom callback.
@@ -112,23 +137,62 @@ export function AttributeTable({ layer, wire, t, page, onPage, onFeature }: {
 }): ReactNode {
   const wireLayer = wire.layers.find(item => item.id === layer.id)
   const attributes = useMemo(() => (wireLayer === undefined ? null : panelAttributesOf(wireLayer)), [wireLayer])
+  const [selection, setSelection] = useState<ReadonlySet<string>>(() => new Set())
+  const [exportFailed, setExportFailed] = useState(false)
+  const data = wireLayer?.data as GeoJsonFeatureCollection | null | undefined
+  const collection = layer.ref === null ? null : data
+  const canSelect = collection != null && Array.isArray(collection.features)
+  const exportSelected = (): void => {
+    if (!canSelect) return
+    try {
+      downloadSelection(collection, selection)
+      setExportFailed(false)
+    } catch (_error: unknown) {
+      setExportFailed(true)
+    }
+  }
   if (attributes === null || attributes.empty) return <p data-map-panel-attributes="">{t('panel.attributeEmpty')}</p>
   const pages = Math.max(Math.ceil(attributes.rows.length / PANEL_ATTRIBUTE_PAGE_SIZE), 1)
   const currentPage = Math.min(page, pages - 1)
   const rows = attributes.rows.slice(currentPage * PANEL_ATTRIBUTE_PAGE_SIZE, (currentPage + 1) * PANEL_ATTRIBUTE_PAGE_SIZE)
   return (
     <div data-map-panel-attributes="">
+      {canSelect && (
+        <div>
+          <Button variant="outline" size="sm" type="button" data-map-panel-export-features=""
+            disabled={selection.size === 0} onClick={exportSelected}>{t('panel.export.features')}</Button>
+          <span role="status">{t('panel.attributeSelectionCount', { count: String(selection.size), max: String(MAX_DATA_EXPORT_FEATURE_IDS) })}</span>
+          {exportFailed && <p role="alert">{t('panel.export.featuresFailed')}</p>}
+        </div>
+      )}
       <div data-map-panel-table="">
         <table>
           <thead>
             <tr>
+              {canSelect && <th scope="col">{t('panel.attributeSelectColumn')}</th>}
               <th scope="col">{t('panel.attributeFeature')}</th>
               {attributes.columns.map(column => <th key={column} scope="col">{column}</th>)}
             </tr>
           </thead>
           <tbody>
-            {rows.map(row => (
-              <tr key={row.id} onClick={() => onFeature(row.id)}>
+            {rows.map((row, offset) => (
+              <tr key={`${row.id}-${currentPage * PANEL_ATTRIBUTE_PAGE_SIZE + offset}`} onClick={() => onFeature(row.id)}>
+                {canSelect && <td>
+                  <input type="checkbox" aria-label={t('panel.attributeSelect', { id: row.id })}
+                    checked={selection.has(row.id)}
+                    disabled={row.id.trim().length === 0 || row.id.length > MAX_DATA_EXPORT_FEATURE_ID_LENGTH
+                      || (!selection.has(row.id) && selection.size >= MAX_DATA_EXPORT_FEATURE_IDS)}
+                    onClick={event => event.stopPropagation()}
+                    onChange={event => {
+                      const checked = event.currentTarget.checked
+                      setSelection(previous => {
+                        const next = new Set(previous)
+                        if (!checked) next.delete(row.id)
+                        else if (next.size < MAX_DATA_EXPORT_FEATURE_IDS) next.add(row.id)
+                        return next
+                      })
+                    }} />
+                </td>}
                 <td>
                   <Button variant="outline" size="sm" type="button" aria-label={t('panel.attributeLocate', { id: row.id })} onClick={event => { event.stopPropagation(); onFeature(row.id) }}>{row.id}</Button>
                 </td>
@@ -374,7 +438,8 @@ export function LayerRow({ layer, wire, t, canWrite, canExport, operationPending
 
       {menuOpen && <div role="cell"><LayerDialog layer={layer} t={t} canWrite={canWrite} canExport={canExport} operationPending={operationPending} onClose={onMenu} opacity={opacity} onOpacityDraft={onOpacityDraft} onOpacityCommit={onOpacityCommit} onPreset={onPreset} onColor={onColor} onMove={onMove} onTable={onTable} tableOpen={tableOpen} onExport={onExport} onDownload={onDownload} onRemove={onRemove} /></div>}
 
-      {tableOpen && <div role="cell"><AttributeTable layer={layer} wire={wire} t={t} page={attributePage} onPage={onAttributePage} onFeature={onFeature} /></div>}
+      {tableOpen && <div role="cell"><AttributeTable key={layer.ref ?? layer.id} layer={layer} wire={wire} t={t} page={attributePage}
+        onPage={onAttributePage} onFeature={onFeature} /></div>}
     </div>
   )
 }

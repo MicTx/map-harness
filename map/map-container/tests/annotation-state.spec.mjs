@@ -11,6 +11,8 @@ import {
 } from '../src/protocol.ts'
 import { mapContainerProjectionDefinition, resolvePresetSymbol } from '../src/projection.ts'
 import { mapRig } from './map-rig.mjs'
+import { checkpointRowsOf } from '../../../packages/test-support/agent-loop-testkit/lib/index.js'
+import { restoreMapLog } from '../../tests/support/sessions.mjs'
 import { admitUserChange, parseUserChangeRecord, userChangeNoticeText, userChangeOfNoticeText } from '../src/user-change.ts'
 import { serveChangeRequest } from '../src/change-route.ts'
 import { SYMBOL_PRESETS } from '../../layers/src/index.ts'
@@ -264,9 +266,7 @@ test('checkpoint tail replay and full replay restore the same accepted annotatio
   try {
     const session = await rig.session('annotation-recovery')
     insertAnnotation(session, 0)
-    const registry = rig.ctx.sessionProjections
-    const checkpoint = registry.checkpoint(session)
-    const floor = registry.restoreFloor(checkpoint)
+    const checkpoint = checkpointRowsOf(rig.ctx, session)
     const suffix = insertAnnotation(session, 1, {
       operationId: 'annotation-after-checkpoint',
       targetRevision: 1,
@@ -276,8 +276,8 @@ test('checkpoint tail replay and full replay restore the same accepted annotatio
       change: { op: 'annotation-create', geometry: { type: 'Point', coordinates: [117, 40] }, name: 'Tail site' },
     })
     const events = session.snapshotEvents()
-    const tail = registry.restore(checkpoint, events.filter(event => event.seq >= floor), floor, session.header, session.inheritedEventCount)
-    const full = registry.restore({}, events, 0, session.header, session.inheritedEventCount)
+    const tail = restoreMapLog(rig.ctx, session, checkpoint, events)
+    const full = restoreMapLog(rig.ctx, session, {}, events)
     assert.equal(tail.checkpoint.mapContainer.seq, suffix.seq)
     assert.deepEqual(tail.snapshot.values.mapContainer, full.snapshot.values.mapContainer)
     assert.deepEqual(full.snapshot.values.mapContainer.layers[0].data.features.map(feature => feature.id), [

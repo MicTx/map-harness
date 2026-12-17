@@ -77,8 +77,7 @@ The ordinary Slot design is one table: declaration = render authorization = runt
 These pages cover the engine, the renderer, and the composition model.
 
 - [ui-renderer](../ui-renderer/README.md) — the React slot renderer implementing this package's install contract.
-- Slot system standard — the definitive composition model.
-- Component Factories — reusable definitions, local Component selection, and occurrence lifetimes.
+- [Web Client Slots](../../../docs/subsystems/slots.md) — slot ownership, extension rules, and the shipped hierarchy.
 - [Web client architecture](../../../docs/subsystems/web-client.md) — the loading chain and object layer this registry plugs into.
 
 -----

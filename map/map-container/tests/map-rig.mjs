@@ -7,7 +7,7 @@
  * `call()` reproduces exactly that step, and `result()` reproduces the loop's
  * `appendToolResult` envelope (surfaceOp + sourceEventSeqs citation).
  */
-import { createMapTestSession } from '../../tests/support/sessions.mjs'
+import { createMapTestSession, ensureMapTestSessionData } from '../../tests/support/sessions.mjs'
 import { Context } from '@deepseek-ai/cordis'
 import SessionStore from '../../../packages/core/session-store/lib/index.js'
 import { SessionId } from '../../../packages/core/session/lib/index.js'
@@ -19,13 +19,16 @@ import * as mapContainerPlugin from '../src/plugin.ts'
 let rigCounter = 0
 
 /**
- * Boot one rig: session store + projection registry + map-container plugin,
- * optionally a local filesystem rooted at `cwd`.
+ * Boot one rig: memory Session data + session store + projection registry +
+ * map-container plugin, optionally a local filesystem rooted at `cwd`. The
+ * data provider mounts first: the registry activates only behind it, so a
+ * later mount would leave the map plugin pending and `ctx.map` undefined.
  * @param { { cwd?: string } } options - workspace root for the fs service.
  * @returns the rig handle (see methods).
  */
 export async function mapRig({ cwd, mapConfig } = {}) {
   const ctx = new Context()
+  await ensureMapTestSessionData(ctx)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   const fsFiber = cwd === undefined ? undefined : await ctx.plugin(LocalFileSystem, { cwd })
@@ -95,7 +98,7 @@ export async function mapRig({ cwd, mapConfig } = {}) {
     },
     /** The client-visible wire view for one session. */
     view(session) {
-      return ctx.sessionProjections.snapshot(session, ['mapContainer']).values.mapContainer
+      return ctx.sessionProjections.getProjections(session, ['mapContainer']).values.mapContainer
     },
     /**
      * A ToolRunContext for direct `tool.execute` calls: the caller must have

@@ -79,9 +79,10 @@ export function assertSnapshotCorpusPolicy(
       || (scenario.retained.version === SESSION_FORMAT_VERSION && !retiredTools && !behaviorBaseline)) {
       throw new Error(`${scenario.key}: retained Session format must precede current v${SESSION_FORMAT_VERSION} unless it pins retired tools or an immutable behavior baseline`)
     }
-    const allowedCoverage = behaviorBaseline ? new Set(['behavior-baseline']) : retiredTools ? new Set(['retired-tools']) : scenario.retained.version === 0
-      ? REQUIRED_V0_COVERAGE
-      : REQUIRED_ADJACENT_COVERAGE
+    let allowedCoverage: ReadonlySet<string>
+    if (behaviorBaseline) allowedCoverage = new Set(['behavior-baseline'])
+    else if (retiredTools) allowedCoverage = new Set(['retired-tools'])
+    else allowedCoverage = scenario.retained.version === 0 ? REQUIRED_V0_COVERAGE : REQUIRED_ADJACENT_COVERAGE
     if (scenario.retained.coverage.some(item => !allowedCoverage.has(item))) {
       throw new Error(
         `${scenario.key}: v${scenario.retained.version} retained coverage must be ${[...allowedCoverage].join(', ')}`,

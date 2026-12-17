@@ -16,6 +16,7 @@
  * requires its accepted `tool/call` in the session log and rejects nested
  * (non-native) dispatch.
  */
+import { locateOffline } from './legacy/locate.ts'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -1171,9 +1172,11 @@ export const mapLocate = defineTool({
   name: 'map_locate',
   description:
     'Resolve one place name to coordinates for map navigation (read-only; nothing is registered). '
-    + 'Without `bbox` returns the geocoder\'s single candidate; with `bbox` ([west,south,east,north] WGS84) returns bounded POI candidates with addresses — and honestly reports found: 0 inside an area the provider cannot match. '
+    + 'Use offline:true for approximate Chinese administrative place hints without keys or network access. Otherwise, '
+    + 'without `bbox` returns the geocoder\'s single candidate; with `bbox` ([west,south,east,north] WGS84) returns bounded POI candidates with addresses — and honestly reports found: 0 inside an area the provider cannot match. '
     + 'Points are in the provider\'s geographic CRS (EPSG:4490 lon/lat for Tianditu, usable directly in map_set_view/map_fit_view). To persist or analyze fetched data use catalog_register.',
   parameters: {
+    offline: { type: 'boolean', description: 'Search the bundled AI-Map names only, optionally inside bbox. No address lookup.' },
     query: { type: 'string', required: true, description: 'The place name to resolve (1..256 chars).' },
     bbox: { type: 'array', items: { type: 'number' }, description: 'Optional [west, south, east, north] WGS84 window: switch to a bounded POI search for multiple candidates.' },
   },
@@ -1193,6 +1196,10 @@ export const mapLocate = defineTool({
       throw new SpatialError('INVALID_ARGUMENT', 'bbox is degenerate: it needs west < east and south < north')
     }
     exec.signal.throwIfAborted()
+    if (args.offline !== undefined && typeof args.offline !== 'boolean') {
+      throw new SpatialError('INVALID_ARGUMENT', 'offline must be a boolean')
+    }
+    if (args.offline) return locateOffline(query.trim(), bbox)
     const search = serviceOf<SpatialSearchService>(exec, SPATIAL_SEARCH_SERVICE)
     if (search === undefined) {
       throw new SpatialError('SPATIAL_SERVICE_UNAVAILABLE', 'map_locate requires the spatialSearch provider; this deployment has none configured')
