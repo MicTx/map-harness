@@ -2,41 +2,53 @@
 
 English | [中文](README.zh.md)
 
-Map Harness 是可自托管的地图 AI 助手。你用自然语言提问，地理信息系统（GIS）完成计算，你可以打开图层核对答案。
+Map Harness is a self-hosted map agent. Describe a task in the chat on the left. The agent chooses tools to move the view, draw features and adjust layers on the map on the right.
 
-**西边有两个居民点，东边只有一个。只能建一座服务站，建在哪边能让更多人在十分钟内步行到站？**
+> I leave Shenzhen Science Park at 7 pm. She finishes work at Coast City at 9. We have ¥5 million for our first home and want to eat dinner together more often.
 
-Map Harness is a self-hosted AI workspace for geographic analysis. Two settlements lie to the west and one to the east. Where would you build a single service center to reach more people within a ten-minute walk?
+![Seven views of a Shenzhen home search showing workplaces, driving and walking routes, shops and parks, a restaurant heatmap, grocery detours and the route to the first viewing](docs/assets/demos/shenzhen-home.gif)
 
-[选址实验 · GIS](map/docs/first-analysis/README.md) · [工具与会话 · AI & Harness](map/docs/agent-loop/README.md) · [快速开始 · Quick start](#run)
+**Visit Zhaodong first on Saturday.** The walk from Dongjiaotou Station is about 48 metres shorter to Zhaodong than to Haiwan. Stop at Wanxia Jiarun supermarket and Haiwan is about 34 metres closer. She walks home every day, while he only buys groceries occasionally. The couple’s first test is her commute. Can she leave the shop at 9 pm, take the metro and walk through the front door by 9:30?
 
-![A map session importing data, computing a buffer, styling a layer and exporting GeoJSON](docs/assets/demos/scenario-3-data-viz-export.gif)
+*Seven result screens from one DeepSeek V4.1 Flash session via Magpie, edited by topic. The two developments were shortlisted in advance. Driving routes came from Tianditu and walking routes from [OSRM](https://routing.openstreetmap.de/) ([© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)), both calculated before the comparison. The agent searched Tianditu for nearby places, overlaid routes on the AMap basemap (© AMap), mapped restaurant density and compared distances. The couple and budget are fictional. Prices, availability, opening hours and the full evening commute remain unverified.*
 
-*合成数据演示，留意图层和图例如何变化。 · This recording uses synthetic data. Watch the map layers and legend change as the conversation progresses.*
+[Build from source](#run) · [Download a release](https://github.com/MicTx/map-harness/releases) · [Try a calculation without a model key](map/docs/first-analysis/README.md#verify)
 
 <a id="dual-system-capability-matrix"></a>
 
-## 哪个站覆盖更多人？ · Which site serves more people?
+<a id="end-to-end-demonstrations"></a>
 
-合成样例中，西边两个居民点共 150 人，东边一个居民点有 200 人。数点会选西站，按十分钟内能到站的人数算，东站多覆盖 50 人。
+<a id="map-harness-capability-catalog"></a>
 
-In the [worked example](map/docs/first-analysis/README.md), two western settlements have 100 and 50 residents. A single eastern settlement has 200. On the test walking network, **the west site reaches 150 people and the east site reaches 200**. Counting dots and counting people lead to opposite choices.
+## Field inspections and site comparisons
 
-| 方向 · Interest | 试一试 · Try this | 入口 · Start here |
-| --- | --- | --- |
-| GIS | 把预算从 10 降至 5，哪座站还能建？ · Cut the budget from 10 to 5. Which site is still feasible? | [Site selection](map/docs/first-analysis/README.md) |
-| AI | 隐藏图层后，怎样确认操作生效？ · Check the map after the agent hides a layer. | [Observe, act and check](map/docs/agent-loop/README.md#observe) |
-| Harness | 数据更新后，怎样核对昨天的结果？ · Trace a restored layer to its input version. | [Follow a call](map/docs/agent-loop/README.md#trace) |
+**Land surveys · Are the factory buildings on the east side of the parcel new?**
+
+Ask a model with image input to compare two images from the same viewpoint and mark roofs that appear new. Flag areas hidden by trees in the earlier image for a site visit. If capture dates are unknown, publication dates alone cannot establish when construction took place.
+
+**Housing maintenance · Where do residents still report flooding after drainage work?**
+
+Overlay reports from several storms with the areas where crews completed drainage work. Look for recurring reports. Mark the storm drain and garage ramp as separate inspection points and check the drainage plans on site. Remove names, phone numbers and unit numbers before sharing.
+
+**Community planning · Which site puts more residents within a ten-minute walk of a new service center?**
+
+In the [site selection exercise](map/docs/first-analysis/README.md), the western site serves two residential clusters with 150 people in total. The eastern site serves just one cluster with 200 people. Would the eastern site still qualify under a tighter budget? The exercise uses a simulated network. Check entrances and detours for a real project.
+
+**Retail expansion · Which of two sites fills a gap in the existing store network?**
+
+Site A has more residents nearby, but how many can already walk to a store in ten minutes? Use the same population data and walking network to calculate ten-minute coverage for existing stores, then add A and B in separate runs. Count each resident once per scenario. Use the gain in coverage to prioritize visits and measure foot traffic on site.
 
 <a id="run"></a>
 
 <a id="run-from-source"></a>
 
-## 从源码启动 · Quick start from source
+## Quick start from source
 
-请先安装 Git、Node.js 和 pnpm，版本要求见下方。Linux 和 macOS 还需要 C 编译器。
+> [!WARNING]
+>
+> This is a developer preview. The assistant can run commands, read and write files, and access the network. Even when you host it yourself, model and map providers may receive request data. Read the [safety guide](SAFETY.md) and start with synthetic data.
 
-Use a Git checkout with Node.js `^24.22.3 || >=26.13.1` and pnpm `11.28.5`. Linux and macOS also need a C compiler. See [development prerequisites](docs/development.md).
+Install Git, Node.js `^24.22.3 || >=26.13.1` and pnpm `11.28.5`. Linux and macOS also require a C compiler. See [development prerequisites](docs/development.md).
 
 ```sh
 git clone https://github.com/MicTx/map-harness.git
@@ -46,34 +58,13 @@ node map/bin/build-web.mjs
 node map/bin/map-harness.mjs web
 ```
 
-打开终端打印的网址，添加一个空目录作为工作区，在「设置 → 模型」配置模型。没有密钥也可以运行选址教程中的本地测试。
+1. Open the URL printed in the terminal, usually `http://127.0.0.1:6425`.
+2. Add an empty folder as a workspace and configure a [provider](docs/user/guide/providers.md) under **Settings → Models**. For DeepSeek, you can also set `DEEPSEEK_API_KEY` before launch.
+3. Copy the [three sample GeoJSON files](map/tools/tests/fixtures/facility-decision) into that folder. Open a map session and ask “Map the two candidate sites and the residential clusters. Color the clusters by population. List the population of each cluster and the total.”
 
-Open the URL printed in the terminal, normally `http://127.0.0.1:6425`. Add an empty folder as a workspace and configure a [provider](docs/user/guide/providers.md) under **Settings → Models**. For DeepSeek you can also set `DEEPSEEK_API_KEY` before launch.
+Open the population layer’s attribute table. The three records should total 350 residents. If a site hides a residential cluster, ask the assistant to hide the site layer temporarily.
 
-> 试着问「用离线地名查找乌鲁木齐市，移动地图到那里，告诉我定位精度有什么限制。」
->
-> Try asking “Look up Urumqi in the offline place list, move the map there and explain how precise the location is.”
-
-The map should move near the city. The offline place list gives approximate positions. You can also [run the site selection test](map/docs/first-analysis/README.md#verify) without a model key.
-
-> [!WARNING]
->
-> 开发预览版。请先用合成数据试跑。智能体可以执行命令、读写文件并访问网络，模型和地图服务可能收到请求中的数据。
->
-> Developer preview. The agent can run commands, read and write files, and access the network. A self-hosted instance can still send data to model and map providers. Read the [safety guide](SAFETY.md), start with synthetic data and back up before upgrading.
-
-Source checkouts use `~/.map-harness-dev/<checkout-key>` by default. Stable service packages use `~/.map-harness`. Set `MAPHARNESS_HOME` to choose a data directory. [Installation and migration (Chinese)](map/docs/installation.md) · [Releases](https://github.com/MicTx/map-harness/releases)
-
-<a id="end-to-end-demonstrations"></a>
-
-<a id="map-harness-capability-catalog"></a>
-
-## 按任务看演示 · Explore by task
-
-- [三维定位 · Locate a place in 3D](docs/assets/demos/scenario-1-locate-aoi-3d.gif) · Find an area of interest and zoom in on buildings.
-- [历史影像 · Compare historical imagery](docs/assets/demos/scenario-2-wayback-compare.gif) · Switch imagery versions over the same extent.
-- [统计与选址 · Compare sites](docs/assets/demos/scenario-4-stats-access-siting.gif) · Inspect thematic maps, accessibility and candidate scenarios.
-- [编辑与撤销标注 · Edit and undo annotations](docs/assets/demos/scenario-5-annotations-collab.gif) · Check a proposed location, revise the annotation and export it.
+Source builds store data in `~/.map-harness-dev/<checkout-key>` by default. Stable service packages use `~/.map-harness`. Set `MAPHARNESS_HOME` to choose another directory. Back up your data before upgrading. See [installation and migration (in Chinese)](map/docs/installation.md).
 
 <a id="architecture-overview"></a>
 
@@ -83,22 +74,21 @@ Source checkouts use `~/.map-harness-dev/<checkout-key>` by default. Stable serv
 
 <a id="documentation"></a>
 
-## Harness 在哪里起作用？ · What does the harness do?
+## How can I check what the assistant did?
 
-模型提出下一步，空间工具完成计算。Harness 负责组织调用并记录结果，让你重开会话后还能核对当时用的是哪一版数据。
+The model chooses a tool and the spatial analysis tool performs the calculation. Map Harness records tool calls, results and map changes in the session.
 
-The model proposes a step. Spatial tools calculate the result. The harness is the runtime that coordinates those steps and records tool calls, results and map changes in a session. You can trace the number 200 to a table row and reopen the session to check which layer was selected.
+- [Check a map change](map/docs/agent-loop/README.md#observe) by asking the assistant to hide a layer and comparing the layer list before and after.
+- [Trace a calculation](map/docs/agent-loop/README.md#trace) by reopening the session and checking which version of the data the tool used.
 
-[地图插件 · Map plugins](map/README.md) · [空间工具 · Spatial tools](map/tools/README.md) · [Map Computer Use](map/map-cua/README.md) · [DeepSeek Harness architecture](docs/architecture.md) · [编写插件 · Write a plugin](docs/user/develop/basic/index.md)
+Developers can explore [map plugins](map/README.md), [spatial tools](map/tools/README.md) and [map controls](map/map-cua/README.md), read about the [underlying architecture](docs/architecture.md) or [write a plugin](docs/user/develop/basic/index.md).
 
 <a id="contributing"></a>
 
 <a id="license"></a>
 
-## 反馈与许可 · Feedback and license
+## Feedback and license
 
 [Report an issue](https://github.com/MicTx/map-harness/issues) with a minimal synthetic example. Remove credentials, real locations and workspace snapshots. See [contributing](CONTRIBUTING.md), the [code of conduct](CODE_OF_CONDUCT.md) and [security reporting](SECURITY.md).
-
-本项目限非商业使用，商业使用需另行书面授权。
 
 Map Harness uses [PolyForm Noncommercial 1.0.0](LICENSE). Commercial use requires separate written permission. The bundled DeepSeek Harness code retains its MIT license. See [third-party notices](THIRD_PARTY_NOTICES.md).

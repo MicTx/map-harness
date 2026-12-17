@@ -14,7 +14,7 @@ import { apply, resolveSourceCredentialEnv, sourceCredentialRefs } from '../src/
 const presetIds = [
   'esri-world-imagery', 'esri-world-boundaries-places', 'osm-standard',
   'tianditu-img-w', 'tianditu-vec-w', 'tianditu-cia-w', 'tianditu-cva-w',
-  'amap-imagery-labels', 'esri-wayback',
+  'amap-imagery-labels', 'amap-streets', 'esri-wayback',
 ]
 const custom = (overrides = {}) => ({
   id: 'custom-tiles',
@@ -38,7 +38,7 @@ const throwsCode = (operation, code) => assert.throws(operation, error => {
   return error.code === code
 })
 
-test('all nine presets remain ordered and default selection leaves labels off', () => {
+test('all ten presets remain ordered and default selection leaves labels off', () => {
   const catalog = create({}, 'allow')
   const page = catalog.list()
   assert.deepEqual(page.sources.map(source => source.id), presetIds)
@@ -52,6 +52,16 @@ test('all nine presets remain ordered and default selection leaves labels off', 
     kind: 'gcj02',
     version: 1,
   })
+})
+
+test('AMap streets uses the corrected map carrier without an imagery label overlay', () => {
+  const catalog = create()
+  const { basemap, labels } = catalog.selection('amap-streets').value
+  assert.equal(basemap.provider, 'amap')
+  assert.equal(basemap.adapter, 'xyz')
+  assert.deepEqual(basemap.tileAdjustment, { kind: 'gcj02', version: 1 })
+  assert.equal(labels, null)
+  assert.equal(catalog.selection('amap-streets', 'amap-imagery-labels').ok, false)
 })
 
 test('global capture policy and source grants compose without blanket inheritance', () => {
@@ -271,7 +281,7 @@ test('configured labels require a real compatible base without requiring live cr
 test('preset limits and credits come from source facts, never server software versions', () => {
   const records = create().list().sources
   assert.deepEqual(records.map(source => [source.minZoom, source.maxZoom]), [
-    [0, 23], [0, 23], [0, 19], [1, 18], [1, 18], [1, 18], [1, 18], [0, 23], [0, 23],
+    [0, 23], [0, 23], [0, 19], [1, 18], [1, 18], [1, 18], [1, 18], [0, 23], [0, 18], [0, 23],
   ])
   assert.equal(records[0].attribution, ESRI_WORLD_IMAGERY_ATTRIBUTION)
   assert.equal(records[1].attribution, ESRI_WORLD_REFERENCE_ATTRIBUTION)

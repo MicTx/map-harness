@@ -47,6 +47,7 @@ export const BASEMAP_PRESET_IDS = [
   'tianditu-cia-w',
   'tianditu-cva-w',
   'amap-imagery-labels',
+  'amap-streets',
   'esri-wayback',
 ] as const
 
@@ -477,6 +478,13 @@ const presetSpecs: readonly PresetSpec[] = [
     defaultAutomatedMapUse: 'unverified', defaultScreenshot: 'unverified',
     tileAdjustment: { kind: 'gcj02', version: 1 },
   },
+  {
+    id: 'amap-streets', title: '高德电子地图', provider: 'amap', role: 'basemap', adapter: 'xyz',
+    endpoint: 'https://wprd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=7&x={x}&y={y}&z={z}',
+    attribution: '© 高德地图', compatibleBasemapIds: [],
+    defaultAutomatedMapUse: 'unverified', defaultScreenshot: 'unverified',
+    tileAdjustment: { kind: 'gcj02', version: 1 },
+  },
 ]
 
 const WAYBACK_CATALOG_DESCRIPTOR = Object.freeze({
@@ -617,7 +625,7 @@ function buildPreset(
     supportsDynamicExport: spec.adapter === 'arcgis-mapserver',
     supportedModes: spec.provider === 'esri' ? ['map', 'scene'] : ['map'],
     minZoom: spec.provider === 'tianditu' ? 1 : 0,
-    maxZoom: spec.id === 'osm-standard' ? 19 : spec.provider === 'tianditu' ? 18 : 23,
+    maxZoom: spec.id === 'osm-standard' ? 19 : spec.provider === 'tianditu' || spec.id === 'amap-streets' ? 18 : 23,
     compatibleBasemapIds: spec.compatibleBasemapIds.map(BasemapSourceId),
     attribution: spec.attribution,
     release: defaultRelease,

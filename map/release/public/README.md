@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-Map Harness 是可自托管的地图 AI 助手。 · A self-hosted AI assistant for mapping and spatial analysis.
+Map Harness is a self-hosted map agent. Describe a task in the chat on the left. The agent chooses tools to move the view, draw features and adjust layers on the map on the right.
 
 ## Check your download
 

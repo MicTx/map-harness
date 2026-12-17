@@ -2,29 +2,41 @@
 
 [English](README.md) | 中文
 
-Map Harness 是可自托管的地图 AI 助手。你用自然语言提问，地理信息系统（GIS）完成计算，你可以打开图层核对答案。
+Map Harness 是一款可自行部署的地图 Agent。你在左侧会话里提出任务，Agent 自主调用地图工具，在右侧地图上移动视图、绘制要素、调整图层。
 
-**西边有两个居民点，东边只有一个。只能建一座服务站，建在哪边能让更多人在十分钟内步行到站？**
+> 我七点从科技园下班，她九点从海岸城下班。想买套五百万以内的婚房，能让我们多吃几顿晚饭。
 
-先猜一个答案。你可以用仓库里的三份样例文件复算，也可以先看下方的地图操作演示。
+![深圳婚房选址。地图依次展示工作地点、雨天驾车路线、出站步行路线、超市和公园、餐饮热力、买菜绕行对比和周六看房路线](docs/assets/demos/shenzhen-home.gif)
 
-[跟着案例算一遍](map/docs/first-analysis/README.zh.md) · [看 AI 怎样操作地图](map/docs/agent-loop/README.zh.md) · [从源码启动](#run)
+**周六先看招东小区。** 从东角头站步行回家，招东比海湾近约 48 米。经湾厦嘉润超市买菜，海湾反而近约 34 米。她每天走，他偶尔买菜，所以先按她的路线试一次。晚上九点从店里出发，坐地铁再走回家，九点半能进门吗？
 
-![导入空间数据、计算缓冲区、给图层分级设色，最后导出 GeoJSON](docs/assets/demos/scenario-3-data-viz-export.gif)
+*同一场 Magpie DeepSeek V4.1 Flash 会话的 7 个结果画面，按主题剪辑。候选小区已预选，驾车路线由天地图、步行路线由 [OSRM](https://routing.openstreetmap.de/)（[© OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)）预先规划。Agent 在线检索天地图地点，在高德底图（© 高德地图）上叠加路线、绘制餐饮热力图并比较距离。人物和预算为虚构设定，房价、在售情况、营业时间及夜间通勤全程待核实。*
 
-*演示使用合成数据。留意右侧图层和图例怎样随对话变化。*
+[从源码启动](#run) · [下载发行版](https://github.com/MicTx/map-harness/releases) · [不用模型密钥试算一次](map/docs/first-analysis/README.zh.md#verify)
 
 <a id="dual-system-capability-matrix"></a>
 
-## 哪个站覆盖更多人？
+<a id="end-to-end-demonstrations"></a>
 
-在[合成案例](map/docs/first-analysis/README.zh.md)里，西边的两个人口点各代表 100 人和 50 人，东边的一个点代表 200 人。按给定步行网络计算，**西站覆盖 150 人，东站覆盖 200 人**。数点会选西站，按人口算会选东站。
+<a id="map-harness-capability-catalog"></a>
 
-| 你关心什么 | 可以动手做什么 | 从哪里开始 |
-| --- | --- | --- |
-| GIS 与空间分析 | 对照 10 分钟步行范围和人口表，再把预算从 10 降到 5 | [选址实验](map/docs/first-analysis/README.zh.md) |
-| AI 与地图操作 | 让助手隐藏一个图层，核对它看到的地图和你手里的地图是否一致 | [观察、操作、复核](map/docs/agent-loop/README.zh.md#observe) |
-| Harness 与插件开发 | 从一次工具调用追到数据版本、会话记录和重新打开的图层 | [跟踪一次调用](map/docs/agent-loop/README.zh.md#trace) |
+## 从项目数据到现场核查和方案比选
+
+**自然资源调查 · 地块东侧的厂房是新建的吗？**
+
+让支持图像输入的模型比对同一视角下的两期影像，标出疑似新增的屋顶。上期树冠遮挡的地方留给外业人员核查。拍摄日期不明时，不能用影像发布日期推断施工时间。
+
+**住建部门 · 排水改造完工后，哪些地方仍反复积水？**
+
+在改造范围图上叠加完工后几场暴雨的报修记录，找出多次报修的位置。例如，可以将路口雨水箅和车库坡道列为两处核查点，现场对照管线图确认水从哪里来。分享前去掉住户姓名、电话和门牌号。
+
+**社区规划 · 只能增设一座服务站，哪个方案能让更多居民步行十分钟到站？**
+
+[选址算例](map/docs/first-analysis/README.zh.md)里，西站覆盖两个居民点，共 150 人。东站只覆盖一个居民点，却有 200 人。评审时可以接着问，预算收紧后，东站还建得起吗？算例使用模拟路网，实际项目还要核实小区出入口和绕行路线。
+
+**连锁品牌拓展 · 两个备选网点，哪个能填补现有门店的覆盖空白？**
+
+甲址周边住的人更多，但其中多少人步行十分钟就能到老店？用同一份人口数据和路网，先算现有门店的十分钟步行覆盖人口，再分别加入甲址、乙址重算。每个方案里，同一位居民只计一次。拓展团队可以根据新增覆盖人数安排踏勘，再到现场核实客流。
 
 <a id="run"></a>
 
@@ -32,7 +44,11 @@ Map Harness 是可自托管的地图 AI 助手。你用自然语言提问，地�
 
 ## 从源码启动
 
-使用 Git 克隆仓库。准备 Node.js `^24.22.3 || >=26.13.1` 和 pnpm `11.28.5`。Linux 和 macOS 还需要 C 编译器。详见[开发环境](docs/development.zh.md)。
+> [!WARNING]
+>
+> 当前版本为开发预览版。助手可以执行命令、读写文件和访问网络。即使自行部署，模型和地图服务也可能收到请求中的数据。请先阅读[安全说明](SAFETY.zh.md)，用合成数据试跑。
+
+准备好 Git、Node.js `^24.22.3 || >=26.13.1` 和 pnpm `11.28.5`。Linux 和 macOS 还需要 C 编译器。详见[开发环境](docs/development.zh.md)。
 
 ```sh
 git clone https://github.com/MicTx/map-harness.git
@@ -42,28 +58,13 @@ node map/bin/build-web.mjs
 node map/bin/map-harness.mjs web
 ```
 
-在浏览器打开终端打印的地址，默认是 `http://127.0.0.1:6425`。添加一个空目录作为工作区，在**设置 → 模型**中配置[模型提供方](docs/user/guide/providers.zh.md)。使用 DeepSeek 时也可在启动前设置 `DEEPSEEK_API_KEY`。
+1. 打开终端显示的网址，通常是 `http://127.0.0.1:6425`。
+2. 添加一个空文件夹作为工作区，在**设置 → 模型**中配置[模型提供方](docs/user/guide/providers.zh.md)。使用 DeepSeek 时，也可以在启动前设置 `DEEPSEEK_API_KEY`。
+3. 把[选址算例的三个 GeoJSON 文件](map/tools/tests/fixtures/facility-decision)复制到工作区，打开地图会话，试着问「把两个候选站和居民点标在图上。按人口给居民点分级设色，列出各点人数和总人口。」
 
-> 试着问「用离线地名查找乌鲁木齐市，移动地图到那里，告诉我定位精度有什么限制。」
+打开人口图层的属性表，核对三条记录是否合计 350 人。如果站点遮住了居民点，可以让助手暂时隐藏站点图层。
 
-你应该看到地图移到城市附近。离线地名表只给出大致位置。无需模型密钥也能[运行选址测试](map/docs/first-analysis/README.zh.md#verify)。
-
-> [!WARNING]
->
-> 开发预览版。智能体能执行命令、读写文件和访问网络。自托管仍可能向模型或地图服务发送数据。先读[安全说明](SAFETY.zh.md)，用合成数据试跑，升级前备份。
-
-源码实例默认使用 `~/.map-harness-dev/<checkout-key>`。正式服务包默认使用 `~/.map-harness`。可用 `MAPHARNESS_HOME` 指定数据目录。[安装与迁移](map/docs/installation.md) · [版本下载](https://github.com/MicTx/map-harness/releases)
-
-<a id="end-to-end-demonstrations"></a>
-
-<a id="map-harness-capability-catalog"></a>
-
-## 按任务看演示
-
-- [定位与三维视图](docs/assets/demos/scenario-1-locate-aoi-3d.gif) · 从地点搜索进入感兴趣区域，放大查看建筑。
-- [对比历史影像](docs/assets/demos/scenario-2-wayback-compare.gif) · 切换影像版本，检查同一范围内的变化。
-- [统计与选址](docs/assets/demos/scenario-4-stats-access-siting.gif) · 查看专题图、可达性和候选方案。
-- [编辑与撤销标注](docs/assets/demos/scenario-5-annotations-collab.gif) · 核对建议位置，修改标注，再导出。
+源码版默认把数据保存在 `~/.map-harness-dev/<checkout-key>`，正式服务包使用 `~/.map-harness`。可用 `MAPHARNESS_HOME` 指定其他目录。升级前请备份数据，详见[安装与迁移](map/docs/installation.md)。
 
 <a id="architecture-overview"></a>
 
@@ -73,11 +74,14 @@ node map/bin/map-harness.mjs web
 
 <a id="documentation"></a>
 
-## Harness 在哪里起作用？
+## 怎样核对助手的操作？
 
-模型提出下一步，空间工具计算结果。Harness 是组织这些步骤的运行环境。它把工具调用、结果和地图变化记在同一次会话里。你可以回到数据表检查「200」来自哪一行，也可以重新打开会话核对当时选中的图层。
+模型决定下一步调用哪个工具，空间分析工具负责计算。Map Harness 在会话里记录工具调用、计算结果和地图变化。
 
-[地图插件与构建命令](map/README.zh.md) · [空间工具](map/tools/README.zh.md) · [地图 Computer Use](map/map-cua/README.zh.md) · [DeepSeek Harness 架构](docs/architecture.zh.md) · [编写插件](docs/user/develop/basic/index.zh.md)
+- [检查地图变化](map/docs/agent-loop/README.zh.md#observe)时，可以让助手隐藏一个图层，再对照操作前后的图层列表。
+- [追溯计算结果](map/docs/agent-loop/README.zh.md#trace)时，可以重新打开会话，查看计算用的是哪一版数据。
+
+开发者可以从[地图插件](map/README.zh.md)、[空间工具](map/tools/README.zh.md)和[地图操作接口](map/map-cua/README.zh.md)入手，了解[底层架构](docs/architecture.zh.md)或[编写插件](docs/user/develop/basic/index.zh.md)。
 
 <a id="contributing"></a>
 
