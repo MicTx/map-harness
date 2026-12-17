@@ -29,6 +29,7 @@ import { parseBasemapSelection } from '../../layers/src/basemap.ts'
 import { TOOL_CARD_DICTIONARY, TOOL_RUNTIME_CARD_ENTRIES, cardTitleOf, cardLinesOf, toolCardEntryOf } from '../src/tool-cards/index.ts'
 import { toolCardModelOf } from '../src/client/tool-card-model.ts'
 import { layerPayload, mapRig, pointCollection } from './map-rig.mjs'
+import { restoreMapLog } from '../../tests/support/sessions.mjs'
 
 const sha = value => createHash('sha256').update(value).digest('hex')
 
@@ -387,13 +388,7 @@ test('JSONL replay equivalence: cold replay matches live batch fold and matches 
 
     // Cold JSONL replay of the batch session produces byte-identical projection state.
     const serializedLog = batchSession.snapshotEvents().map(event => JSON.parse(JSON.stringify(event)))
-    const replayed = batchRig.ctx.sessionProjections.restore(
-      {},
-      serializedLog,
-      0,
-      batchSession.header,
-      batchSession.inheritedEventCount,
-    )
+    const replayed = restoreMapLog(batchRig.ctx, batchSession, {}, serializedLog)
     assert.deepEqual(replayed.snapshot.values.mapContainer, batchRig.view(batchSession))
     assert.deepEqual(replayed.checkpoint.mapContainer.val, batchRig.state(batchSession))
 

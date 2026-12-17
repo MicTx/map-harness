@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import sharp from 'sharp'
 import { mapRig } from '../../map-container/tests/map-rig.mjs'
+import { restoreMapLog } from '../../tests/support/sessions.mjs'
 import { waybackDescriptor } from '../../map-container/src/wayback.ts'
 import { parseBasemapSelection } from '../../layers/src/basemap.ts'
 import { buildMapChangeMeta, buildMapObservationMeta, expectedObservationSources, observationCompositionOf } from '../../map-container/src/index.ts'
@@ -296,8 +297,7 @@ test('an agent applies and undoes a visual-change candidate with truthful attrib
   state = pair.rig.state(pair.session)
   assert.equal(state.visualChanges[0].status, 'proposed')
   assert.equal(state.layers.some(layer => layer.id === 'user-annotations'), false)
-  const restored = pair.rig.ctx.sessionProjections.restore({}, pair.session.snapshotEvents(), 0,
-    pair.session.header, pair.session.inheritedEventCount)
+  const restored = restoreMapLog(pair.rig.ctx, pair.session)
   assert.deepEqual(restored.checkpoint.mapContainer.val, state)
 })
 

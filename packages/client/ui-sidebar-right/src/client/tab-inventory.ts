@@ -21,17 +21,21 @@ export class SidebarTabInventory {
 
   /** @param storage - Instance adapter; omitted in standalone callers to preserve stock keys. */
   constructor(storage: BrowserStorage = createBrowserStorage()) {
-    try {
-      for (const key of storage.keys()) {
-        if (!key.startsWith(`${sidebarPersistence}.`)) continue
-        const sessionId = key.slice(sidebarPersistence.length + 1) as SessionId
-        const saved = readSidebarLayout(sessionId, storage)
-        if (saved !== undefined) this.sessions.set(sessionId, Object.values(saved.layout.tabs).map(tab => ({
-          sessionId, tabId: tab.id, kind: tab.kind, contentId: tab.contentId,
-        })))
-      }
-      this.publish()
-    } catch (_storageUnavailable) { /* Adopted in-memory layouts still publish their open tabs. */ }
+    let keys: readonly string[]
+    try { keys = storage.keys() }
+    catch (_storageUnavailable) {
+      // Inaccessible storage holds no saved layouts; adopted in-memory layouts still publish their open tabs.
+      keys = []
+    }
+    for (const key of keys) {
+      if (!key.startsWith(`${sidebarPersistence}.`)) continue
+      const sessionId = key.slice(sidebarPersistence.length + 1) as SessionId
+      const saved = readSidebarLayout(sessionId, storage)
+      if (saved !== undefined) this.sessions.set(sessionId, Object.values(saved.layout.tabs).map(tab => ({
+        sessionId, tabId: tab.id, kind: tab.kind, contentId: tab.contentId,
+      })))
+    }
+    this.publish()
   }
 
   /**

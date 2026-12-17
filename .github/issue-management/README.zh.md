@@ -41,7 +41,7 @@ REST 读取使用仓库 `GITHUB_TOKEN`。Project 校验使用独立的 App token
 <a id="lifecycle-events"></a>
 ## 生命周期事件
 
-Issue lifecycle独立于 PR 校验强制范围修改 Project 数据。PR 打开、重新打开和正文编辑可将解决型 Issue 推进至 `In progress`；仅编辑标题不会。请求评审以 `In review` 为目标。请求修改的评审以 `In progress` 为目标，并遵守人工状态归属与终态保护。
+Issue lifecycle独立于 PR 校验强制范围修改 Project 数据。PR 打开、重新打开和正文编辑可将解决型 Issue 推进至 `In progress`；仅编辑标题不会。请求评审以 `In review` 为目标。请求修改的评审以 `In progress` 为目标，并保留人工状态归属与终态保护（历史依据见已归档的评审状态决策）。
 
 仅批准或仅评论的评审不分配生命周期 runner。PR 推送与标签变更，以及 Issue 指派变更，不触发生命周期工作。其他已订阅的 Issue 事件维护 Project 归属、状态及审计评论；精确订阅列表由工作流定义。
 

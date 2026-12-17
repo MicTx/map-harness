@@ -225,7 +225,7 @@ function createStepRunContext(
     name: outerExec.name,
     arguments: resolvedArgs,
     token: outerExec.token,
-    parent: { token: outerExec.token, environment: outerExec.environment },
+    parent: { token: outerExec.token, host: outerExec.host },
     signal,
     ...(outerExec.agent !== undefined ? { agent: outerExec.agent } : {}),
     ...(outerExec.toolStep !== undefined ? { toolStep: outerExec.toolStep } : {}),

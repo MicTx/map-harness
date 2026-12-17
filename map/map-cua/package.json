@@ -1,0 +1,78 @@
+{
+  "name": "@map-harness/map-cua",
+  "description": "Computer Use provider for the session map: installs the upstream cua and cua_run_code tools over an in-process backend that observes and operates the live session map through map_observe, map_use, and the map change ops",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./channel": {
+      "types": "./lib/types/channel.d.ts",
+      "default": "./lib/channel.js"
+    },
+    "./handler": {
+      "types": "./lib/types/handler.d.ts",
+      "default": "./lib/handler.js"
+    },
+    "./actions": {
+      "types": "./lib/types/actions.d.ts",
+      "default": "./lib/actions.js"
+    },
+    "./tree": {
+      "types": "./lib/types/tree.d.ts",
+      "default": "./lib/tree.js"
+    },
+    "./guidance": {
+      "types": "./lib/types/guidance.d.ts",
+      "default": "./lib/guidance.js"
+    },
+    "./surface": {
+      "types": "./lib/types/surface.d.ts",
+      "default": "./lib/surface.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsc -b tsconfig.json && tsdown",
+    "test": "node --test --experimental-strip-types tests/*.spec.mjs",
+    "watch": "tsdown --watch"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/channel.js",
+    "lib/handler.js",
+    "lib/actions.js",
+    "lib/tree.js",
+    "lib/guidance.js",
+    "lib/surface.js",
+    "lib/types/**/*.d.ts"
+  ],
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:~"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-brand": "workspace:*",
+    "@deepseek-ai/dsh-cua": "workspace:*",
+    "@deepseek-ai/dsh-llm": "workspace:*",
+    "@deepseek-ai/dsh-util-values": "workspace:*",
+    "@deepseek-ai/schemastery": "workspace:~",
+    "@map-harness/map-container": "workspace:*",
+    "@map-harness/map-tools": "workspace:*"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-attachment": "workspace:*",
+    "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-subagent": "workspace:*",
+    "@deepseek-ai/dsh-tool-registry-ptc": "workspace:*",
+    "@deepseek-ai/dsh-tools": "workspace:*"
+  }
+}

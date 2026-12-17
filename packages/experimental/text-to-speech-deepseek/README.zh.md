@@ -54,7 +54,7 @@ HTTP 401 只按状态码分类：账号登录凭据通过授权对象的 `reject
 <a id="further-exploration"></a>
 ## 进一步探索
 
-[朗读子系统](../../../docs/subsystems/read-aloud.zh.md) · 分段控速决策
+[朗读子系统](../../../docs/subsystems/read-aloud.zh.md)
 
 -----
 

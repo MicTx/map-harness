@@ -79,7 +79,6 @@ The connection disables the helper’s SIGUSR1 debugger activation: the script i
 ## Further Exploration
 
 - [SSH subsystem](../../../docs/subsystems/ssh.md) — execution coordinates, transport semantics and lifecycle ownership.
-- POSIX SSH decision — rationale, alternatives and required verification.
 
 -----
 

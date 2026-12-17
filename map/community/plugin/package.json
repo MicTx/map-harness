@@ -1,0 +1,33 @@
+{
+  "name": "dsh-plugin-map",
+  "version": "0.1.0",
+  "description": "Explore WGS84 layers, measure routes and areas, and find places in DeepSeek Harness.",
+  "type": "module",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "icon": "./icon.svg",
+  "homepage": "https://github.com/MicTx/dsh-plugin-map",
+  "repository": { "type": "git", "url": "git+https://github.com/MicTx/dsh-plugin-map.git" },
+  "keywords": ["dsh-plugin", "geojson", "gis", "map"],
+  "engines": { "dsh": "0.2.2-rc.5 || 0.2.3-alpha.4 || 0.3.0-alpha.1" },
+  "exports": {
+    ".": "./host/index.js",
+    "./client": "./client/index.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": ["host/index.js", "host/geometry.js", "client/index.js", "cordis.patch.yml", "locale/en.json", "locale/zh.json", "icon.svg", "README.md", "README.zh.md", "LICENSE"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-tool"
+      ]
+    }
+  }
+}

@@ -7,6 +7,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { mapRig, layerPayload, pointCollection } from '../../map-container/tests/map-rig.mjs'
+import { restoreMapLog } from '../../tests/support/sessions.mjs'
+import { checkpointRowsOf, restoreCheckpoint } from '../../../packages/test-support/agent-loop-testkit/lib/index.js'
 import { buildMapChangeMeta } from '../../map-container/src/protocol.ts'
 import { mapUse } from '../src/map-use-tools.ts'
 import { mapObserve } from '../src/observation-tools.ts'
@@ -273,16 +275,15 @@ test('a takeover between validation and acceptance refuses the camera result and
     assert.equal(rig.state(session).revision, 0)
     const before = structuredClone(rig.state(session).view)
     interrupt(rig, session)
-    const registry = rig.ctx.sessionProjections
-    const checkpoint = registry.checkpoint(session)
-    const floor = registry.restoreFloor(checkpoint)
+    const checkpoint = checkpointRowsOf(rig.ctx, session)
     rig.result(session, call, { meta: value.meta })
     assert.equal(rig.state(session).revision, 0)
     assert.deepEqual(rig.state(session).view, before)
     assert.equal(rig.map.interactionOf(session).stopped, 'user-interrupted')
     const events = session.snapshotEvents()
-    const suffix = registry.restore(checkpoint, events.filter(event => event.seq >= floor), floor, session.header, session.inheritedEventCount)
-    const full = registry.restore({}, events, 0, session.header, session.inheritedEventCount)
+    const log = { header: session.header, events, inheritedEventCount: session.inheritedEventCount, eventState: 'shared-frozen' }
+    const suffix = restoreCheckpoint(rig.ctx, checkpoint, log)
+    const full = restoreCheckpoint(rig.ctx, {}, log)
     assert.deepEqual(suffix.checkpoint.mapContainer.val, full.checkpoint.mapContainer.val)
     assert.equal(full.checkpoint.mapContainer.val.interaction.stopped, 'user-interrupted')
     const { mapObserve } = await import('../src/observation-tools.ts')
@@ -329,8 +330,12 @@ test('a successful click consumes its observation and replays selection without 
     const args = { action: 'pan', observation_id: 'obs-1', dx_px: 1, dy_px: 0 }
     callInTurn(session, 1, 'reuse', 'map_use', args)
     await assert.rejects(mapUse.execute(args, rig.exec(session, { callId: 'reuse' })), /STALE_OBSERVATION/)
-    const registry = rig.ctx.sessionProjections
-    const restored = registry.restore({}, session.snapshotEvents(), 0, session.header, session.inheritedEventCount)
+    const restored = restoreCheckpoint(rig.ctx, {}, {
+      header: session.header,
+      events: session.snapshotEvents(),
+      inheritedEventCount: session.inheritedEventCount,
+      eventState: 'shared-frozen',
+    })
     assert.deepEqual(restored.checkpoint.mapContainer.val.interaction, rig.map.interactionOf(session))
     assert.equal(rig.ctx.get('mapInteraction').pendingCount, 0)
   } finally { await rig.dispose() }
@@ -377,12 +382,16 @@ test('old and future projection cache versions refold the same stopped state fro
   const { rig, session } = await seededRig()
   try {
     interrupt(rig, session)
-    const registry = rig.ctx.sessionProjections
-    const checkpoint = registry.checkpoint(session)
+    const checkpoint = checkpointRowsOf(rig.ctx, session)
     const events = session.snapshotEvents()
     for (const ver of [12, checkpoint.mapContainer.ver + 1]) {
       const stale = { ...checkpoint, mapContainer: { ...checkpoint.mapContainer, ver, val: { ...checkpoint.mapContainer.val, interaction: { ...rig.map.interactionOf(session), stopped: null, actions: 0 } } } }
-      const restored = registry.restore(stale, events, 0, session.header, session.inheritedEventCount)
+      const restored = restoreCheckpoint(rig.ctx, stale, {
+        header: session.header,
+        events,
+        inheritedEventCount: session.inheritedEventCount,
+        eventState: 'shared-frozen',
+      })
       assert.deepEqual(restored.checkpoint.mapContainer.val, rig.state(session))
     }
   } finally { await rig.dispose() }
@@ -489,7 +498,7 @@ test('legacy camera result text replays through unchanged map-use metadata witho
     rig.result(session, call, { meta, text: legacy })
     assert.equal(rig.state(session).revision, candidate_revision)
     const events = session.snapshotEvents()
-    const restored = rig.ctx.sessionProjections.restore({}, events, 0, session.header, session.inheritedEventCount)
+    const restored = restoreMapLog(rig.ctx, session, {}, events)
     assert.deepEqual(restored.checkpoint.mapContainer.val, rig.state(session))
     const text = events.at(-1).data.message.content[0].text
     assert.equal(text, legacy)

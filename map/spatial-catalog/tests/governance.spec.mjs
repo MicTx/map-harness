@@ -14,6 +14,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import SessionStore from '../../../packages/core/session-store/lib/index.js'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
+import { ensureMapTestSessionData } from '../../tests/support/sessions.mjs'
 import * as catalogPlugin from '../src/plugin.ts'
 import {
   AUTHORIZATION_LATTICE,
@@ -45,6 +46,7 @@ import { trackedTmpDir } from '../../spatial-storage/tests/support.mjs'
 async function governanceRig(label, pluginConfig = {}) {
   const dir = trackedTmpDir(`governance-${label}`)
   const ctx = new Context()
+  await ensureMapTestSessionData(ctx)
   const sessionFiber = await ctx.plugin(SessionStore)
   const registryFiber = await ctx.plugin(SessionProjectionRegistry)
   const catalogFiber = await ctx.plugin(catalogPlugin, { root: dir.path, ...pluginConfig })

@@ -225,14 +225,15 @@ function TabSlot({
     useTabNavigation,
   }), [tab.id, seat, fullscreen, active, signal, tabActions, useStore, useTabNavigation, shortcuts])
   const content = renderSlot(seat, {}, { entryKey: definition?.id ?? tab.kind, fallback, hookContext })
+  // Make the opted-in body the containing block for its fixed-position descendants.
+  const bodyStyle = stackedType && definition?.narrowLayout === 'stacked' ? { contain: 'layout' } : undefined
   return seat === 'sidebar.right.pane.tab.title'
     ? <span key={id} className={css.tabTitle} data-sidebar-right-tab={tab.id} data-sidebar-right-occurrence={id}>{content}</span>
     : (
       <div
         key={id}
         className={css.tabBody}
-        // Make the opted-in body the containing block for its fixed-position descendants.
-        style={stackedType && definition?.narrowLayout === 'stacked' ? { contain: 'layout' } : undefined}
+        style={bodyStyle}
         data-sidebar-right-tab={tab.id}
         data-sidebar-right-occurrence={id}
       >
@@ -322,6 +323,12 @@ function PanelChrome({ sessionId, fullscreen, actions, t, shortcuts, toggleFulls
   )
 }
 
+/** Presentation kind of the docked panel: fullscreen covers the frame, stacked fills its frame row, push takes a column. */
+function panelMode(fullscreen: boolean, stacked: boolean): 'fullscreen' | 'stacked' | 'push' {
+  if (fullscreen) return 'fullscreen'
+  return stacked ? 'stacked' : 'push'
+}
+
 /**
  * The panel: the docked surface with the two controls in its top-right strip,
  * anchored to the frame's right edge and slid off it while collapsed.
@@ -357,7 +364,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
   const canDockCloseTab = useCallback((tabId: TabId): boolean => canCloseTab(surface, tabId), [surface])
   const keepTabMounted = useCallback((tab: TabRecord): boolean =>
     retainsBody(tab, types.find(type => type.kind === tab.kind)), [types])
-  const panelWidth = fullscreen ? 'calc(100vw + 1px)' : panel.stacked ? '100%' : `${width}px`
+  const panelWidth = fullscreen ? 'calc(100vw + 1px)' : `${width}px`
   return (
     <div
       ref={panelRef}
@@ -365,9 +372,13 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
       // Fullscreen is 1px wider than the viewport: the first column's divider,
       // which separates the panel from the conversation, sits past the window's
       // left edge where the frame clips it, and slides into view with the panel.
-      style={{ width: panelWidth, '--dsh-sidebar-width': panelWidth } as CSSProperties}
+      // A stacked panel fills its frame row instead: a percentage is not a `<length>`,
+      // so the registered width property cannot carry it and the width is set directly.
+      style={panel.stacked
+        ? { width: '100%' }
+        : { '--dsh-sidebar-right-panel-width': panelWidth } as CSSProperties}
       data-sidebar-right-session={sessionId}
-      data-sidebar-right-panel={fullscreen ? 'fullscreen' : panel.stacked ? 'stacked' : 'push'}
+      data-sidebar-right-panel={panelMode(fullscreen, panel.stacked)}
       data-rightbar-row={panel.stacked && panel.active && expanded || undefined}
       data-sidebar-right-open={expanded || undefined}
       data-sidebar-right-opening={opening || undefined}

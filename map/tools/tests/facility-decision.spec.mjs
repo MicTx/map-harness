@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import * as JsonlSessionPersistence from '../../../packages/session/session-persistence-jsonl/lib/index.js'
 import { createAssistantMessage } from '../../../packages/llm/llm/lib/index.js'
 import { mapRig } from '../../map-container/tests/map-rig.mjs'
+import { restoreMapLog } from '../../tests/support/sessions.mjs'
 import * as catalogPlugin from '../../spatial-catalog/src/plugin.ts'
 import * as accessibilityPlugin from '../../spatial-accessibility/src/plugin.ts'
 import { HOST_SUBJECT } from '../../spatial-catalog/src/index.ts'
@@ -200,7 +201,7 @@ test('measured coverage drives the decision, styled export and durable recovery'
   let restored
   try {
     const { events } = await handle.read()
-    restored = env.rig.ctx.sessionProjections.restore({}, events, 0, handle.header, 0)
+    restored = restoreMapLog(env.rig.ctx, { header: handle.header, inheritedEventCount: 0, snapshotEvents: () => events }, {}, events)
     assert.ok(events.some(event => event.type === 'tool/result'
       && event.data.message.content.some(block => block.type === 'text' && block.text.includes('"top_id":"east"'))))
   } finally {

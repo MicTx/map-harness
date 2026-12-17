@@ -77,7 +77,6 @@ const manifest: DshPackageManifest = {
 ## 进一步探索
 
 - [Profile 启动器](../../boot/app-boot/README.zh.md#profiles)——manifest 加载与组合。
-- 公共包元数据——字段位置与读取方归属。
 
 <a id="model-experience"></a>
 ## 模型体验

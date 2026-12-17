@@ -34,11 +34,13 @@ async function buildFixture(observationId = recordedId, observationError: false 
   await using history = await openSyntheticSession('map-use-replay-unit')
   const { session } = history
   session.append('tool/call', { turn: 1, step: 1, callId: observeCallId, name: 'map_observe', arguments: '{}' })
+  let observationText: string
+  if (observationError === false) observationText = JSON.stringify({ observation_id: observationId, revision: 2, view_id: 'view' })
+  else if (typeof observationError === 'string') observationText = observationError
+  else observationText = JSON.stringify(observationError)
   session.append('tool/result', { turn: 1, step: 1, message: createToolResultMessage({
     callId: observeCallId, isError: observationError !== false,
-    content: [{ type: 'text', text: observationError !== false
-      ? (typeof observationError === 'string' ? observationError : JSON.stringify(observationError))
-      : JSON.stringify({ observation_id: observationId, revision: 2, view_id: 'view' }) }],
+    content: [{ type: 'text', text: observationText }],
   }) }, { surfaceOp: 'append' })
   const call: ToolCallBlock = { type: 'tool-call', id: panCallId, name: 'map_use',
     arguments: JSON.stringify({ action: 'pan', observation_id: recordedId, dx_px: 60, dy_px: 40 }) }

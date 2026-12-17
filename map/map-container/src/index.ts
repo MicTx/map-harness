@@ -16,7 +16,7 @@
 
 export { type MapContainerState, type MapLayerRecord, type MapLayerLegend, type MapLayerStream, type MapLayerTerrain, type MapViewRecord, type MapAoiRecord, type MapOperationSummary, type GeoJsonFeatureCollection } from './registry.ts'
 export {
-  DATA_META_KIND, DATA_META_SCHEMA_VERSION, MAX_DATA_META_BYTES, DATA_EXPORT_FORMATS, DATA_EXPORT_TOOLS,
+  DATA_META_KIND, DATA_META_SCHEMA_VERSION, MAX_DATA_META_BYTES, DATA_EXPORT_FORMATS, DATA_EXPORT_TOOLS, MAX_DATA_EXPORT_FEATURE_IDS, MAX_DATA_EXPORT_FEATURE_ID_LENGTH,
   decodeDataExportMeta, type DataExportArtifactEntry, type DataExportFormat, type DataExportMeta,
   type DataExportToolName, type DecodedDataExportMeta,
 } from './data-export.ts'

@@ -17,6 +17,7 @@ import SessionStore from '../../../packages/core/session-store/lib/index.js'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
 import { createToolResultMessage, createUserMessage, createAssistantMessage } from '../../../packages/llm/llm/lib/index.js'
 import { mapRig } from '../../map-container/tests/map-rig.mjs'
+import { restoreMapLog } from '../../tests/support/sessions.mjs'
 import * as catalogPlugin from '../../spatial-catalog/src/plugin.ts'
 import * as observationPlugin from '../../map-container/src/plugin.ts'
 import * as spatialContextPlugin from '../../spatial-context/src/plugin.ts'
@@ -216,7 +217,7 @@ test('multi-turn references resolve; cancellation folds nothing; recovery replay
   await persistence.flush()
   const readHandle = await persistence.open(session.id, 'read')
   const { events } = await readHandle.read()
-  const restored = rig.ctx.sessionProjections.restore({}, events, 0, readHandle.header, 0)
+  const restored = restoreMapLog(rig.ctx, { header: readHandle.header, inheritedEventCount: 0, snapshotEvents: () => events }, {}, events)
   await readHandle.close()
   const recoveredFrame = restored.checkpoint.decisionFrame.val
   assert.equal(recoveredFrame.goal?.goalRevision, 2, 'the recovered frame replays the goal history')

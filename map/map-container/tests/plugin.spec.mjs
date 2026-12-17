@@ -12,12 +12,14 @@ import { Context } from '@deepseek-ai/cordis'
 import SessionStore from '../../../packages/core/session-store/lib/index.js'
 import { SessionId } from '../../../packages/core/session/lib/index.js'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
+import { MemorySessionDataService } from '../../../packages/test-support/agent-loop-testkit/lib/index.js'
 import { createToolResultMessage } from '../../../packages/llm/llm/lib/index.js'
 import * as mapContainerPlugin from '../src/plugin.ts'
 
-/** Mount the projection host the container plugin injects. */
+/** Mount the projection host the container plugin injects: the registry activates only behind a Session data provider. */
 async function projectionContext() {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   return ctx

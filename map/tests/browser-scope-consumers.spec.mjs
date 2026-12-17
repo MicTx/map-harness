@@ -34,7 +34,7 @@ test('the enabled package graph declares the existing client-store workspace dep
   const packages = ['connection', 'ui-renderer', 'ui-schedule', 'ui-open-in-app', 'ui-plugin-manager', 'ui-trajectory']
   for (const name of packages) {
     const manifest = JSON.parse(readFileSync(join(repo, `packages/client/${name}/package.json`), 'utf8'))
-    const section = name === 'connection' ? 'dependencies' : 'devDependencies'
+    const section = 'devDependencies'
     assert.equal(manifest[section]?.['@deepseek-ai/dsh-client-store'], 'workspace:*', `${name} must declare client-store in ${section}`)
   }
 })

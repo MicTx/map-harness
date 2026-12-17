@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import SessionStore from '../../../packages/core/session-store/lib/index.js'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
+import { ensureMapTestSessionData } from '../../tests/support/sessions.mjs'
 import * as catalogPlugin from '../src/plugin.ts'
 import { trackedTmpDir } from '../../spatial-storage/tests/support.mjs'
 
@@ -21,6 +22,7 @@ import { trackedTmpDir } from '../../spatial-storage/tests/support.mjs'
 async function rig(label, pluginConfig = {}) {
   const dir = trackedTmpDir(`session-isolation-${label}`)
   const ctx = new Context()
+  await ensureMapTestSessionData(ctx)
   const sessionFiber = await ctx.plugin(SessionStore)
   const registryFiber = await ctx.plugin(SessionProjectionRegistry)
   const catalogFiber = await ctx.plugin(catalogPlugin, { root: dir.path, ...pluginConfig })
@@ -173,6 +175,7 @@ test('forkSession registers the child library and never widens resource visibili
 test('plugin disposal awaits dependent consumer cleanup before closing SQLite/DuckDB handles and rejects invalid config before registering projection', async () => {
   const dir = trackedTmpDir('session-isolation-lifecycle')
   const ctx = new Context()
+  await ensureMapTestSessionData(ctx)
   const sessionFiber = await ctx.plugin(SessionStore)
   const registryFiber = await ctx.plugin(SessionProjectionRegistry)
   try {

@@ -18,11 +18,11 @@
   en: 042e90cfd6014572
   zh: 5f430cf031629b7e
 /deepseek-ai-dsh-tools/use-this-package/register-a-tool:
-  en: a3dd83d8b31ec577
-  zh: f57e98e0e4c8d71e
+  en: 8f6ea1224a56ab27
+  zh: 93de986dd392c2e9
 /deepseek-ai-dsh-tools/use-this-package/compose-registries:
-  en: 3659bb7835af4425
-  zh: 478eca264ebfb4c5
+  en: 8c0a7ae273ef2001
+  zh: 6190901efc6f1860
 /deepseek-ai-dsh-tools/use-this-package/offer-tools-to-individual-agents:
   en: 01c0298c034009a5
   zh: 106c1d20d4312177
@@ -32,18 +32,18 @@
 /deepseek-ai-dsh-tools/use-this-package/enforce-policy-on-calls:
   en: cbfe8317565ac62d
   zh: 1e71c66941e50881
-/deepseek-ai-dsh-tools/use-this-package/run-tools-in-execution-environments:
-  en: 9a4948ac3744ee37
-  zh: c42e3aca4008912b
+/deepseek-ai-dsh-tools/use-this-package/run-tools-on-execution-hosts:
+  en: 76dcad073d6ac455
+  zh: 74af2647f4794b98
 /deepseek-ai-dsh-tools/use-this-package/host-presentation-descriptors:
-  en: bb4ffeeee46dfa22
-  zh: 046c4eff49f3bb0f
+  en: 07869d7d5c998b29
+  zh: 037e59193b2c63c9
 /deepseek-ai-dsh-tools/understand-the-implementation:
   en: ce7e776e9d516bdb
   zh: 59d2751743db7795
 /deepseek-ai-dsh-tools/understand-the-implementation/design-concept:
-  en: 3ac582f963c02802
-  zh: d487f7465771a5ec
+  en: 0ded145ec0ea6ecd
+  zh: 5645a1a384d460ab
 /deepseek-ai-dsh-tools/understand-the-implementation/source-map:
   en: c84248c82891c490
   zh: c354880f522f9f3d
@@ -57,8 +57,8 @@
   en: 55b9c04939a49b6c
   zh: 10541c35cd4d7e5d
 /deepseek-ai-dsh-tools/further-exploration:
-  en: 9866eeb9191af699
-  zh: 70bfb02f9a590d78
+  en: a8d0c0a16112cbfe
+  zh: 2241f091661b48a9
 /deepseek-ai-dsh-tools/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90

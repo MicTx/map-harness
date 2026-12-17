@@ -259,3 +259,70 @@ test('a CSV export of a line layer refuses; the model can pivot to geojson', asy
     await chain.dispose()
   }
 })
+
+test('explicit subsets preserve source order, input identity and retry without leaking other rows', async () => {
+  const chain = await chainRig('subset')
+  try {
+    chain.put('points.csv', utf8('id,lon,lat,name\na,116,40,first\nb,117,41,second\nc,118,42,third\n'))
+    const session = await chain.rig.session('subset')
+    const importArgs = { path: 'points.csv', name: 'points', id_column: 'id', lon_column: 'lon', lat_column: 'lat' }
+    chain.rig.call(session, 's-import', 'data_import', importArgs)
+    const { resource } = await dataImport.execute(importArgs, chain.rig.exec(session, { callId: 's-import' }))
+    const addArgs = { ref: resource.ref, layer_id: 'pts' }
+    const addCall = chain.rig.call(session, 's-add', 'map_add_layer', addArgs)
+    const added = await mapAddLayer.execute(addArgs, chain.rig.exec(session, { callId: 's-add' }))
+    chain.rig.result(session, addCall, { meta: added.meta })
+    for (const [index, selector] of [{ ref: resource.ref }, { layer_id: 'pts' }].entries()) {
+      const args = { ...selector, format: 'geojson', feature_ids: ['c', 'a'] }
+      const callId = `s-export-${index}`
+      const call = chain.rig.call(session, callId, 'data_export', args)
+      const result = await dataExport.execute(args, chain.rig.exec(session, { callId }))
+      const { artifact, bytes } = await chain.catalog.readArtifactBytes(result.artifact.ref, chain.catalog.deploymentDomain())
+      assert.deepEqual(artifact.inputRefs, [resource.ref])
+      assert.equal(result.artifact.feature_count, 2)
+      assert.deepEqual(JSON.parse(new TextDecoder().decode(bytes)).features.map(item => item.id), ['a', 'c'])
+      const retry = { retry_of: call.seq }
+      const retryId = `s-retry-${index}`
+      chain.rig.call(session, retryId, 'data_export', retry)
+      const replay = await dataExport.execute(retry, chain.rig.exec(session, { callId: retryId }))
+      assert.equal(replay.artifact.ref, artifact.ref)
+    }
+    for (const [index, invalid] of [
+      { feature_ids: [] }, { feature_ids: ['a', 'a'] }, { feature_ids: ['a', 'missing'] },
+      { feature_ids: [1] }, { feature_ids: ['x'.repeat(65)] },
+      { feature_ids: Array.from({ length: 33 }, (_, index) => String(index)) },
+      { feature_ids: ['a'], map: true, ref: undefined },
+      { feature_ids: ['a'], retry_of: 1, ref: undefined },
+    ].entries()) {
+      const args = Object.fromEntries(Object.entries({ ref: resource.ref, format: 'geojson', ...invalid }).filter(([, value]) => value !== undefined))
+      const callId = `s-invalid-${index}`
+      const call = chain.rig.call(session, callId, 'data_export', args)
+      await assert.rejects(dataExport.execute(args, chain.rig.exec(session, { callId })), /INVALID_ARGUMENT/)
+      assert.equal(await chain.catalog.lookupPublication('artifact', call.seq), undefined)
+    }
+  } finally {
+    await chain.dispose()
+  }
+})
+
+test('subset export rejects ambiguous source IDs and revoked inputs before publication', async () => {
+  const chain = await chainRig('invalid-subset')
+  try {
+    const point = id => ({ type: 'Feature', id, geometry: { type: 'Point', coordinates: [1, 2] }, properties: {} })
+    const path = chain.put('ambiguous.geojson', utf8(JSON.stringify({ type: 'FeatureCollection', features: [point(1), point('f-1')] })))
+    const session = await chain.rig.session('invalid-subset')
+    const args = { path, name: 'ambiguous' }
+    chain.rig.call(session, 'dup-register', 'catalog_register', args)
+    const { resource } = await catalogRegister.execute(args, chain.rig.exec(session, { callId: 'dup-register' }))
+    const selected = { ref: resource.ref, feature_ids: ['f-1'], format: 'geojson' }
+    const call = chain.rig.call(session, 'dup-export', 'data_export', selected)
+    await assert.rejects(dataExport.execute(selected, chain.rig.exec(session, { callId: 'dup-export' })), /ambiguous/)
+    assert.equal(await chain.catalog.lookupPublication('artifact', call.seq), undefined)
+    await chain.catalog.setObjectState({ subject: HOST_SUBJECT, objectKind: 'resource', ref: resource.ref, state: 'revoked' })
+    const revoked = chain.rig.call(session, 'dup-revoked', 'data_export', selected)
+    await assert.rejects(dataExport.execute(selected, chain.rig.exec(session, { callId: 'dup-revoked' })), /GOVERNANCE_REVOKED/)
+    assert.equal(await chain.catalog.lookupPublication('artifact', revoked.seq), undefined)
+  } finally {
+    await chain.dispose()
+  }
+})

@@ -13,6 +13,7 @@
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { GeoJsonFeatureCollection } from '@map-harness/map-container'
 import { loadGeoJsonString, readBoundedWorkspaceFile } from '../geo-source.ts'
+import { legacyGeoJson } from '../legacy/workspace.ts'
 import { SpatialError } from '../spatial-errors.ts'
 import {
   type ImportAdmission,
@@ -30,6 +31,9 @@ import { MAX_IMPORT_FILE_BYTES } from './limits.ts'
 export interface ImportRequest {
   /** Workspace-relative path, admitted through the shared file admission. */
   readonly path: string
+  readonly legacy?: 'ai-map' | 'mapx'
+  readonly dataset?: string
+  readonly selection?: string
   /** Explicit format declaration; wins over extension and sniffing. */
   readonly format?: ImportFormat
   /** Declared source CRS (CSV/Shapefile; KML refuses it). */
@@ -179,11 +183,13 @@ function parseByFormat(format: ImportFormat, bytes: Uint8Array, request: ImportR
     })
   }
   const nativeCrs = request.crs ?? 'EPSG:4326'
-  const geojson = loadGeoJsonString(bytes, nativeCrs)
+  const converted = request.legacy ? legacyGeoJson(bytes, request.legacy, request.dataset, request.selection) : bytes
+  const geojson = loadGeoJsonString(converted, nativeCrs)
+  const notes = request.legacy === 'mapx' ? ['Imported inline features only; UI, event history, styles and credentials are not migrated.'] : []
   return {
     kind: 'ready',
     geojson,
-    admission: geojsonAdmissionOf(sourceDigestOf(bytes), nativeCrs, []),
+    admission: geojsonAdmissionOf(sourceDigestOf(bytes), nativeCrs, notes),
   }
 }
 
@@ -210,7 +216,7 @@ export async function admitImport(request: ImportRequest, exec: ToolExecution): 
     throw new SpatialError('CALL_CANCELED', 'data import was canceled after the file read')
   }
   const extension = request.path.includes('.') ? request.path.split('.').pop()!.toLowerCase() : undefined
-  const { format, candidates } = detectFormat(bytes, extension, request.format)
+  const { format, candidates } = detectFormat(bytes, extension, request.legacy ? 'geojson' : request.format)
   if (format === null) {
     return {
       kind: 'needs_confirmation',

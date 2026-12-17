@@ -1,5 +1,5 @@
 import { ToolStep } from '../../../packages/core/tools/lib/pipeline.js'
-import { createMapTestSession } from '../../tests/support/sessions.mjs'
+import { createMapTestSession, ensureMapTestSessionData } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -118,6 +118,7 @@ test('ToolRuntime + map-tools executes multi-step spatial_pipeline through MapSh
 
   const ctx = new Context()
   try {
+    await ensureMapTestSessionData(ctx)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -296,6 +297,7 @@ test('map-tools/mcp wires packs cleanly when toolRuntime is mounted and respects
   const mcpRuntime = await createArcgisMcpRuntime()
   const unprovide = ctx.reflect.provide('arcgisMcp', mcpRuntime.service)
   try {
+    await ensureMapTestSessionData(ctx)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)

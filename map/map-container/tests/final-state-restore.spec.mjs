@@ -1,4 +1,4 @@
-import { createMapTestSession } from '../../tests/support/sessions.mjs'
+import { createMapTestSession, restoreMapLog } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mapRig, layerPayload, pointCollection } from './map-rig.mjs'
@@ -53,8 +53,7 @@ test('the final camera and final layer state survive full replay and a fresh ses
     assert.equal(live.layers.find(layer => layer.id === 'alpha').opacity, 0.4)
     assert.equal(live.revision, 3)
 
-    const registry = first.ctx.sessionProjections
-    const restored = registry.restore({}, session.snapshotEvents(), 0, session.header, session.inheritedEventCount)
+    const restored = restoreMapLog(first.ctx, session)
     assert.deepEqual(restored.snapshot.values.mapContainer.view, live.view)
     assert.equal(restored.snapshot.values.mapContainer.layers.find(layer => layer.id === 'alpha').visible, false)
 
@@ -96,7 +95,7 @@ test('a later model set-view overrides the persisted user camera and stays final
 
     const live = rig.state(session)
     assert.deepEqual(live.view, modelView)
-    const restored = rig.ctx.sessionProjections.restore({}, session.snapshotEvents(), 0, session.header, session.inheritedEventCount)
+    const restored = restoreMapLog(rig.ctx, session)
     assert.deepEqual(restored.snapshot.values.mapContainer.view, modelView)
   } finally {
     await rig.dispose()

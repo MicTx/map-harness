@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
+import { ensureMapTestSessionData } from '../../tests/support/sessions.mjs'
 import * as accessibilityPlugin from '../src/plugin.ts'
 import { TIANDITU_NETWORK_ID, TIANDITU_SDK_NETWORK_ID, ACCESSIBILITY_METHOD_VERSION } from '../src/index.ts'
 
@@ -32,6 +33,7 @@ async function mount(t, provider) {
   const dir = mkdtempSync(join(tmpdir(), 'map-accessibility-credential-'))
   const stored = new Map()
   const ctx = new Context()
+  await ensureMapTestSessionData(ctx)
   await ctx.plugin(SessionProjectionRegistry)
   const disposeCredentials = ctx.reflect.provide('credentials', {
     resolve: async (ref) => {

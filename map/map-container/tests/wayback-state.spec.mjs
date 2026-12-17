@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mapRig } from './map-rig.mjs'
+import { restoreMapLog } from '../../tests/support/sessions.mjs'
+import { checkpointRowsOf } from '../../../packages/test-support/agent-loop-testkit/lib/index.js'
 import { waybackDescriptor } from '../src/wayback.ts'
 import { buildMapChangeMeta, validateMapChangeCandidate } from '../src/protocol.ts'
 import { MAP_PROJECTION_STATE_VERSION, MAX_PROJECTION_STATE_BYTES, withWaybackComparison } from '../src/protocol.ts'
@@ -42,12 +44,10 @@ test('a fixed historical release survives projection rebuild without replaying e
     assert.deepEqual(state.basemap.basemap.release, { version: '10', publishedAt: '2014-02-20', acquiredAt: null })
     assert.deepEqual(state.view, before.view)
     assert.deepEqual(state.layers, before.layers)
-    const registry = rig.ctx.sessionProjections
-    const checkpoint = registry.checkpoint(session)
-    const floor = registry.restoreFloor(checkpoint)
+    const checkpoint = checkpointRowsOf(rig.ctx, session)
     const events = session.snapshotEvents()
-    const full = registry.restore({}, events, 0, session.header, session.inheritedEventCount)
-    const tail = registry.restore(checkpoint, events.filter(event => event.seq >= floor), floor, session.header, session.inheritedEventCount)
+    const full = restoreMapLog(rig.ctx, session, {}, events)
+    const tail = restoreMapLog(rig.ctx, session, checkpoint, events)
     assert.deepEqual(tail.snapshot.values.mapContainer, full.snapshot.values.mapContainer)
     assert.deepEqual(full.snapshot.values.mapContainer.basemap, state.basemap)
     const capture = expectedObservationSources(state.layers, state.basemap)
@@ -80,7 +80,7 @@ test('a prepared earlier/recent pair is versioned, persisted and does not switch
     assert.deepEqual(state.basemap, before.basemap)
     assert.deepEqual(state.view, before.view)
     assert.deepEqual(state.waybackComparison, record.change.pair)
-    const restored = rig.ctx.sessionProjections.restore({}, session.snapshotEvents(), 0, session.header, session.inheritedEventCount)
+    const restored = restoreMapLog(rig.ctx, session)
     assert.deepEqual(restored.snapshot.values.mapContainer.waybackComparison, record.change.pair)
   } finally {
     await rig.dispose()

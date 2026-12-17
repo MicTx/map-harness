@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/sidebar-right.md
 /right-sidebar:
-  en: 19300ad9d07d1860
-  zh: fc5f01b25d6b41e7
+  en: d033429956668917
+  zh: 49711d80d3b129a2
 /right-sidebar/position-and-ownership:
   en: 35e347438a6ea22f
   zh: a33a57edd698a6ec
@@ -15,14 +15,14 @@
   en: b7b8a7b411aee94d
   zh: 7298c20000945d97
 /right-sidebar/navigation-ctx-sidebarright:
-  en: 3e29428f38ff4793
-  zh: d4e0468bb740d305
+  en: 9e0e6f2e02690098
+  zh: be153b5d069eb696
 /right-sidebar/slots-and-owner-props:
   en: 6b5faaed58ab5fb1
   zh: 2118439d3403a735
 /right-sidebar/document-renderers:
-  en: bca65ab02447dcc2
-  zh: 6eb6089bbcf291fb
+  en: d82e6b7282e117b9
+  zh: 39e7a8699caf7325
 /right-sidebar/resource-model:
   en: 2916306e6cb9282c
   zh: cdec047989860202
@@ -33,5 +33,5 @@
   en: f8f0e368701f6669
   zh: de364aaf3345d70c
 /right-sidebar/not-built:
-  en: 11a4b7f9d9be365f
-  zh: 7a9e40bc6c25f73a
+  en: 6bbc12ef711b63d9
+  zh: d57ed5d179872778

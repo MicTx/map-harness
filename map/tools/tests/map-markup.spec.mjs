@@ -9,6 +9,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mapRig } from '../../map-container/tests/map-rig.mjs'
+import { restoreMapLog } from '../../tests/support/sessions.mjs'
+import { checkpointRowsOf, restoreCheckpoint } from '../../../packages/test-support/agent-loop-testkit/lib/index.js'
 import { buildMapObservationMeta } from '../../map-container/src/observation-protocol.ts'
 import { scaleFromZoom } from '../../map-container/src/view-policy.ts'
 import { mapMarkup, MARKUP_DESCRIPTION } from '../src/markup-tools.ts'
@@ -177,7 +179,7 @@ test('an agent applies and rejects visual candidates without recording user conf
   state = rig.state(session)
   assert.equal(state.visualProposals[0].status, 'proposed')
   assert.deepEqual(state.layers.find(layer => layer.id === 'user-annotations'), previousLayer)
-  const restored = rig.ctx.sessionProjections.restore({}, session.snapshotEvents(), 0, session.header, session.inheritedEventCount)
+  const restored = restoreMapLog(rig.ctx, session)
   assert.deepEqual(restored.checkpoint.mapContainer.val, rig.state(session))
 })
 
@@ -243,9 +245,15 @@ test('unknown proposal meta versions stay read-only and old state versions refus
   assert.equal(after.revision, before.revision)
   assert.deepEqual(after.visualProposals, [])
   assert.equal(after.diagnostics.at(-1).code, 'unknown-schema-version')
-  const registry = rig.ctx.sessionProjections
-  const row = registry.checkpoint(session).mapContainer
-  assert.deepEqual(registry.viewCheckpoint({ mapContainer: { ver: 14, seq: row.seq, val: row.val } }), {})
+  const row = checkpointRowsOf(rig.ctx, session).mapContainer
+  const restored = restoreCheckpoint(rig.ctx, { mapContainer: { ver: 14, seq: row.seq, val: row.val } }, {
+    header: session.header,
+    events: session.snapshotEvents(),
+    inheritedEventCount: session.inheritedEventCount,
+    eventState: 'shared-frozen',
+  })
+  assert.equal(restored.checkpoint.mapContainer.ver, row.ver, 'an old state version is refused and refolded')
+  assert.deepEqual(restored.checkpoint.mapContainer.val, rig.state(session))
 })
 
 test('map_markup decodes JSON-stringified items', async t => {

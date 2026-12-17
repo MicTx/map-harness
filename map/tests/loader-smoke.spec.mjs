@@ -62,7 +62,7 @@ test('wrapper preparation initializes the Map profile and diagnostics compose it
     assert.match(dump, /# == @map-harness\/map-web/)
 
     const mapSection = dump.slice(dump.indexOf('# == @map-harness/map-web'))
-    for (const row of ['map-client-ui-brand', 'map-lbs-keyring', 'map-ui-settings-lbs', 'map-container', 'arcgis-mcp', 'map-tool-runtime', 'spatial-observability', 'spatial-perf', 'spatial-catalog', 'spatial-context', 'spatial-context-agent-fallback', 'spatial-accessibility', 'spatial-collab', 'spatial-connect', 'spatial-python']) {
+    for (const row of ['map-client-ui-brand', 'map-lbs-keyring', 'map-ui-settings-lbs', 'map-container', 'map-cua', 'arcgis-mcp', 'map-tool-runtime', 'spatial-observability', 'spatial-perf', 'spatial-catalog', 'spatial-context', 'spatial-context-agent-fallback', 'spatial-accessibility', 'spatial-collab', 'spatial-connect', 'spatial-python']) {
       assert.match(mapSection, new RegExp(`^- id: ${row}\\n  name: '@map-harness/`, 'm'), `map bundle section lacks row ${row}`)
     }
 
@@ -97,7 +97,7 @@ test('wrapper preparation initializes the Map profile and diagnostics compose it
     // lockstep with MAP_PACKAGES in `map/bin/map-harness.mjs` (the topology
     // gate cross-checks that table against the build aggregate and patch rows).
     const linkedPackages = [
-      'map-web', 'client-ui-brand', 'lbs-keyring', 'ui-settings-lbs', 'map-layers', 'map-container', 'tool-runtime', 'arcgis-mcp', 'map-tools',
+      'map-web', 'client-ui-brand', 'lbs-keyring', 'ui-settings-lbs', 'map-layers', 'map-container', 'map-cua', 'tool-runtime', 'arcgis-mcp', 'map-tools',
       'spatial-storage', 'spatial-realtime', 'spatial-scale', 'spatial-catalog',
       'spatial-context', 'spatial-accessibility', 'spatial-statistics',
       'spatial-decision', 'spatial-viz', 'spatial-collab', 'spatial-terrain',

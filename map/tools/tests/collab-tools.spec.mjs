@@ -5,7 +5,7 @@
  * product's serial commit path — handler-side engine checks, then the fold's
  * own CAS — against accepted `tool/call` + `tool/result` events.
  */
-import { createMapTestSession } from '../../tests/support/sessions.mjs'
+import { createMapTestSession, ensureMapTestSessionData } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
@@ -25,6 +25,7 @@ let rigCounter = 0
 /** Boot one collab rig: session store + projections + container + writer lifecycle. */
 async function collabRig() {
   const ctx = new Context()
+  await ensureMapTestSessionData(ctx)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(mapContainerPlugin)

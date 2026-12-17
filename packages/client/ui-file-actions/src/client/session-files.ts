@@ -63,11 +63,15 @@ export function createSessionFiles(ctx: Context, actions: FileActions, t: (key: 
     const result = await actions.save(source, mode)
     lifetime.signal.throwIfAborted()
     if (result.status === 'cancelled') return
+    let message: FileActionKey = 'menu.saved'
+    if (result.status === 'requested') message = 'menu.downloadStarted'
+    else if (mode === 'download') message = 'menu.downloaded'
+    const revealLabel = t(document.documentElement.dataset.platform === 'darwin' ? 'menu.finder' : 'menu.reveal')
     ctx.contextMenus.notify(
-      t(result.status === 'requested' ? 'menu.downloadStarted' : mode === 'download' ? 'menu.downloaded' : 'menu.saved'),
+      t(message),
       true,
       result.status !== 'saved' ? undefined : {
-        label: t(document.documentElement.dataset.platform === 'darwin' ? 'menu.finder' : 'menu.reveal'),
+        label: revealLabel,
         failureLabel: t('path.revealError'),
         run: async () => {
           lifetime.signal.throwIfAborted()

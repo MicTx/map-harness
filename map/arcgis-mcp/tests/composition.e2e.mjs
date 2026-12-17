@@ -21,6 +21,7 @@ import { qualificationPlatform, windowsLauncherInvocation } from '../../bin/web-
 import { prepareMapInstance, resolveMapInstance } from '../../bin/instance-home.mjs'
 import { OBSERVATION_ALLOW_PATCH, OBSERVATION_USER_REQUEST, createObservationModelFixture } from './observation-model-fixture.mjs'
 import { MAP_MARKUP_ALLOW_PATCH, MAP_USE_ALLOW_PATCH, MAP_USE_USER_REQUEST, createMapUseModelFixture } from './map-use-model-fixture.mjs'
+import { createMapCuaModelFixture } from './map-cua-model-fixture.mjs'
 import { deriveMapUseReplay, resolveMapUseReplayEntry } from './map-use-replay.mjs'
 import { imageGridCoverage, isolatedTemp, proxyEvidenceSecrets, redactEvidence, writeEvidence } from './wayback-evidence.mjs'
 import { OBSERVATION_CONTROL_POINTS } from '../../map-container/tests/observation-control-cases.mjs'
@@ -5992,7 +5993,8 @@ async function observationDiagnostics(page, routes) {
     active: handle.interaction.open,
     capture: handle.observationCapture,
   }))).catch(() => []) ?? []
-  return { routeTrace, views }
+  const trace = await page?.evaluate(() => window.__mapCuaTrace ?? null).catch(() => null) ?? null
+  return { routeTrace, views, trace }
 }
 
 /**
@@ -6174,6 +6176,148 @@ test('map observation: revision-zero and labelled captures reach the model as in
   }
 })
 
+
+test('map cua: a screenshot observation, click and keyboard pan drive the live map through cua', { timeout: 300_000 }, async () => {
+  const temp = isolatedTemp(root, 'map-cua-composition-')
+  const evidenceDir = join(temp, 'evidence')
+  mkdirSync(evidenceDir, { recursive: true })
+  const home = mkdtempSync(join(tmpdir(), 'cua-home-'))
+  const mapHome = mkdtempSync(join(tmpdir(), 'cua-map-home-'))
+  const workspace = mkdtempSync(join(tmpdir(), 'cua-workspace-'))
+  const overlay = join(home, 'map-cua-test.overlay.yml')
+  writeFileSync(overlay, readFileSync(pickerPatch, 'utf8'))
+  const fixture = createMapCuaModelFixture({ isTitleRequest, textResponse, toolResponse })
+  const stdout = { value: '' }
+  const stderr = { value: '' }
+  let observationRoutes
+  let app
+  let provider
+  let browser
+  let page
+  try {
+    provider = createServer(fixture.handler)
+    const providerPort = await listen(provider)
+    const appPort = await freePort()
+    app = spawn(process.execPath, [
+      mapBin, '--patch', overlay, '--host', '127.0.0.1', '--port', String(appPort), '--no-open',
+    ], {
+      cwd: workspace,
+      env: {
+        ...process.env,
+        MAPHARNESS_HOME: mapHome,
+        DSH_HOME: home,
+        DEEPSEEK_API_KEY: 'cua-e2e-key',
+        DEEPSEEK_BASE_URL: `http://127.0.0.1:${String(providerPort)}`,
+        DSH_TELEMETRY_MODE: 'DISABLED',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+    })
+    app.stdout.setEncoding('utf8')
+    app.stderr.setEncoding('utf8')
+    app.stdout.on('data', chunk => { stdout.value += chunk })
+    app.stderr.on('data', chunk => { stderr.value += chunk })
+    const url = await waitForAppUrl(app, stdout, stderr)
+
+    browser = await chromium.launch({ headless: true })
+    const context = await browser.newContext({ locale: 'zh-CN' })
+    await installScopedStorageKey(context)
+    page = await context.newPage()
+    await useFixtureBasemap(page)
+    observationRoutes = observeMapObservationRoutes(page)
+    await page.goto(url)
+    await maybeContinueNotice(page)
+    await connectWorkspace(page, workspace)
+    await chooseMapPreset(page)
+    await page.evaluate(() => {
+      const trace = { observations: [], results: [] }
+      window.__mapCuaTrace = trace
+      window.__mapCuaTraceTimer = setInterval(() => {
+        for (const handle of window.__mapHarness?.values() ?? []) {
+          const observation = handle.latestObservation
+          if (observation !== null && observation !== undefined && !trace.observations.some(entry => entry.callId === observation.callId)) {
+            trace.observations.push({ ...observation, layerCount: handle.layerCount, camera: handle.camera })
+          }
+          const result = handle.interaction?.lastResult
+          if (result !== null && result !== undefined && !trace.results.some(entry => entry.callId === result.callId)) {
+            trace.results.push({ ...result, camera: handle.camera })
+          }
+        }
+      }, 20)
+    })
+    await sendMessage(page, '用 cua 观察并点击地图，按右方向键平移，然后读取状态并结束。')
+
+    await page.waitForFunction(() => [...(window.__mapHarness?.values() ?? [])]
+      .some(value => value.interaction?.stopped === 'finished'), undefined, { timeout: 120_000 })
+    const trace = await page.evaluate(() => {
+      clearInterval(window.__mapCuaTraceTimer)
+      return window.__mapCuaTrace
+    })
+    assert.deepEqual(trace.observations.map(entry => entry.callId), ['cua-shot-1:cua:1', 'cua-shot-2:cua:1'],
+      'each screenshot observes the map as one nested cua call')
+    const observed = trace.observations[0]
+    assert.equal(observed.mapRevision, 0)
+    assert.equal(observed.layerCount, 0, 'the first screenshot is the untouched basemap')
+    assert.equal(observed.attachment.mediaType, 'image/png')
+    const clicked = trace.results.find(entry => entry.action === 'click')
+    assert.ok(clicked !== undefined, `the click receipt is recorded: ${JSON.stringify(trace.results)}`)
+    assert.equal(clicked.observationId, observed.observationId)
+    assert.ok(Array.isArray(clicked.hits))
+    const panned = trace.results.find(entry => entry.action === 'pan')
+    assert.ok(panned !== undefined, 'the ArrowRight key pans through a map_use receipt')
+    assert.notDeepEqual(panned.camera, clicked.camera, 'ArrowRight moves the live camera')
+    await page.getByText('map computer use noted', { exact: true }).waitFor({ timeout: 30_000 })
+    await page.getByRole('button', { name: '停止生成', exact: true }).waitFor({ state: 'hidden', timeout: 30_000 })
+
+    const sessionLogs = observationSessionLogs(home, mapHome, workspace)
+      .map(path => readObservationSessionLog(path))
+      .filter(text => text.includes('cua-shot-1') && text.includes('"type":"turn/end"'))
+    assert.ok(sessionLogs.length > 0, 'the cua run persists a raw Session log')
+    const events = parseSessionLog(sessionLogs[0])
+    const starts = events.filter(event => event.type === 'tool/ptc-dispatch-start')
+    const settles = events.filter(event => event.type === 'tool/ptc-dispatch')
+    assert.ok(starts.some(event => event.data.subCallId === 'cua-shot-1:cua:1' && event.data.name === 'map_observe'),
+      'the screenshot runs map_observe as a nested cua call')
+    assert.ok(starts.some(event => event.data.subCallId === 'cua-click:cua:1' && event.data.name === 'map_use'),
+      'the click runs map_use as a nested cua call')
+    assert.ok(settles.some(event => event.data.subCallId === 'cua-shot-1:cua:1' && event.data.meta?.kind === 'map-observation'),
+      'the screenshot result carries map-observation meta')
+    assert.ok(settles.some(event => event.data.subCallId === 'cua-click:cua:1' && event.data.meta?.kind === 'map-use'),
+      'the click result carries map-use meta')
+    const nestedCalls = events.filter(event => event.type === 'tool/call'
+      && ['map_observe', 'map_use'].includes(event.data.name) && event.data.callId.includes(':cua:'))
+    assert.deepEqual(nestedCalls, [], 'nested map tools never enter the root tool log as separate calls')
+
+    writeFileSync(join(evidenceDir, 'map-cua-session.json'), JSON.stringify({
+      observed,
+      clicked,
+      panned,
+      events: events.filter(event => ['tool/call', 'tool/ptc-dispatch-start', 'tool/ptc-dispatch', 'tool/result'].includes(event.type))
+        .map(event => ({ type: event.type, seq: event.seq, name: event.data.name ?? null, callId: event.data.callId ?? event.data.subCallId ?? null })),
+    }, null, 2))
+  } catch (error) {
+    const diagnostics = await observationDiagnostics(page, observationRoutes)
+    throw new Error(`${error instanceof Error ? error.name : 'Error'}; map-cua diagnostics: ${JSON.stringify(diagnostics)}; stderr=${stderr.value.slice(-800)}`)
+  } finally {
+    observationRoutes?.dispose()
+    try {
+      if (browser !== undefined) await browser.close()
+    } finally {
+      try {
+        if (app !== undefined) await stopProcessTree(app, mapHome)
+      } finally {
+        try {
+          if (provider !== undefined) { provider.closeAllConnections(); await new Promise(resolveClose => provider.close(resolveClose)) }
+        } finally {
+          rmSync(home, { recursive: true, force: true })
+          rmSync(mapHome, { recursive: true, force: true })
+          rmSync(workspace, { recursive: true, force: true })
+          rmSync(temp, { recursive: true, force: true })
+        }
+      }
+    }
+  }
+})
 
 test('map markup: candidates review, recover, and replay through the real Web client', { timeout: 420_000 }, async t => {
   const temp = isolatedTemp(root, 'map-markup-composition-')
@@ -8349,6 +8493,133 @@ test('wave3: vector tile endpoint /api/map/tiles (200/304/204/404) and read-only
     if (app !== undefined) await stopProcessTree(app).catch(() => {})
     if (page !== undefined) await page.close().catch(() => {})
     if (browser !== undefined) await browser.close().catch(() => {})
+    provider.closeAllConnections()
+    await new Promise(resolveClose => provider.close(resolveClose))
+    rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+test('legacy succession: selected attributes export exact features and migrated layers survive reload', { timeout: 240_000 }, async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'map-legacy-succession-'))
+  const workspace = join(temp, 'workspace')
+  mkdirSync(workspace, { recursive: true })
+  writeFileSync(join(workspace, 'legacy-points.json'), JSON.stringify([{ id: 'ai-point', lng: 87.62, lat: 43.82, name: 'AI-Map test point' }]))
+  const workspaceId = 'mapx-fixture'
+  const point = (id, x) => ({ workspaceId, id, datasetId: 'stations', properties: { name: id }, geometry: { type: 'Point', coordinates: [x, 43.82] } })
+  writeFileSync(join(workspace, 'legacy-workspace.json'), JSON.stringify({
+    schemaVersion: 2, revision: 4, workspaceId,
+    datasets: [{ workspaceId, id: 'stations', featureIds: ['station-a', 'station-b', 'station-c'] }],
+    features: [point('station-a', 87.63), point('station-b', 87.64), point('station-c', 87.65)],
+    layers: [{ workspaceId, id: 'station-layer', datasetId: 'stations' }],
+    selections: [{ layerId: 'station-layer', featureIds: ['station-a', 'station-b'] }],
+  }))
+  let requestIndex = 0
+  let sawOfflineHint = false
+  let providerError
+  const provider = createServer((request, response) => {
+    let body = ''
+    request.setEncoding('utf8')
+    request.on('data', chunk => { body += chunk })
+    request.on('end', () => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      try {
+        const parsed = JSON.parse(body)
+        if (isTitleRequest(parsed)) return response.end(textResponse('Map lineage fixture'))
+        requestIndex += 1
+        const ref = () => {
+          const version = fromTranscriptOf(parsed, 'res-[a-f0-9-]+@v[0-9]+')
+          assert.ok(version, 'legacy data_import must publish an exact catalog ref')
+          return version
+        }
+        const call = (id, name, input) => response.end(toolResponse([{ id, name, input }]))
+        const routed = (id, name, args) => call(id, 'spatial_tool_call', { name, arguments: args })
+        if (requestIndex === 1) return call('legacy-find', 'map_locate', { query: '乌鲁木齐市', offline: true })
+        if (requestIndex === 2) {
+          sawOfflineHint = JSON.stringify(parsed.messages).includes('87.6138')
+          return routed('legacy-ai', 'data_import', { path: 'legacy-points.json', legacy_source: 'ai-map', name: 'Legacy AI points' })
+        }
+        if (requestIndex === 3) return call('legacy-ai-layer', 'map_add_layer', { ref: ref(), layer_id: 'legacy-ai', name: 'Legacy AI points' })
+        if (requestIndex === 4) return routed('legacy-x', 'data_import', { path: 'legacy-workspace.json', legacy_source: 'mapx', mapx_selection: 'station-layer', name: 'Legacy stations' })
+        if (requestIndex === 5) return call('legacy-x-layer', 'map_add_layer', { ref: ref(), layer_id: 'legacy-x', name: 'Legacy stations' })
+        if (requestIndex === 6) return response.end(textResponse('Legacy fixture ready'))
+        response.end(textResponse('Unexpected legacy fixture turn'))
+      } catch (error) {
+        providerError = error
+        response.end(textResponse('Legacy fixture error'))
+      }
+    })
+  })
+
+  let app
+  let browser
+  let page
+  const stdout = { value: '' }
+  const stderr = { value: '' }
+  try {
+    const providerPort = await listen(provider)
+    app = spawn(process.execPath, [mapBin, '--patch', pickerPatch, '--host', '127.0.0.1', '--port', '0', '--no-open'], {
+      cwd: workspace,
+      env: {
+        ...process.env, MAPHARNESS_HOME: join(temp, 'map-home'), DSH_HOME: join(temp, 'home'),
+        DEEPSEEK_API_KEY: 'map-legacy-fixture', DEEPSEEK_BASE_URL: `http://127.0.0.1:${providerPort}`, DSH_TELEMETRY_MODE: 'DISABLED',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32',
+    })
+    app.stdout.setEncoding('utf8').on('data', chunk => { stdout.value += chunk })
+    app.stderr.setEncoding('utf8').on('data', chunk => { stderr.value += chunk })
+    const url = await waitForAppUrl(app, stdout, stderr)
+    browser = await chromium.launch({ headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+    const context = await browser.newContext({ locale: 'en-US', acceptDownloads: true })
+    await installScopedStorageKey(context)
+    page = await context.newPage()
+    await useFixtureBasemap(page)
+    await page.goto(url)
+    await maybeContinueNotice(page)
+    await connectWorkspace(page, workspace)
+    await chooseMapPreset(page)
+    await sendMessage(page, 'Load the local legacy fixtures and locate the city offline.')
+    await page.getByText(/^(Legacy fixture ready|Legacy fixture error)$/u).waitFor({ timeout: 30_000 })
+    if (providerError !== undefined) throw providerError
+    assert.equal(sawOfflineHint, true)
+    const receipt = await waitForRenderedReceipt(page)
+    assert.deepEqual(receipt.failedLayers, [])
+    await openUnifiedMapPanel(page, 'ai')
+    const openAttributes = async name => {
+      const row = page.locator('[data-map-panel-layer]', { hasText: name })
+      await row.locator('button[aria-haspopup=dialog]').click({ timeout: 10_000 })
+      await page.getByRole('dialog').getByRole('button', { name: /^(Attributes|属性表)$/iu }).click()
+      const table = row.locator('[data-map-panel-attributes]')
+      await table.waitFor()
+      return table
+    }
+    const aiTable = await openAttributes('Legacy AI points')
+    assert.equal(await aiTable.getByText('AI-Map test point', { exact: true }).count(), 1)
+    const selected = await openAttributes('Legacy stations')
+    assert.equal(await selected.getByRole('checkbox').count(), 2, 'the unselected third MapX feature did not migrate')
+    assert.equal(await selected.getByRole('checkbox', { name: /^(Select feature station-c|选择要素 station-c)$/u }).count(), 0)
+    const exportButton = selected.locator('[data-map-panel-export-features]')
+    assert.equal(await exportButton.isEnabled(), false)
+    await selected.getByRole('checkbox', { name: /^(Select feature station-b|选择要素 station-b)$/u }).check()
+    const download = page.waitForEvent('download')
+    await exportButton.click()
+    const file = await download
+    assert.equal(file.suggestedFilename(), 'selected-features.geojson')
+    if (providerError !== undefined) throw providerError
+    const saved = JSON.parse(readFileSync(await file.path(), 'utf8'))
+    assert.deepEqual(saved.features.map(feature => feature.id), ['station-b'])
+    await page.reload()
+    await page.locator(`[data-map-container][data-map-session="${receipt.sessionId}"]:visible`).waitFor({ timeout: 30_000 })
+    await openUnifiedMapPanel(page, 'ai')
+    const restored = await openAttributes('Legacy stations')
+    assert.equal(await restored.getByRole('checkbox').count(), 2)
+    assert.equal(await restored.getByRole('checkbox', { checked: true }).count(), 0)
+    assert.equal(requestIndex, 6, 'local selection download must not start a model turn')
+  } catch (error) {
+    const rows = page === undefined ? [] : await page.locator('[data-map-panel-layer]').allTextContents().catch(() => [])
+    throw new Error(`${String(error)}\nVisible layer rows: ${JSON.stringify(rows)}\nFixture step: ${requestIndex}; provider: ${String(providerError)}\nHost: ${stderr.value.slice(-1800)}`, { cause: error })
+  } finally {
+    if (browser !== undefined) await browser.close().catch(() => {})
+    if (app !== undefined) await stopProcessTree(app)
     provider.closeAllConnections()
     await new Promise(resolveClose => provider.close(resolveClose))
     rmSync(temp, { recursive: true, force: true })

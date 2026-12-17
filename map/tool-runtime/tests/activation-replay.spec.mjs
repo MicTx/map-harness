@@ -1,4 +1,4 @@
-import { createMapTestSession } from '../../tests/support/sessions.mjs'
+import { createMapTestSession, ensureMapTestSessionData, restoreMapLog } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
@@ -50,6 +50,7 @@ test('toolActivationMetaSchema validates v1 activation metadata and rejects inva
 test('toolActivation projection folds non-error tool/result events monotonically and replays across restore/hydrate', async () => {
   const ctx = new Context()
   try {
+    await ensureMapTestSessionData(ctx)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     const handle = await ctx.sessionProjections.register(toolActivationProjectionDefinition)
@@ -175,13 +176,7 @@ test('toolActivation projection folds non-error tool/result events monotonically
 
     // Verify cold restore equivalence from empty checkpoint over full log.
     const allEvents = session.snapshotEvents()
-    const restored = ctx.sessionProjections.restore(
-      {},
-      allEvents,
-      SessionLogOffset(0),
-      session.header,
-      session.inheritedEventCount,
-    )
+    const restored = restoreMapLog(ctx, session, {}, allEvents)
     assert.deepEqual(restored.checkpoint[TOOL_ACTIVATION_PROJECTION_KEY]?.val, {
       activatedPacks: ['geo', 'terrain'],
       activatedTools: ['stats_hotspot', 'viz_density'],

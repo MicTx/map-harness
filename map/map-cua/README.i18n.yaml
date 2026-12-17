@@ -1,0 +1,67 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write map/map-cua/README.md
+/:
+  en: 71f682b19569562e
+  zh: b58b3ed50b1d7a78
+/map-harness-map-cua:
+  en: 8dab8d4c06165cfa
+  zh: 854b062750595eff
+/map-harness-map-cua/summary:
+  en: e73ff4a146f16585
+  zh: 1816004c08098a36
+/map-harness-map-cua/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/map-harness-map-cua/use-this-package:
+  en: d1604a369cde6347
+  zh: 36263896f829038d
+/map-harness-map-cua/use-this-package/when-to-choose-it:
+  en: b161eb919d1184fe
+  zh: cde5aabcb32395ea
+/map-harness-map-cua/use-this-package/host-ports:
+  en: 7171f8d4e1edc549
+  zh: 96ea9c4bff053d6e
+/map-harness-map-cua/use-this-package/minimal-wiring:
+  en: ed4d8c18af6e5eb3
+  zh: c965fd78fd705be4
+/map-harness-map-cua/use-this-package/map-actions:
+  en: 629ec23c8961bbbd
+  zh: 10281f89afe76d4f
+/map-harness-map-cua/use-this-package/key-bindings:
+  en: 5a38b4e3274a9b60
+  zh: 13f67766f7e9e171
+/map-harness-map-cua/use-this-package/error-codes:
+  en: 85c8bcb239a13b65
+  zh: a3e2a9b2f1ad973c
+/map-harness-map-cua/understand-the-implementation:
+  en: 6dfe77fe1755fd92
+  zh: 4c060ef88fa3cf97
+/map-harness-map-cua/further-exploration:
+  en: 45f2fbaa67745f0a
+  zh: 11b9fcd8852187a1
+/map-harness-map-cua/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/map-harness-map-cua/model-experience/operating-the-map-through-cua:
+  en: f51294c14b2d667c
+  zh: 42daa19287ff501b
+/map-harness-map-cua/model-experience/operating-the-map-through-cua/request-context-and-condition:
+  en: 279d32068f441ad0
+  zh: ef3f94830c2adcf5
+/map-harness-map-cua/model-experience/operating-the-map-through-cua/what-the-model-sees:
+  en: 04ff35aecb847e01
+  zh: 87c8c78919c46574
+/map-harness-map-cua/model-experience/operating-the-map-through-cua/token-effect:
+  en: e3c85955c5db8824
+  zh: c61cb9021b01f091
+/map-harness-map-cua/model-experience/operating-the-map-through-cua/kv-cache-effect:
+  en: adbec9ca03d3cce4
+  zh: 9d47798476032017
+/map-harness-map-cua/known-limitations-and-deferred-work:
+  en: 43bd52dd12311fb2
+  zh: 64be1c7321d4541a
+/map-harness-map-cua/known-limitations-and-deferred-work/dev-note:
+  en: ee951b05a5d04005
+  zh: c2bb5257db4a5f65

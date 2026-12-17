@@ -7,7 +7,7 @@
  * pre-admission cancellation. The model requests themselves are asserted —
  * not just the listener's return value.
  */
-import { createMapTestSession, forkMapTestSession } from '../../tests/support/sessions.mjs'
+import { createMapTestSession, ensureMapTestSessionData, forkMapTestSession } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -89,6 +89,10 @@ const gate = { mode: 'pass' }
 async function harness(adapter, { cwd, catalogRoot, sessionRoot, resume = false } = {}) {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  if (sessionRoot !== undefined) {
+    await ctx.plugin(JsonlSessionPersistence, { root: sessionRoot, compression: 'none' })
+    await ctx.plugin(PersistedSessionDataService)
+  } else await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   ctx.on('agent/pre-step', async (payload, next) => {
     if (gate.mode === 'reject') return { kind: 'reject' }
@@ -103,10 +107,6 @@ async function harness(adapter, { cwd, catalogRoot, sessionRoot, resume = false 
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(nativeToolExecutor)
   ctx.tools.register(decisionUpdate)
-  if (sessionRoot !== undefined) {
-    await ctx.plugin(JsonlSessionPersistence, { root: sessionRoot, compression: 'none' })
-    await ctx.plugin(PersistedSessionDataService)
-  } else await ctx.plugin(MemorySessionDataService)
   if (catalogRoot !== undefined) {
     await ctx.plugin(LocalFileSystem, { cwd })
     await ctx.plugin(catalogPlugin, { root: catalogRoot })
@@ -620,6 +620,7 @@ function staleText(result) {
 
 test('spatialContext plugin awaits service unprovide on dispose and validates budget bounds at load', async () => {
   const ctx = new Context()
+  await ensureMapTestSessionData(ctx)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
 
@@ -650,6 +651,7 @@ test('spatialContext plugin awaits service unprovide on dispose and validates bu
 
 test('agent plugin rejects invalid budget bounds and prunes map_observe after >16 distinct tools', async () => {
   const ctx = new Context()
+  await ensureMapTestSessionData(ctx)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(spatialContext, {})

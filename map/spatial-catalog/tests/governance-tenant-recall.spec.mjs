@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import SessionStore from '../../../packages/core/session-store/lib/index.js'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
+import { ensureMapTestSessionData } from '../../tests/support/sessions.mjs'
 import * as catalogPlugin from '../src/plugin.ts'
 import {
   decide,
@@ -42,6 +43,7 @@ import { trackedTmpDir } from '../../spatial-storage/tests/support.mjs'
 async function tenantRig(label, pluginConfig = {}) {
   const dir = trackedTmpDir(`tenant-recall-${label}`)
   const ctx = new Context()
+  await ensureMapTestSessionData(ctx)
   const sessionFiber = await ctx.plugin(SessionStore)
   const registryFiber = await ctx.plugin(SessionProjectionRegistry)
   const catalogFiber = await ctx.plugin(catalogPlugin, { root: dir.path, ...pluginConfig })
@@ -200,6 +202,7 @@ test('config validation fails loud on malformed tenant declarations', async () =
       { config: { tenant: 'beta', tenants: ['acme'] }, detail: /must be declared in tenants/ },
     ]) {
       const ctx = new Context()
+      await ensureMapTestSessionData(ctx)
       const sessionFiber = await ctx.plugin(SessionStore)
       const registryFiber = await ctx.plugin(SessionProjectionRegistry)
       await assert.rejects(

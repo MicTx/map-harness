@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
+import { ensureMapTestSessionData } from '../../tests/support/sessions.mjs'
 import * as accessibilityPlugin from '../src/plugin.ts'
 import {
   ACCESSIBILITY_METHOD_VERSION,
@@ -376,6 +377,7 @@ test('plugin submit validates spec before credentials/networkRef, dedupes retry 
   const dir = mkdtempSync(join(tmpdir(), 'map-accessibility-plugin-order-'))
   const stored = new Map([['TIANDITU_API_KEY', 'rest-key']])
   const ctx = new Context()
+  await ensureMapTestSessionData(ctx)
   await ctx.plugin(SessionProjectionRegistry)
   const disposeCreds = ctx.reflect.provide('credentials', {
     resolve: async (ref) => stored.has(ref) ? { value: stored.get(ref) } : undefined,

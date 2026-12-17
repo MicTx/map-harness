@@ -4,7 +4,7 @@
  * collision, catalog resource admission, statistical & decision-model record
  * folding, `seenTools` and `budget` accounting, and rollback/invalid meta refusal.
  */
-import { createMapTestSession } from '../../tests/support/sessions.mjs'
+import { createMapTestSession, ensureMapTestSessionData } from '../../tests/support/sessions.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
@@ -25,6 +25,7 @@ import { buildSpatialStatMeta } from '../../tools/src/stat-meta.ts'
 
 async function contextWithProjection() {
   const ctx = new Context()
+  await ensureMapTestSessionData(ctx)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   ctx.sessionProjections.register(spatialContextProjectionDefinition)

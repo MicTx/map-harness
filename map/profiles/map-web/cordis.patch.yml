@@ -21,6 +21,31 @@
 - id: tool-registry-ptc
   disabled: true
 
+# The session map is the only Computer Use provider. Keep the shared
+# `computerUse` registry, drop its `cuaEnabled` gate (the preference provider
+# `ui-cua` is disabled with the native desktop providers), and mount the map
+# backend where `ui-cua` would have supplied the CUA tools.
+- id: ui-cua
+  disabled: true
+
+- id: cua-provider-registry
+  inject: []
+
+- id: cua-macos
+  disabled: true
+
+- id: cua-windows
+  disabled: true
+
+- id: frame-forwarding
+  disabled: true
+
+- id: app-cast
+  disabled: true
+
+- id: cua-animations
+  disabled: true
+
 # Pin core meta-tools and `map-core` tools at the front of the prompt schema
 # prefix so progressive ToolPack activation preserves the KV-cache prefix.
 - id: system-prompt
@@ -41,6 +66,7 @@
       - map_set_mode
       - map_observe
       - map_use
+      - cua
       - layer_set_style
       - data_export
       - map_set_basemap
@@ -162,6 +188,12 @@
       name: '@map-harness/map-tools'
       config:
         toolSurface: compact
+    - id: map-cua
+      name: '@map-harness/map-cua'
+      config:
+        # The map analyst receives the raw `cua` tool; other presets receive
+        # the `cua_run_code` program form, as with the native providers.
+        agentPreset: map-analyst
     - id: spatial-observability
       name: '@map-harness/spatial-observability'
     - id: spatial-perf
