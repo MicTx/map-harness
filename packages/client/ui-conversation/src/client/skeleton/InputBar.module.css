@@ -481,19 +481,19 @@
   }
 }
 
-:global([data-sheet-snap='collapsed']:has([data-rightbar-row])) .dock {
+:global([data-rightbar-stacked][data-sheet-snap='collapsed']) .dock {
   display: none;
 }
 
-:global([data-sheet-snap='collapsed']:has([data-rightbar-row])) .card {
+:global([data-rightbar-stacked][data-sheet-snap='collapsed']) .card {
   gap: 4px;
   padding-top: 6px;
 }
 
-:global([data-sheet-snap='collapsed']:has([data-rightbar-row])) .scroll {
+:global([data-rightbar-stacked][data-sheet-snap='collapsed']) .scroll {
   max-height: 44px;
 }
 
-:global([data-sheet-snap='collapsed']:has([data-rightbar-row])) .row {
+:global([data-rightbar-stacked][data-sheet-snap='collapsed']) .row {
   padding: 0 8px 4px;
 }

@@ -202,6 +202,8 @@ export function AppFrame({
   const layoutInfo = useStore(state => state.layoutInfo)
   const frameRef = useRef<HTMLDivElement | null>(null)
   const viewport = layoutInfo.viewportWidth
+  const stacked = viewport < SIDEBAR_DRAWER_BREAKPOINT && layoutInfo.rightbarShown
+    && !layoutInfo.rightbarTrack && !layoutInfo.rightbarFullscreen
   const foldedLandscape = useFoldedLandscape(matches => matches)
   const sidebarOccupied = useSidebarOccupied(occupied => occupied)
 
@@ -465,6 +467,7 @@ export function AppFrame({
       data-sidebar-drawer={drawer || undefined}
       data-sidebar-instant={drawer && sidebarCollapsed && sidebarTransition.instant || undefined}
       data-rightbar-collapsed={cols.rightbar === 0 || undefined}
+      data-rightbar-stacked={stacked || undefined}
       data-rightbar-fullscreen={layoutInfo.rightbarFullscreen || undefined}
       data-rightbar-instant={layoutInfo.rightbarInstant || undefined}
       data-sheet-snap={drawer ? layoutInfo.sheetSnap : undefined}

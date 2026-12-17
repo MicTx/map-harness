@@ -15,7 +15,7 @@ import { dirname, join, posix, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { filterPublicSources } from './pack-runtime.mjs'
 import { remainingUnpublishedLinks } from './public-links.mjs'
-import { isPrivate, isPublicSourcePath } from './public-release-privacy.mjs'
+import { isMapImport, isPrivate, isPublicSourcePath } from './public-release-privacy.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 
@@ -136,6 +136,7 @@ export function auditPublicTree(stage, expected) {
   for (const link of remainingUnpublishedLinks(stage, expected)) violations.push(`link to an unpublished path: ${link}`)
   for (const file of files) {
     const bytes = readFileSync(join(stage, file))
+    if (isMapImport(file, bytes)) violations.push(`map import: ${file}`)
     if (bytes.includes(0)) continue
     const text = bytes.toString('utf8')
     for (const marker of PRIVATE_CONTENT) {

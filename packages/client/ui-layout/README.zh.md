@@ -29,7 +29,7 @@ kind: "package-reference"
 
 本插件在 root slot 中组合侧边栏、主内容和右栏。没有插件占据 `sidebar` slot 时，框架不预留侧边栏列、控制栏、抽屉或调整手柄，中栏占据这部分宽度。侧边栏宽度为 264～420px，默认为 280px，在宽度不低于 768px 时，收起后保留 56px 控制栏。低于 768px 且没有原生 Windows 顶栏时，采用模态抽屉，不占据列宽；标题区域保留重新打开的控件，导航后关闭抽屉。窗口宽度低于 1024px 时自动收起，打开右侧面板也会收起手动展开的侧边栏。右侧面板首次打开时使用视口宽度的 45%，之后保留用户的像素宽度偏好，上限为 70%。浏览器按页面的源（origin）保存侧边栏宽度和拖动设置的右侧面板宽度，并在刷新后恢复；收起侧边栏会丢弃其宽度，因此再次打开时为 280px。为给中栏保留 400px，框架先将右侧面板缩减至 300px，再报告空间不足，使占用方将其关闭，最后才进一步压缩中栏。拖动没有过渡延迟；右侧手柄在关闭或全屏时不显示。
 
-当右栏在窄屏 Web 框架（< 768px）中标记堆叠行时，框架采用 `100dvh`（`viewport-fit=cover`），将右栏以 `z-index: 0` 全屏铺底置于会话之后，并把会话呈现为顶部圆角 `z-index: 30` 的底部抽屉，支持 `16dvh`（收起 `collapsed`）、`48dvh`（默认半屏 `half`）与 `88dvh`（全屏 `full`）三态吸附。框架在自身与 `:root` 同步写入 `--sheet-height` 供底层插件无耦合避让，并通过 `window.visualViewport` 监听软键盘弹出，写入 `--dsh-sheet-keyboard-inset` 与 `data-sheet-keyboard`。仅顶部拖拽手柄（`role="separator"`、`touch-action: none`）响应上下拖动；拖动或按 `ArrowUp`、`ArrowDown`、`Home`、`End` 切换三态，轻点 `collapsed` 态展开至 `half`，350ms 内双击手柄恢复默认 `48dvh`。
+在窄屏 Web 框架（< 768px）中，右栏显示且既不占用网格列也不全屏时，框架会设置 `data-rightbar-stacked`。框架采用 `100dvh`（`viewport-fit=cover`），将右栏以 `z-index: 0` 全屏铺底置于会话之后，并把会话呈现为顶部圆角 `z-index: 30` 的底部抽屉，支持 `16dvh`（收起 `collapsed`）、`48dvh`（默认半屏 `half`）与 `88dvh`（全屏 `full`）三态吸附。框架在自身与 `:root` 同步写入 `--sheet-height` 供底层插件无耦合避让，并通过 `window.visualViewport` 监听软键盘弹出，写入 `--dsh-sheet-keyboard-inset` 与 `data-sheet-keyboard`。仅顶部拖拽手柄（`role="separator"`、`touch-action: none`）响应上下拖动；拖动或按 `ArrowUp`、`ArrowDown`、`Home`、`End` 切换三态，轻点 `collapsed` 态展开至 `half`，350ms 内双击手柄恢复默认 `48dvh`。
 
 当浏览器报告设备处于横屏半折叠状态，且框架宽度不低于 768px 时，展开的侧边栏占据一半宽度。这一中点启发式面向折痕竖直且位于中央的书本姿态；它不识别铰链方向，也不为实体铰链宽度留空，因此这项调整不支持水平或偏离中央的折痕。此时隐藏拖拽手柄；完全展开后恢复保存的宽度。视口宽度不变时，折叠状态切换复用现有的列宽过渡；减少动态效果时禁用该过渡。不支持 device-posture 媒体特性的浏览器继续使用常规布局。
 

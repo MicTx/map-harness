@@ -12,9 +12,11 @@ import type { WebBootGraph } from '@deepseek-ai/dsh-client-modules/client'
 import * as uiRenderer from '@deepseek-ai/dsh-client-ui-renderer/client'
 import * as typertRegistry from '@deepseek-ai/dsh-typert-registry/client'
 import { describe, expect, it, onTestFinished } from 'vitest'
+import { syncedConfig } from '../src/synced-config.ts'
 import { ClientRoster } from '../src/assembly/index.ts'
 import { MODULES_PACKAGE, createInProcessModules, loadPluginModules } from '../src/assembly/modules.ts'
 
+const CONNECTION = '@deepseek-ai/dsh-client-connection'
 const RENDERER = '@deepseek-ai/dsh-client-ui-renderer'
 const TYPERT = '@deepseek-ai/dsh-typert-registry'
 const BRAND = '@deepseek-ai/dsh-client-ui-brand-official'
@@ -93,7 +95,7 @@ describe('createInProcessModules', () => {
 
   it('boots the vendored Loader over the in-process table with every entry active', async () => {
     const roster = ClientRoster.of([
-      row(TYPERT, true), row(RENDERER, true), row(MODULES_PACKAGE, true), row('@deepseek-ai/dsh-client-connection', true),
+      row(TYPERT, true), row(RENDERER, true), row(MODULES_PACKAGE, true), row(CONNECTION, true),
     ])
     const modules = await loadPluginModules({ roster })
     const system = createInProcessModules(graph(roster.rows.map(r => r.name)), modules)
@@ -101,7 +103,10 @@ describe('createInProcessModules', () => {
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(Loader)
     ctx.loader.internal = system as never
-    await Promise.all(roster.rows.map(r => ctx.loader.create({ name: r.name })))
+    await Promise.all(roster.rows.map(r => ctx.loader.create({
+      name: r.name,
+      ...(r.name === CONNECTION ? { config: syncedConfig({ recovery: {} }) } : {}),
+    })))
     await ctx.loader.await()
     expect(ctx.get('typert')).toBeDefined()
     expect(ctx.get('slots')).toBeDefined()
