@@ -1,4 +1,11 @@
 .section {
+  min-width: 0;
+  padding: 16px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-settings-card-fill);
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -35,11 +42,47 @@
   min-width: 0;
 }
 
+.status .row {
+  flex: 1 1 140px;
+}
+
 .actions {
+  min-width: 0;
+  max-width: 100%;
+  justify-content: flex-end;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-left: auto;
+}
+
+button.action {
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  padding-block: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.actions .action {
+  min-height: 30px;
+}
+
+@media (pointer: coarse) {
+  button.action,
+  .actions .action {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+.message {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
 }
 
 .detail,
@@ -55,9 +98,16 @@
 }
 
 .hint {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .failure {
   color: var(--dsw-alias-state-error-primary);
+}
+
+.dialog {
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
 }

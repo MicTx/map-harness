@@ -431,28 +431,48 @@
   outline-offset: 1px;
 }
 
-.cards {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.cards,
+.rows,
+.versionPanel,
+.facts {
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-settings-card-fill);
 }
 
 .cards {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  margin: 0 calc(-1 * var(--card-head-inset));
+  padding: 0;
+  list-style: none;
 }
 
 .card {
   min-width: 0;
-  /* The hover surface reaches 8px past the content on both sides while the
-     row's content stays aligned with the page header. */
-  margin: 0 -8px;
-  border-radius: var(--dsw-radius-xl);
   /* The page itself scrolls on the base surface. Anything that scrolls inside
      a card draws the l2 thumb (ui-theme styles/scrollbar.css rebinding contract). */
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.card:first-child,
+.card:first-child .cardOpen::after {
+  border-start-start-radius: var(--dsw-radius-lg);
+  border-start-end-radius: var(--dsw-radius-lg);
+}
+
+.card:last-child,
+.card:last-child .cardOpen::after {
+  border-end-start-radius: var(--dsw-radius-lg);
+  border-end-end-radius: var(--dsw-radius-lg);
+}
+
+.card + .card::before {
+  content: '';
+  display: block;
+  margin-inline: calc(var(--card-head-inset) + var(--card-icon-size) + var(--card-head-gap)) var(--card-head-inset);
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .cardHead {
@@ -549,7 +569,6 @@
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: var(--dsw-radius-xl);
 }
 
 .cardOpen:focus-visible {
@@ -716,7 +735,10 @@
 /* Retry, uninstall, and the switch at the end of the page's head. */
 .detailActions {
   display: flex;
-  flex: none;
+  flex-wrap: wrap;
+  max-width: 100%;
+  justify-content: flex-end;
+  margin-inline-start: auto;
   align-items: center;
   gap: 16px;
 }
@@ -889,7 +911,7 @@
 }
 
 .guideChevron {
-  transition: transform 160ms ease;
+  transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
 .guideToggle[aria-expanded='true'] .guideChevron {
@@ -1001,10 +1023,11 @@
 
 /* The registry toggle names the registry the install asks first, so the choice reads without unfolding. */
 .registryToggle {
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  min-height: 28px;
   padding: 0 8px 0 10px;
   border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-md);
@@ -1036,6 +1059,7 @@
 }
 
 .registryChosen {
+  overflow-wrap: anywhere;
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
@@ -1208,6 +1232,7 @@ label.registryOption {
 }
 
 .wizardBack {
+  text-align: start;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1216,7 +1241,7 @@ label.registryOption {
   background: none;
   font: inherit;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
 }
@@ -1272,7 +1297,7 @@ label.registryOption {
   margin: 0;
   font-size: 18px;
   line-height: 26px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .wizardSub {
@@ -1298,7 +1323,7 @@ label.registryOption {
   margin: 0;
   font-size: 15px;
   line-height: 22px;
-  font-weight: 600;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
@@ -1322,6 +1347,7 @@ label.registryOption {
 
 .wizardFoot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -1346,14 +1372,17 @@ label.registryOption {
 }
 
 /* A solid ring: Chromium's `auto` ring keeps its contrast band even when pointer modality clears the ring color. */
+.guideToggle:focus-visible,
+.wizardBack:focus-visible,
+.wizardClose:focus-visible,
+.rowOpen:focus-visible,
 .detailsToggle:focus-visible {
-  border-radius: var(--dsw-radius-xs);
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
 }
 
 .detailsChevron {
-  transition: transform 160ms ease;
+  transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
 .detailsToggle[aria-expanded='true'] .detailsChevron {
@@ -1370,6 +1399,7 @@ label.registryOption {
 /* The failed screen's actions beside the details toggle: change the registry, retry. */
 .wizardActions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -1394,6 +1424,7 @@ label.registryOption {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .guideChevron,
   .detailsChevron {
     transition: none;
   }
@@ -1428,7 +1459,7 @@ label.registryOption {
 .approvalTitle {
   margin: 0;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -1518,6 +1549,10 @@ label.registryOption {
 }
 
 .crumb {
+  align-self: flex-start;
+  max-width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1549,6 +1584,7 @@ label.registryOption {
    block sits under the icon (figma detail handoff). */
 .detailHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -1564,6 +1600,7 @@ label.registryOption {
 }
 
 .detailTitle {
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: 20px;
   line-height: 28px;
@@ -1576,6 +1613,7 @@ label.registryOption {
 }
 
 .detailDesc {
+  overflow-wrap: anywhere;
   margin: 0;
   color: var(--dsw-alias-label-secondary);
   font-size: 14px;
@@ -1616,6 +1654,7 @@ label.registryOption {
 
 .sectionHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 10px;
 }
@@ -1636,6 +1675,7 @@ label.registryOption {
 /* A bundle's source facts: label at the start, value at the end, one ruled line each. */
 .facts {
   margin: 0;
+  padding: 0 12px;
 }
 
 .facts div {
@@ -1644,7 +1684,7 @@ label.registryOption {
   justify-content: space-between;
   gap: 16px;
   min-height: 44px;
-  padding: 8px 2px;
+  padding: 8px 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
@@ -1666,7 +1706,7 @@ label.registryOption {
 
 .facts code {
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   background: var(--dsw-alias-bg-module-platform);
   box-decoration-break: clone;
   font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
@@ -1679,20 +1719,20 @@ label.registryOption {
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* Rows sit on the page ground, one hairline apart, so they read on a white page too. */
 .rows {
   display: flex;
   flex-direction: column;
   margin: 0;
-  padding: 0;
+  padding: 0 12px;
   list-style: none;
 }
 
 .row {
-  padding: 12px 2px;
+  padding: 12px 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
+.facts div:last-child,
 .row:last-child {
   border-bottom: 0;
 }
@@ -1900,6 +1940,7 @@ label.registryOption {
 
   /* The icon actions keep their width; a wrapped update note stays within the head. */
   .toolbar {
+    margin-inline-start: auto;
     flex-shrink: 0;
     max-width: 100%;
   }
@@ -1963,9 +2004,6 @@ label.registryOption {
 .versionPanel {
   container-type: inline-size;
   overflow: hidden;
-  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
-  border-radius: var(--dsw-radius-xl);
-  background: var(--dsw-alias-settings-card-fill);
 }
 
 .versionSummary {
@@ -2049,6 +2087,7 @@ button.versionSummary:focus-visible {
 }
 
 .versionSummaryTitle {
+  overflow-wrap: anywhere;
   font-size: 14px;
   line-height: 20px;
   font-weight: 500;
@@ -2356,11 +2395,43 @@ button.versionSummary:focus-visible {
   }
 }
 
+.wizardClose:active,
+.registryToggle:active:enabled,
+.registryOption:active,
+button.versionSummary:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.guideToggle:active,
+.wizardBack:active,
+.detailsToggle:active,
+.crumb:active,
+.rowOpen:active .rowId {
+  color: var(--dsw-alias-state-business-primary);
+}
+
 @media (pointer: coarse) {
   .installField input[type='text'],
   .registryCustomField,
   .partsFilter input {
     font-size: 16px;
+  }
+
+  .iconButton,
+  .deleteButton,
+  .wizardClose,
+  .pageHead .addButton,
+  .pageHead .addPrimary,
+  .crumb,
+  .rowOpen,
+  .installField input[type='text'],
+  .registryCustomField,
+  .registryToggle,
+  .guideToggle,
+  .wizardBack,
+  .detailsToggle {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 

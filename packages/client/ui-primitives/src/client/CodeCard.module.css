@@ -83,3 +83,15 @@
   font: var(--dsw-font-markdown-code-block);
   overflow-x: auto;
 }
+
+.action[aria-pressed='true'],
+.action:active {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (pointer: coarse) {
+  .header { flex-wrap: wrap; gap: 4px; }
+  .actions { margin-inline-start: auto; }
+  .action { width: 44px; height: 44px; border-radius: var(--dsw-radius-md); }
+}

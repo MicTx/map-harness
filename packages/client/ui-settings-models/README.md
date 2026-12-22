@@ -27,7 +27,7 @@ Desktop product events use the optional [product analytics service](../product-a
 <a id="use-this-package"></a>
 ## Use this package
 
-The section title and introduction form one group above the provider list. Expanded model fields separate adjacent field groups more than labels from their controls, and model-list actions follow the shared control-radius scale.
+The section title and introduction form one group above the provider list. Expanded model fields separate adjacent field groups more than labels from their controls, and model-list actions follow the shared control-radius scale. Provider tabs wrap within the card, and coarse pointers get larger fields and row actions.
 
 Saving credentials or a custom provider preserves the selected model. The user can select an available model from the composer.
 

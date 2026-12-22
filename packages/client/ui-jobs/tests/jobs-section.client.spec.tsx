@@ -174,7 +174,7 @@ describe('JobOutputPanel', () => {
     )
     expect(observe).toHaveBeenCalledExactlyOnceWith(SESSION, active.id)
     expect(screen.getByText(zh['output.gap'])).toBeTruthy()
-    expect(screen.getByText(zh['output.error'].replace('{error}', 'stream closed'))).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe(zh['output.error'].replace('{error}', 'stream closed'))
     expect(view.container.querySelector('[data-terminal]')).not.toBeNull()
     expect(view.container.textContent).toContain('hello world')
 

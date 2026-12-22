@@ -402,8 +402,12 @@
     background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
-.stackHandle[data-dragging] .stackGrip,
-.stackHandle:focus-visible .stackGrip {
+.frame[data-rightbar-stacked] > .stackHandle:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.stackHandle[data-dragging] .stackGrip {
   width: 48px;
   background: var(--dsw-alias-label-primary);
 }

@@ -826,13 +826,13 @@ describe('web e2e: plugin manager', () => {
       const style = getComputedStyle(element, '::after')
       return {
         radius: style.borderRadius,
-        cardRadius: style.getPropertyValue('--dsw-radius-xl').trim(),
+        groupRadius: style.getPropertyValue('--dsw-radius-lg').trim(),
         outlineStyle: style.outlineStyle,
         outlineWidth: Number.parseFloat(style.outlineWidth),
       }
     })
     expect(focusRing.radius).toBe(hoverRadius)
-    expect(focusRing.radius).toBe(focusRing.cardRadius)
+    expect(focusRing.radius).toBe(`${focusRing.groupRadius} ${focusRing.groupRadius} 0px 0px`)
     expect(focusRing.outlineStyle).toBe('solid')
     expect(focusRing.outlineWidth).toBeGreaterThan(0)
     expect(await panel.locator('[data-plugin-group="basic"] [data-plugin-item="ui-cua"]').count())

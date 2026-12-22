@@ -84,10 +84,14 @@ describe('web e2e: settings modal and General preferences', () => {
     expect(await trigger.getAttribute('aria-expanded')).toBe('false')
     const panelBox = await dialog.boundingBox()
     const optionsBox = await dialog.locator('[class*="_options"]').boundingBox()
-    const firstSectionBox = await dialog.getByRole('navigation').getByRole('button').first().boundingBox()
+    const navigation = dialog.getByRole('navigation', { name: '设置', exact: true })
+    const firstSectionBox = await navigation.getByRole('button').first().boundingBox()
     expect(optionsBox!.y - panelBox!.y).toBe(54)
-    expect(firstSectionBox!.y - panelBox!.y).toBe(64)
-    const lastSection = dialog.getByRole('navigation').getByRole('button').last()
+    const navigationBox = await navigation.boundingBox()
+    const railTopPadding = await navigation.evaluate(element => parseFloat(getComputedStyle(element).paddingTop))
+    expect(navigationBox!.y).toBe(optionsBox!.y)
+    expect(firstSectionBox!.y - navigationBox!.y).toBe(railTopPadding)
+    const lastSection = navigation.getByRole('button').last()
     await lastSection.focus()
     await page.keyboard.press('Tab')
     expect(await dialog.getByRole('button', { name: '打开配置文件' }).evaluate(el => el === document.activeElement)).toBe(true)
@@ -156,7 +160,7 @@ describe('web e2e: settings modal and General preferences', () => {
     await pluginsPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSettings(pluginsPage, 'zh')
     const dialog = pluginsPage.getByRole('dialog', { name: '设置', exact: true })
-    const navigation = dialog.getByRole('navigation')
+    const navigation = dialog.getByRole('navigation', { name: '设置', exact: true })
     await navigation.getByRole('button', { name: 'Agent 预设', exact: true }).waitFor()
     const sections = await navigation.getByRole('button').allTextContents()
     expect(sections).not.toContain('插件管理')
@@ -179,7 +183,7 @@ describe('web e2e: settings modal and General preferences', () => {
     await overflowPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSettings(overflowPage, 'zh')
     const dialog = overflowPage.getByRole('dialog', { name: '设置', exact: true })
-    const navigation = dialog.getByRole('navigation')
+    const navigation = dialog.getByRole('navigation', { name: '设置', exact: true })
     const list = navigation.locator('[class*="_navList"]')
     const title = dialog.getByText('设置', { exact: true })
     const options = dialog.locator('[class*="_options"]')
@@ -253,19 +257,22 @@ describe('web e2e: settings modal and General preferences', () => {
     expect(Math.round(optionsBox!.width)).toBe(390)
     expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
-    // Tapping a cell swaps the page, and a General row keeps its label and
-    // control on one line rather than stacking.
+    // Tapping a cell swaps the page. The default permission fits beside its Chinese label at 390px.
     await cells.nth(1).click()
     await expect.poll(() => cells.nth(1).getAttribute('aria-current')).toBe('true')
     await expect.poll(() => dialog.getByText('会话默认权限', { exact: true }).count()).toBe(0)
     await cells.first().click()
     await expect.poll(() => dialog.getByText('会话默认权限', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
-    const permissionRow = dialog.getByText('会话默认权限', { exact: true }).locator('..')
-    const permissionBox = await permissionRow.boundingBox()
-    const controlBox = await dialog.getByRole('button', { name: '工作区内修改' }).boundingBox()
-    expect(controlBox).not.toBeNull()
-    expect(permissionBox).not.toBeNull()
-    expect(controlBox!.y).toBeLessThan(permissionBox!.y + permissionBox!.height)
+    const permission = dialog.getByRole('button', { name: '工作区内修改', exact: true })
+    await permission.scrollIntoViewIfNeeded()
+    const copy = dialog.getByText('会话默认权限', { exact: true }).locator('..')
+    const copyBox = (await copy.boundingBox())!
+    const rowBox = (await copy.locator('..').boundingBox())!
+    const controlBox = (await permission.boundingBox())!
+    expect(controlBox.x - copyBox.x - copyBox.width).toBeGreaterThanOrEqual(8)
+    expect(controlBox.y + controlBox.height / 2).toBeCloseTo(copyBox.y + copyBox.height / 2, 0)
+    expect(controlBox.x + controlBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width)
+    expect(controlBox.y + controlBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height - 16)
 
     // Below the 360px container width the three Appearance cubes stack.
     const cubes = dialog.getByRole('button', { name: /浅色|深色|跟随系统/ })

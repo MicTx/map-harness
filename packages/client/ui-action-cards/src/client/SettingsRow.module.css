@@ -2,9 +2,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 12px;
   padding: 16px 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .title {
@@ -24,8 +29,22 @@
 
 .infoButton {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  color: var(--dsw-alias-label-caption);
+  color: inherit;
+}
+
+.error {
+  margin-top: 4px;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+@media (pointer: coarse) {
+  .description .infoButton {
+    width: 44px;
+    height: 44px;
+  }
 }

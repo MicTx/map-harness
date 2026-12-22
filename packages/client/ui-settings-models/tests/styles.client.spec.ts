@@ -87,3 +87,16 @@ describe('ModelsSection theme styles', () => {
     expect(css).not.toMatch(/var\(--dsw-[a-z0-9-]+\s*,\s*(?:#|rgb|rgba|hsl|hsla)/)
   })
 })
+
+describe('Models editor layout', () => {
+  it('keeps the mode labels inside equal tracks when the card narrows', () => {
+    expect(css).toMatch(/\.addModes \[role='tablist'\] \{[^}]*max-width: 100%;[^}]*grid-auto-columns: minmax\(0, 1fr\)/)
+    expect(css).toMatch(/\.addModes \[role='tab'\] \{[^}]*height: auto;[^}]*white-space: normal/)
+  })
+
+  it('reserves the same action width for model rows and reasoning column headers on touch screens', () => {
+    expect(block('.modelEntry')).toContain('repeat(2, var(--model-action-size))')
+    expect(block('.modelReasoningRow')).toContain('var(--model-action-size)')
+    expect(css).toMatch(/@media \(pointer: coarse\) \{\s*\.modelEntry \{\s*--model-action-size: 44px;/)
+  })
+})

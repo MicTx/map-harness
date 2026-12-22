@@ -1,5 +1,5 @@
 /** General Settings control for shared developer-tool visibility and previews. */
-import { useCallback, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -19,6 +19,7 @@ export interface DeveloperToolsRowInjected {
 export function DeveloperToolsRow({ useDeveloperTools, setEnabled, t }:
   PropsRuntime<'settings.general.group.display.item'> & PropsLocale<'settings'> & InjectFace<DeveloperToolsRowInjected>) {
   const enabled = useDeveloperTools(value => value)
+  const descriptionId = useId()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const changeEnabled = useCallback((next: boolean): void => {
@@ -27,12 +28,12 @@ export function DeveloperToolsRow({ useDeveloperTools, setEnabled, t }:
     void setEnabled(next).catch(() => { setFailed(true) }).finally(() => { setBusy(false) })
   }, [setEnabled])
   return <div className={css.row}>
-    <div>
+    <div className={css.copy}>
       <div className={css.title}>{t('developerTools.title')}</div>
-      <div className={css.description}>{t('developerTools.description')}</div>
-      {failed && <div role="alert">{t('developerTools.error')}</div>}
+      <div className={css.description} id={descriptionId}>{t('developerTools.description')}</div>
+      {failed && <div className={css.error} role="alert">{t('developerTools.error')}</div>}
     </div>
-    <Switch checked={enabled} disabled={busy} label={t('developerTools.title')}
+    <Switch checked={enabled} disabled={busy} label={t('developerTools.title')} describedBy={descriptionId}
       onChange={changeEnabled} />
   </div>
 }

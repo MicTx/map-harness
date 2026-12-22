@@ -1,5 +1,6 @@
 /** The shell executor's settings page: the limits every command the agent runs is bound by. */
 
+import css from './ShellCard.module.css'
 import { useCallback } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { SettingsForm, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -28,33 +29,37 @@ export function ShellCard(props: ShellCardProps) {
   if (props.view === 'summary') return t('description')
   const disabled = !state.writable
   return (
-    <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
-      <SettingsValueField
-        id="plugin-config-shell-timeout"
-        label={t('timeoutMs')}
-        hint={t('timeoutMsHint')}
-        overriddenLabel={t('overridden')}
-        resetLabel={t('reset')}
-        invalidLabel={t('invalidNumber')}
-        numeric
-        disabled={disabled}
-        {...state.timeoutMs}
-        onEdit={onEditTimeoutMs}
-        onReset={onResetTimeoutMs}
-      />
-      <SettingsValueField
-        id="plugin-config-shell-output"
-        label={t('maxOutputBytes')}
-        hint={t('maxOutputBytesHint')}
-        overriddenLabel={t('overridden')}
-        resetLabel={t('reset')}
-        invalidLabel={t('invalidNumber')}
-        numeric
-        disabled={disabled}
-        {...state.maxOutputBytes}
-        onEdit={onEditMaxOutputBytes}
-        onReset={onResetMaxOutputBytes}
-      />
-    </SettingsForm>
+    <div className={css.page}>
+      <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
+        <div className={css.group}>
+          <SettingsValueField
+            id="plugin-config-shell-timeout"
+            label={t('timeoutMs')}
+            hint={t('timeoutMsHint')}
+            overriddenLabel={t('overridden')}
+            resetLabel={t('reset')}
+            invalidLabel={t('invalidNumber')}
+            numeric
+            disabled={disabled}
+            {...state.timeoutMs}
+            onEdit={onEditTimeoutMs}
+            onReset={onResetTimeoutMs}
+          />
+          <SettingsValueField
+            id="plugin-config-shell-output"
+            label={t('maxOutputBytes')}
+            hint={t('maxOutputBytesHint')}
+            overriddenLabel={t('overridden')}
+            resetLabel={t('reset')}
+            invalidLabel={t('invalidNumber')}
+            numeric
+            disabled={disabled}
+            {...state.maxOutputBytes}
+            onEdit={onEditMaxOutputBytes}
+            onReset={onResetMaxOutputBytes}
+          />
+        </div>
+      </SettingsForm>
+    </div>
   )
 }

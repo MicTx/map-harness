@@ -45,11 +45,11 @@ export function CurrentVersionRow({ t, useChannel, unlock }: CurrentVersionRowPr
     && state.error === undefined
     && snapshot.pending === undefined
     && !snapshot.failed
+  const label = t('general.currentVersion', { version })
   return (
     <>
-      <div
-        className={css.row}
-        onClick={canUnlock ? () => {
+      {canUnlock ? (
+        <button type="button" className={css.unlock} onClick={() => {
           const next = clicks + 1
           if (next >= UNLOCK_CLICKS_REQUIRED) {
             setClicks(0)
@@ -57,10 +57,10 @@ export function CurrentVersionRow({ t, useChannel, unlock }: CurrentVersionRowPr
           } else {
             setClicks(next)
           }
-        } : undefined}
-      >
-        {t('general.currentVersion', { version })}
-      </div>
+        }}>
+          {label}
+        </button>
+      ) : <div className={css.row}>{label}</div>}
       {canUnlock && (
         <Modal
           open={confirming}

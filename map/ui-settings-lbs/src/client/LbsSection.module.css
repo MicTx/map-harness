@@ -9,6 +9,8 @@
   flex-direction: column;
   gap: 12px;
   max-width: 720px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -24,7 +26,7 @@
   margin: 0;
   font-size: 14px;
   line-height: 22px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .notice {
@@ -50,7 +52,7 @@
 
 .rows {
   list-style: none;
-  margin: 12px 0 0;
+  margin: 4px 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -80,6 +82,7 @@
 
 .rowIdentity {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -105,6 +108,7 @@
 
 .dots {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
@@ -130,9 +134,10 @@
 .rowActions {
   margin-left: auto;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  flex: none;
+  max-width: 100%;
 }
 
 .addButton {
@@ -203,7 +208,7 @@
   margin: 0;
   font-size: 12px;
   line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .keyInput {
@@ -225,6 +230,7 @@
   font-size: 13px;
 }
 
+.addButton:focus-visible,
 .input:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
@@ -236,6 +242,7 @@
   width: 24px;
   height: 24px;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   border: 0;
@@ -250,10 +257,18 @@
   gap: 6px;
   flex-wrap: wrap;
   font-size: 12px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.enableRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
 }
 
 .rowControls {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -262,6 +277,7 @@
 
 .editorActions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   padding-top: 4px;
@@ -276,6 +292,7 @@
 
 .addButton {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 6px;
@@ -308,6 +325,66 @@
 
 .modalFooter {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.keyToggle:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -3px;
+}
+
+.field [role='tab'] {
+  min-width: 0;
+  height: auto;
+  min-height: 28px;
+  padding: 4px 6px;
+  white-space: normal;
+}
+
+@media (pointer: coarse) {
+  .section button:not([role='switch']),
+  .modalFooter button,
+  .input {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .keyToggle {
+    right: 0;
+  }
+
+  .input {
+    padding-right: 48px;
+  }
+}
+
+@media (pointer: coarse) {
+  .rowControls [role='switch'] {
+    margin: 12px 4px;
+  }
+
+  .rowControls [role='switch']::after {
+    content: '';
+    position: absolute;
+    inset: -12px -4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rowControls [role='switch'] > span {
+    transition: none;
+  }
+}
+
+@container (max-width: 440px) {
+  .enableRow {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .rowControls > button {
+    flex: 1 1 40%;
+  }
 }

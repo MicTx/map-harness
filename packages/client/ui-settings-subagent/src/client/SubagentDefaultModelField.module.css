@@ -1,5 +1,6 @@
 .anchor {
   align-self: center;
+  flex: none;
   min-width: 0;
   max-width: 60%;
 }
@@ -19,11 +20,6 @@
   line-height: 1.5;
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
-}
-
-.select:focus-visible {
-  outline: none;
-  border-color: var(--dsw-alias-state-business-primary);
 }
 
 .select:disabled {
@@ -53,4 +49,16 @@
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+@container (max-width: 440px) {
+  .anchor,
+  .select {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .select {
+    justify-content: space-between;
+  }
 }

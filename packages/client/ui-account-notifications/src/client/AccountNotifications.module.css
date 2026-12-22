@@ -10,7 +10,16 @@
 .copy p { margin: 0; white-space: pre-wrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .action { max-width: 100%; height: auto; min-height: 28px; white-space: normal; overflow-wrap: anywhere; }
-.title { display: flex; align-items: flex-start; gap: 2px; line-height: 20px; font-weight: 500; }
+.title { padding-inline-end: 16px; display: flex; align-items: flex-start; gap: 2px; line-height: 20px; font-weight: 500; }
 .icon { display: flex; flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--dsw-alias-brand-primary-new-colorprimary-new-color); }
-.close { position: absolute; top: 6px; right: 6px; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 4px; border: 0; background: transparent; color: var(--dsw-alias-label-caption); cursor: pointer; }
+.close { position: absolute; top: 6px; right: 6px; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 4px; border: 0; background: transparent; color: var(--dsw-alias-label-caption); cursor: pointer; }
 .close:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; border-radius: 4px; }
+
+@media (pointer: coarse) {
+  .close { top: 0; right: 0; width: 44px; height: 44px; }
+  .title { padding-inline-end: 24px; }
+  .actions .action { min-height: 44px; }
+}
+@media (hover: hover) {
+  .close:hover { color: var(--dsw-alias-label-primary); }
+}

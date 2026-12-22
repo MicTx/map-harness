@@ -514,3 +514,10 @@
   font-size: 12px;
   line-height: 18px;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .skeletonBar { animation: none; }
+}
+@media (pointer: coarse) {
+  .rowAction, .workspaceButton { min-height: 44px; }
+}

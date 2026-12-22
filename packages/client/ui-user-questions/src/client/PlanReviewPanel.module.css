@@ -40,6 +40,7 @@
 
 .footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   flex-shrink: 0;
@@ -48,6 +49,7 @@
 }
 
 .feedback {
+  overflow-wrap: anywhere;
   min-height: 16px;
   color: var(--dsw-alias-state-error-primary);
   font-size: 11px;
@@ -55,6 +57,10 @@
 }
 
 .actions {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
   display: flex;
   align-items: center;
   flex-shrink: 0;
@@ -77,6 +83,7 @@
 }
 
 .description {
+  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -106,4 +113,10 @@
   margin-left: auto;
   display: flex;
   align-items: center;
+}
+
+@media (pointer: coarse) {
+  .actions > button {
+    min-height: 44px;
+  }
 }

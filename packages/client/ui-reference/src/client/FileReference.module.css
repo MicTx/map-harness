@@ -1,0 +1,10 @@
+.dialog {
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .action {
+    min-height: 44px;
+    border-radius: var(--dsw-radius-lg);
+  }
+}

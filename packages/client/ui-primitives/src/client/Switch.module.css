@@ -37,7 +37,7 @@
   border-radius: 50%;
   corner-shape: round;
   background: var(--dsw-alias-label-primary-foreground);
-  transition: transform 120ms ease;
+  transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
 .switch[aria-checked='false'] .thumb {
@@ -46,4 +46,20 @@
 
 .switch[aria-checked='true'] .thumb {
   transform: translateX(16px);
+}
+
+@media (pointer: coarse) {
+  .switch { width: 44px; height: 28px; }
+  .thumb { width: 24px; height: 24px; }
+
+  /* Extend the hit area without changing the track or thumb travel. */
+  .switch::before {
+    content: '';
+    position: absolute;
+    inset: -8px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb { transition: none; }
 }

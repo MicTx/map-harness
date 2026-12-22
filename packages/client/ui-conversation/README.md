@@ -76,7 +76,7 @@ The existing semantic `DraftSnapshot` retains quote text and clipboard-coordinat
 
 The root-scoped `conversation.hero.frame` hoc Slot wraps the scroll body in every phase, so its layers never remount the composer when the home ends. Its owner props carry `hero`, true only for the blank home of a standalone Conversation. Layers keep the scroll body a direct flex item of the body, for example with `display: contents`. On the home, the Conversation root, which paints the background, isolates stacking: a layer decoration at negative `z-index` paints above that background and below all Conversation content, including composer takeovers. Other phases leave the root out of the stacking order, so unportaled Conversation popovers can still rise above AppFrame chrome that floats over the column. Layers own their own input handling. With no occupant, the body is unchanged.
 
-Below 768px, Web view tabs align with the header's 20px left inset, composer scroll height caps at `112px`, and the command (`+`) and Send buttons keep `40×40px` touch targets; when `data-rightbar-stacked` and `data-sheet-snap` are present, the header condenses beside `shell.leading`, hides along with the scroll area and dock in `collapsed` (`16dvh`), and hides when `data-sheet-keyboard` is active. Desktop and wider Web windows retain the additional 8px tab inset.
+Below 768px, Web view tabs align with the header's 20px left inset, composer scroll height caps at `112px`, and the command (`+`) and Send buttons keep `44×44px` targets; when `data-rightbar-stacked` and `data-sheet-snap` are present, the header condenses beside `shell.leading`, hides along with the scroll area and dock in `collapsed` (`16dvh`), and hides when `data-sheet-keyboard` is active. Desktop and wider Web windows retain the additional 8px tab inset.
 
 The shared image slot props keep display choices separate from durable references: `thumbnail` requests a contained attachment-list thumbnail, while `compact` requests a cropped gallery tile. An optional per-image `label` supplies the accessible display name; loading and cache identity still use the original attachment reference. `MessageImagesContentInput` adds optional complete `MessageImageLabels` for the root-scoped `conversation.images.content` Factory. Message, tool, and Factory inputs carry the view's authorized `loadImage` callback explicitly; loading and URL caching remain with the resource owner. [ui-attachment](../ui-attachment/README.md) provides this Factory and owns rendering and the lightbox.
 
@@ -168,7 +168,7 @@ Two independent Escape presses in the focused Chat or Composer stop its current 
 
 ### Control geometry
 
-The attachment and send controls share a 32px diameter and the toolbar center line in both the initial composer and the docked composer.
+The command and Send buttons share the toolbar center line, with 32px controls on wide fine-pointer layouts and 44px controls on narrow or coarse-pointer layouts. The editor shows an outline around the composer card when it receives keyboard focus.
 
 The task panel keeps its heading and task text on one column, using equal leading slots without changing the icon artwork.
 

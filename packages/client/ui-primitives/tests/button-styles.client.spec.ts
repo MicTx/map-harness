@@ -21,10 +21,10 @@ describe('Button styles', () => {
   })
 
   it('limits the inset stroke to outlined buttons', () => {
-    for (const selector of ['button', 'primary', 'ghost:hover:not(:disabled)', 'toolbar']) {
+    for (const selector of ['button', 'primary', "ghost:hover:not(:disabled, [aria-disabled='true'])", 'toolbar']) {
       expect(declarations(selector)).not.toContain('box-shadow')
     }
-    expect(declarations('outline:hover:not(:disabled)')).not.toContain('box-shadow')
+    expect(declarations("outline:hover:not(:disabled, [aria-disabled='true'])")).not.toContain('box-shadow')
   })
 
   it('keeps the shared medium and small control heights', () => {

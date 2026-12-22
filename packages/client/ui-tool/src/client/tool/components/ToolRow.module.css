@@ -15,6 +15,18 @@
   flex-shrink: 0;
 }
 
+.row[data-expandable]:focus-visible,
+.row > button.leading:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+  border-radius: var(--dsw-radius-sm);
+}
+
+.row[data-expandable]:active {
+  background: var(--dsw-alias-interactive-bg-active);
+  border-radius: var(--dsw-radius-sm);
+}
+
 .root[data-tool^='cordis_'] .title {
   font-weight: 500;
 }
@@ -188,6 +200,29 @@
   top: 12px;
   right: 12px;
   margin: 0;
+}
+
+@media (pointer: coarse) {
+  .row[data-expandable],
+  .row:has(> button.leading) {
+    min-height: 44px;
+  }
+
+  .row > button.leading {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .bodyWrap .inspect {
+    min-height: 44px;
+    min-width: 44px;
+    opacity: 1;
+  }
+
+  .detailsBodyWrap .detailsInspect {
+    position: static;
+    margin: 0 0 4px 4px;
+  }
 }
 
 /* Expanded-body scroll wrapper for the run_code CodeBlock; the IN/OUT card

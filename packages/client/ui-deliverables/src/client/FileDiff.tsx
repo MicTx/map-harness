@@ -173,7 +173,10 @@ function hunkHeader(hunk: WorkspaceDiffHunk): string {
  * Every line is one fixed-height row, which keeps the sides aligned.
  * The columns suppress elastic overscroll while retaining native in-range scrolling.
  */
-function SplitColumns({ hunks, highlights }: { hunks: readonly WorkspaceDiffHunk[]; highlights: readonly HunkHighlights[] }): ReactNode {
+function SplitColumns({ hunks, highlights, t }: {
+  hunks: readonly WorkspaceDiffHunk[]
+  highlights: readonly HunkHighlights[]
+} & PropsLocale<typeof NS>): ReactNode {
   const paired = useMemo(() => hunks.map(hunk => ({ header: hunkHeader(hunk), rows: splitRows(hunk) })), [hunks])
   const columns = useRef<Record<'left' | 'right', HTMLDivElement | null>>({ left: null, right: null })
   const offsets = useRef({ left: { scrollLeft: 0, scrollTop: 0 }, right: { scrollLeft: 0, scrollTop: 0 } })
@@ -195,6 +198,7 @@ function SplitColumns({ hunks, highlights }: { hunks: readonly WorkspaceDiffHunk
     <div className={css.columns}>
       {(['left', 'right'] as const).map(side => (
         <div key={side} className={css.column} data-diff-side={side}
+          role="region" tabIndex={0} aria-label={side === 'left' ? t('diff.before') : t('diff.after')}
           ref={(element) => { columns.current[side] = element }} onScroll={follow(side)}>
           {paired.map((hunk, position) => (
             <section key={position} className={css.hunk}>
@@ -224,11 +228,12 @@ function TextDiff({ diff, split, wrap, t }: { diff: Extract<ChangesDiff, { kind:
   const highlighter = useCodeHighlighter(languageForPath(diff.path))
   const highlights = useMemo(() => hunks.map(hunk => hunkHighlights(hunk, highlighter)), [hunks, highlighter])
   return (
-    <div className={css.body} data-review-view={split ? 'split' : 'unified'} data-review-wrap={wrap || undefined}>
+    <div className={css.body} {...(split && !wrap ? {} : { role: 'region', tabIndex: 0, 'aria-label': t('diff.changes') })}
+      data-review-view={split ? 'split' : 'unified'} data-review-wrap={wrap || undefined}>
       {note !== undefined && <p className={css.note} data-diff-note={hunks.length === 0 ? 'empty' : 'metadata'}>{t(note)}</p>}
       {diff.coarse && <p className={css.note} data-diff-coarse>{t('diff.coarse')}</p>}
       {truncated && <p className={css.note} data-diff-truncated>{t('diff.truncated', { count: String(MAX_RENDERED_LINES) })}</p>}
-      {split && !wrap ? <SplitColumns hunks={hunks} highlights={highlights} /> : hunks.map((hunk, position) => {
+      {split && !wrap ? <SplitColumns t={t} hunks={hunks} highlights={highlights} /> : hunks.map((hunk, position) => {
         const highlighted = highlights[position]
         return <section key={position} className={css.hunk}>
           <div className={css.hunkHeader} data-diff-hunk-header>{hunkHeader(hunk)}</div>

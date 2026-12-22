@@ -278,6 +278,10 @@ interface OlderLoadAnchor {
   readonly scrollTop: number
 }
 
+function scrollBehavior(): 'auto' | 'smooth' {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+}
+
 function clampDetailsWidth(width: number, splitWidth: number): number {
   const maxWidth = Math.max(
     DETAILS_MIN_WIDTH,
@@ -2780,7 +2784,7 @@ export function TrajectoryTable({
       if (virtualIndex === undefined) return
       pendingScrollRecordId.current = null
       followsTableTail.current = false
-      rowVirtualizer.scrollToIndex(virtualIndex, { behavior: 'smooth', align: 'center' })
+      rowVirtualizer.scrollToIndex(virtualIndex, { behavior: scrollBehavior(), align: 'center' })
       return
     }
     pendingScrollRecordId.current = null
@@ -2791,7 +2795,7 @@ export function TrajectoryTable({
       : rootRef.current?.querySelector<HTMLElement>(`tr[data-record-index="${recordIndex}"]`)
     /* v8 ignore next -- jsdom lacks scrollIntoView; browsers always have it. */
     if (row !== undefined && row !== null && typeof row.scrollIntoView === 'function') {
-      row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      row.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
     }
   }, [records, rowVirtualizer, virtualIndexByRecordId, virtualizationEnabled])
   useEffect(() => {
@@ -2823,7 +2827,7 @@ export function TrajectoryTable({
       if (target !== undefined && typeof target.scrollIntoView === 'function') {
         followsTableTail.current = false
         target.scrollIntoView({
-          behavior: 'smooth',
+          behavior: scrollBehavior(),
           block: focusHeight > ledger.clientHeight ? 'start' : 'center',
         })
       }
@@ -2849,7 +2853,7 @@ export function TrajectoryTable({
         : focusedVirtualIndexes[Math.floor((focusedVirtualIndexes.length - 1) / 2)]
           ?? firstVirtual,
       {
-        behavior: 'smooth',
+        behavior: scrollBehavior(),
         align: focusHeight > paneHeight ? 'start' : 'center',
       },
     )

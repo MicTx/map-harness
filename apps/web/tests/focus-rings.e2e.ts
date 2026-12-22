@@ -21,12 +21,14 @@ async function paint(target: Locator) {
     return {
       active: document.activeElement === element,
       focusVisible: element.matches(':focus-visible'),
+      automatic: element.hasAttribute('data-dsh-automatic-focus'),
       modality: document.documentElement.getAttribute('data-input-modality'),
       focusColor: resolveColor(style.getPropertyValue('--dsw-alias-state-business-primary').trim()),
       hover: resolveColor(style.getPropertyValue('--dsw-alias-interactive-bg-hover').trim()),
       outline: style.outlineColor,
       outlineStyle: style.outlineStyle,
       outlineWidth: style.outlineWidth,
+      outlineOffset: style.outlineOffset,
       shadow: style.boxShadow,
       background: style.backgroundColor,
     }
@@ -42,18 +44,47 @@ async function expectSilent(target: Locator): Promise<void> {
   expect(state.shadow).not.toContain(state.focusColor)
 }
 
-async function expectFocusRing(target: Locator, kind: 'outline' | 'shadow'): Promise<void> {
-  await expect.poll(async () => {
-    const state = await paint(target)
-    return {
-      active: state.active,
-      visible: state.focusVisible,
-      modality: state.modality,
-      painted: kind === 'shadow'
-        ? state.shadow.includes(state.focusColor)
-        : state.outline === state.focusColor && state.outlineStyle === 'solid' && Number.parseFloat(state.outlineWidth) > 0,
-    }
-  }).toEqual({ active: true, visible: true, modality: 'keyboard', painted: true })
+async function expectFocusRing(
+  target: Locator,
+  kind: 'inset' | 'outset' | 'shadow',
+  modality: 'keyboard' | 'pointer' = 'keyboard',
+): Promise<void> {
+  const { focusColor } = await paint(target)
+  const focus = { active: true, focusVisible: true, automatic: false, modality }
+  if (kind === 'shadow') {
+    await expect.poll(async () => {
+      const state = await paint(target)
+      return { ...state, ringVisible: state.shadow.includes(focusColor) }
+    }).toMatchObject({ ...focus, ringVisible: true })
+    return
+  }
+  await expect.poll(() => paint(target)).toMatchObject({
+    ...focus,
+    outline: focusColor,
+    outlineStyle: 'solid',
+    outlineWidth: '2px',
+    outlineOffset: kind === 'inset' ? '-2px' : '2px',
+  })
+}
+
+async function expectAutomaticFocus(target: Locator): Promise<void> {
+  await expect.poll(() => paint(target)).toMatchObject({
+    active: true, focusVisible: true, automatic: true, modality: 'keyboard', outlineStyle: 'none',
+  })
+}
+
+async function expectMenuFill(row: Locator): Promise<void> {
+  const state = await paint(row)
+  expect(state.background).toBe(state.hover)
+  expect(state.background).not.toBe('rgba(0, 0, 0, 0)')
+}
+
+async function expectMenuReturn(page: Page, trigger: Locator): Promise<void> {
+  await page.keyboard.press('Escape')
+  await page.getByRole('menu').waitFor({ state: 'hidden' })
+  await expectAutomaticFocus(trigger)
+  await page.keyboard.press('Home')
+  await expectFocusRing(trigger, 'outset')
 }
 
 /**
@@ -120,7 +151,8 @@ it.each(['light', 'dark'] as const)('assembled app (%s): pointer keys stay silen
     await page.keyboard.press('Escape')
     await expectSilent(trigger)
     await page.keyboard.press(key)
-    await expectFocusRing(trigger, 'shadow')
+    await expectFocusRing(trigger, 'outset')
+    expect(await ringCutBy(trigger)).toEqual([])
   }
 
   await trigger.click()
@@ -128,25 +160,19 @@ it.each(['light', 'dark'] as const)('assembled app (%s): pointer keys stay silen
   await page.keyboard.press('Shift+Tab')
   expect(await trigger.evaluate(element => element === document.activeElement)).toBe(false)
   await page.keyboard.press('Tab')
-  await expectFocusRing(trigger, 'shadow')
+  await expectFocusRing(trigger, 'outset')
   for (const key of ['Enter', 'Space']) {
     await page.keyboard.press(key)
     await page.getByRole('menu').waitFor()
-    await expectFocusRing(trigger, 'shadow')
+    await expectFocusRing(trigger, 'outset')
     const menu = page.getByRole('menu')
     for (const [navigation, index] of [['End', -1], ['Home', 0]] as const) {
       await page.keyboard.press(navigation)
       const row = menu.getByRole('menuitem').nth(index)
-      const state = await paint(row)
-      expect(state.active).toBe(true)
-      expect(state.focusVisible).toBe(true)
-      expect(state.modality).toBe('keyboard')
-      // Menu rows intentionally use the hover fill instead of a second outline.
-      expect(state.background).toBe(state.hover)
-      expect(state.background).not.toBe('rgba(0, 0, 0, 0)')
+      await expectFocusRing(row, 'inset')
+      await expectMenuFill(row)
     }
-    await page.keyboard.press('Escape')
-    await expectFocusRing(trigger, 'shadow')
+    await expectMenuReturn(page, trigger)
   }
   expect(consoleWatch.warnings).toEqual([])
   expect(consoleWatch.pageErrors).toEqual([])
@@ -180,7 +206,7 @@ it.each(['light', 'dark'] as const)('assembled app (%s): the sidebar toggle keep
   await settle(rail, 36)
   await expectSilent(rail)
   await page.keyboard.press('Home')
-  await expectFocusRing(rail, 'outline')
+  await expectFocusRing(rail, 'inset')
   expect(await ringCutBy(rail)).toEqual([])
 
   await rail.click()
@@ -188,7 +214,7 @@ it.each(['light', 'dark'] as const)('assembled app (%s): the sidebar toggle keep
   await settle(toggle, 28)
   await expectSilent(toggle)
   await page.keyboard.press('Home')
-  await expectFocusRing(toggle, 'outline')
+  await expectFocusRing(toggle, 'inset')
   expect(await ringCutBy(toggle)).toEqual([])
 })
 
@@ -367,7 +393,7 @@ describe('source-compiled supplementary focus paint', () => {
     for (const key of ['Home', 'End', 'PageUp', 'PageDown']) {
       await toggle.click()
       await page.keyboard.press(key)
-      await expectFocusRing(toggle, 'outline')
+      await expectFocusRing(toggle, 'outset')
     }
     await toggle.click()
     await page.keyboard.press('Tab')
@@ -378,7 +404,7 @@ describe('source-compiled supplementary focus paint', () => {
     expect(state.outline).toBe(state.focusColor)
     expect(Number.parseFloat(state.outlineWidth)).toBeGreaterThan(0)
     await page.keyboard.press('Shift+Tab')
-    await expectFocusRing(toggle, 'outline')
+    await expectFocusRing(toggle, 'outset')
   })
 
   it.each(['Enter', 'Space'])('%s opens the real autoFocus Menu after a pointer-owned trigger', async (key) => {
@@ -391,25 +417,21 @@ describe('source-compiled supplementary focus paint', () => {
     await expectSilent(trigger)
     await page.keyboard.press(key)
     const first = page.getByRole('menuitem', { name: 'First item' })
-    await expect.poll(async () => (await paint(first)).active).toBe(true)
-    const state = await paint(first)
-    expect(state.modality).toBe('keyboard')
-    expect(state.focusVisible).toBe(true)
-    expect(state.background).toBe(state.hover)
-    expect(state.background).not.toBe('rgba(0, 0, 0, 0)')
-    await page.keyboard.press('Escape')
-    await expectFocusRing(trigger, 'shadow')
+    await expectAutomaticFocus(first)
+    await expectMenuFill(first)
+    await page.keyboard.press('Home')
+    await expectFocusRing(first, 'inset')
+    await expectMenuFill(first)
+    await expectMenuReturn(page, trigger)
   })
 
-  it('negative control: blanket shadow suppression destroys input and card paint and misses descendants', async () => {
+  it('negative control: blanket focus suppression destroys input and card paint and misses descendants', async () => {
     const page = await openFixture()
     const input = page.getByRole('textbox', { name: 'Feedback' })
     const card = page.getByRole('button', { name: 'Elevated card' })
     const elevation = (await paint(card)).shadow
     await input.click()
-    const focusedInput = await paint(input)
-    expect(focusedInput.active).toBe(true)
-    expect(focusedInput.shadow).toContain(focusedInput.focusColor)
+    await expectFocusRing(input, 'inset', 'pointer')
     // Restore direct-colour fallback and the rejected global eraser only in this page.
     await page.addStyleTag({ content: `
       html[data-input-modality='pointer'] body :focus-visible {
@@ -418,7 +440,7 @@ describe('source-compiled supplementary focus paint', () => {
         box-shadow: none !important;
       }
     ` })
-    expect((await paint(input)).shadow).toBe('none')
+    expect(await paint(input)).toMatchObject({ active: true, focusVisible: true, outline: 'rgba(0, 0, 0, 0)', shadow: 'none' })
     await card.click()
     await page.keyboard.press('Shift')
     expect((await paint(card)).active).toBe(true)
@@ -466,10 +488,7 @@ describe('source-compiled supplementary focus paint', () => {
     const input = page.getByRole('textbox', { name: 'Feedback' })
     await input.click()
     await page.keyboard.type('Still focused')
-    await expect.poll(async () => {
-      const state = await paint(input)
-      return { active: state.active, visible: state.focusVisible, modality: state.modality, ring: state.shadow.includes(state.focusColor) }
-    }).toEqual({ active: true, visible: true, modality: 'pointer', ring: true })
+    await expectFocusRing(input, 'inset', 'pointer')
 
     const member = page.getByRole('button', { name: 'Workflow member' })
     const ring = member.locator('[data-member-ring]')
@@ -494,7 +513,7 @@ describe('source-compiled supplementary focus paint', () => {
     expect((await paint(card)).focusVisible).toBe(true)
     expect((await paint(card)).shadow).toBe(elevation)
     await page.keyboard.press('Home')
-    await expectFocusRing(card, 'outline')
+    await expectFocusRing(card, 'outset')
     expect((await paint(card)).shadow).toBe(elevation)
   })
   it('gives an undeclared ring the standard width and legible contrast in both themes', async () => {

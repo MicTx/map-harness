@@ -114,3 +114,20 @@ button.leading {
     transition: none;
   }
 }
+
+.row[data-expandable]:focus-visible,
+button.leading:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.row[data-expandable]:focus-visible .iconIdle,
+button.leading:focus-visible .iconIdle { opacity: 0; }
+.row[data-expandable]:focus-visible .chevronHover,
+button.leading:focus-visible .chevronHover { opacity: 1; }
+
+@media (pointer: coarse) {
+  .row[data-expandable],
+  .row:has(> button.leading) { min-height: 44px; }
+  button.leading { width: 44px; height: 44px; }
+}

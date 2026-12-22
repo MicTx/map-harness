@@ -29,6 +29,8 @@
 }
 
 .body {
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -188,6 +190,8 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
@@ -231,5 +235,20 @@
 .withSubject .actionRow,
 .withRemember .actionRow { flex-wrap: wrap; }
 .withRemember .actionRow { justify-content: space-between; }
-.withSubject .actions,
-.withRemember .actions { flex-wrap: wrap; }
+
+@media (pointer: coarse) {
+  .remember {
+    box-sizing: border-box;
+    min-height: 44px;
+    padding-block: 12px;
+  }
+
+  .actions > button {
+    min-height: 44px;
+  }
+}
+
+.body:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}

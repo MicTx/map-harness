@@ -21,3 +21,7 @@
 .editor:focus {
   border-color: var(--dsw-alias-state-business-primary);
 }
+
+@media (pointer: coarse) {
+  .editor { font-size: 16px; line-height: 22px; max-height: 139px; }
+}

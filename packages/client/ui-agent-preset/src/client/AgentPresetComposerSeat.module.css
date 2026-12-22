@@ -10,7 +10,6 @@
   padding: 0 4px 0 12px;
   border: none;
   border-radius: var(--dsw-radius-sm);
-  outline: none;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-size: 13px;
@@ -18,6 +17,16 @@
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.seat:enabled:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (pointer: coarse) {
+  .seat {
+    min-height: 44px;
+  }
 }
 
 .seat[aria-expanded='true'] {
@@ -31,7 +40,8 @@
 }
 
 .seat:focus-visible {
-  box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 .seat:disabled {

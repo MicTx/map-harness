@@ -215,9 +215,9 @@ export function JobOutputPanel({ sessionId, itemId, useJobs, observe, t }: JobOu
   if (job === undefined || view === undefined) return null
   return (
     <div className={css.panel} data-job-output-panel={itemId}>
-      {view.gapBefore && <div className={css.notice}>{t('output.gap')}</div>}
+      {view.gapBefore && <div role="status" className={css.notice}>{t('output.gap')}</div>}
       {view.error !== undefined && (
-        <div className={`${css.notice} ${css.noticeError}`}>{t('output.error', { error: view.error })}</div>
+        <div role="alert" className={`${css.notice} ${css.noticeError}`}>{t('output.error', { error: view.error })}</div>
       )}
       <TerminalBlock
         command={job.label}

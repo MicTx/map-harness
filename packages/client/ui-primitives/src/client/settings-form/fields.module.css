@@ -1,6 +1,8 @@
 /* Settings form fields: label, control, override badge, and hint. */
 
 .field {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -12,6 +14,7 @@
 }
 
 .head {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -30,7 +33,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  flex: 1;
+  flex: 1 1 10em;
   min-width: 0;
 }
 
@@ -86,6 +89,8 @@
 }
 
 .badges {
+  max-width: 100%;
+  flex-wrap: wrap;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -113,6 +118,8 @@
 }
 
 .input {
+  box-sizing: border-box;
+  min-width: 0;
   height: 34px;
   padding: 0 12px;
   border: 0.5px solid var(--dsw-alias-border-l4);
@@ -124,9 +131,10 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.input:focus-visible {
-  outline: none;
-  border-color: var(--dsw-alias-state-business-primary);
+.input:focus-visible,
+.reset:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
 }
 
 .input:disabled {
@@ -150,4 +158,10 @@
   font-size: 12px;
   line-height: 1.5;
   color: var(--dsw-alias-label-tertiary);
+}
+
+@media (pointer: coarse) {
+  .input { height: 44px; font-size: 16px; }
+  .helpButton { width: 44px; height: 44px; }
+  .reset { min-height: 44px; }
 }

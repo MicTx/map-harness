@@ -12,6 +12,15 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
+  Button,
+  IconCheckOutlineMedium,
+  IconChevronLeftOutlineMedium,
+  IconChevronRightOutlineMedium,
+  IconPauseOutlineMedium,
+  IconPlayOutlineMedium,
+  Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
   MAX_ATTRIBUTE_ROWS,
   attributeRowsOf,
   axisAdvance,
@@ -88,6 +97,36 @@ type WorkbenchProps = {
 }
 
 /**
+ * Offer analysis only for visible layers with local features and a stable data reference.
+ * @param props - Map state and live selection target.
+ * @returns A disclosure that releases the map selection and timer when closed.
+ */
+export function PanelWorkbench(props: WorkbenchProps): ReactNode {
+  const layers = useMemo(() => styledLayersOf(props.wire), [props.wire])
+  const [selected, setSelected] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState(false)
+  const active = layers.find(layer => layer.id === selected) ?? layers[0]
+  if (!active) return null
+  return (
+    <div data-map-analysis="">
+      <Button type="button" variant="ghost" size="sm" data-map-analysis-toggle=""
+        aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <IconChevronRightOutlineMedium size={16} />
+        <span>{props.t('workbench.layer', { name: active.name })}</span>
+      </Button>
+      {expanded && layers.length > 1 && (
+        <select aria-label={props.t('workbench.chooseLayer')} value={active.id}
+          onChange={event => setSelected(event.currentTarget.value)}>
+          {layers.map(layer => <option key={layer.id} value={layer.id}>{layer.name}</option>)}
+        </select>
+      )}
+      {expanded && <WorkbenchContent key={JSON.stringify([active.id, active.dataRef, active.style.styleVersion])}
+        {...props} active={active} styledLayers={layers} />}
+    </div>
+  )
+}
+
+/**
  * Render the workbench panel under the map.
  * @param props - the projection wire, the occurrence getter, and the locale seat.
  * @returns the workbench region.
@@ -96,11 +135,10 @@ export function Workbench(props: WorkbenchProps): ReactNode {
   const styledLayers = useMemo(() => styledLayersOf(props.wire), [props.wire])
   const active = styledLayers[0]
   const identity = active === undefined ? 'empty' : JSON.stringify([active.id, active.dataRef, active.style.styleVersion])
-  return <WorkbenchContent key={identity} {...props} styledLayers={styledLayers} />
+  return <WorkbenchContent key={identity} {...props} active={active} styledLayers={styledLayers} />
 }
 
-function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps & { readonly styledLayers: readonly StyledLayer[] }): ReactNode {
-  const active = styledLayers[0]
+function WorkbenchContent({ wire, occurrence, t, active, styledLayers }: WorkbenchProps & { readonly active: StyledLayer | undefined; readonly styledLayers: readonly StyledLayer[] }): ReactNode {
   const binding = active?.style.timeBinding
 
   // ── time axis ────────────────────────────────────────────────────────
@@ -136,17 +174,32 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
 
   useEffect(() => {
     if (axis === null || !axis.playing) return
-    const tick = setInterval(() => setAxis(previous => (previous === null ? previous : axisAdvance(previous))), PLAY_TICK_MS)
-    return () => clearInterval(tick)
-  }, [axis?.playing])
+    const tick = setTimeout(() => {
+      const next = axisAdvance(axis)
+      if (next.index !== axis.index) setSelectedIds(new Set())
+      setAxis(next)
+    }, PLAY_TICK_MS)
+    return () => clearTimeout(tick)
+  }, [axis])
 
+  const [axisTouched, setAxisTouched] = useState(false)
   const frame = axis === null ? null : currentFrame(axis) ?? null
+  let frameText = t('workbench.timeline.all')
+  if (axisTouched && frame !== null && binding !== undefined) {
+    frameText = formatFrameLabel(frame, binding.timezone, binding.granularity)
+    if (!frame.occupied) frameText += ` · ${t('workbench.timeline.unoccupied')}`
+  }
+  const changeAxis = (update: (previous: TimeAxisState) => TimeAxisState): void => {
+    setAxisTouched(true)
+    setSelectedIds(new Set())
+    setAxis(previous => previous === null ? previous : update(previous))
+  }
 
   // ── brush + shared selection ─────────────────────────────────────────
   const [brush, setBrush] = useState<{ min: number; max: number } | null>(null)
+  const barsRef = useRef<HTMLDivElement>(null)
   // Loading a temporal layer shows the full set; the axis pins the map only
   // after the user actually drives it (step/play/slider).
-  const [axisTouched, setAxisTouched] = useState(false)
   const frameIndex = axis?.index ?? 0
   const pinnedFrame = axisTouched ? frame : null
   const selection = useMemo(() => {
@@ -209,6 +262,10 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
   const totalPages = table === null ? 0 : Math.max(Math.ceil(table.rows.length / TABLE_PAGE_SIZE), 1)
   const currentPage = Math.min(page, Math.max(totalPages - 1, 0))
   const pageRows = table === null ? [] : table.rows.slice(currentPage * TABLE_PAGE_SIZE, (currentPage + 1) * TABLE_PAGE_SIZE)
+  const changePage = (delta: -1 | 1): void => {
+    const next = currentPage + delta
+    if (next >= 0 && next < totalPages) setPage(next)
+  }
 
   // ── export ───────────────────────────────────────────────────────────
   const [exportStatus, setExportStatus] = useState<{ readonly ok: boolean; readonly text: string } | null>(null)
@@ -266,6 +323,12 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
   const legend = legendOf(active.style)
   const bins = histogramOf(legend, active.style, active.features.map(feature => measureValueOf(feature.properties ?? null, active.style)))
   const maxCount = Math.max(...bins.map(bin => bin.count), 1)
+  const playLabel = t(axis?.playing ? 'workbench.timeline.pause' : 'workbench.timeline.play')
+  const prevFrameLabel = t('workbench.timeline.prev')
+  const nextFrameLabel = t('workbench.timeline.next')
+  const prevPageLabel = t('workbench.table.prevPage')
+  const nextPageLabel = t('workbench.table.nextPage')
+  const clearLabel = t('workbench.chart.clear')
 
   return (
     <div
@@ -273,34 +336,49 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
       role="region"
       aria-label={t('workbench.title')}
     >
-      {(selectionIds.length > 0 || (pinnedFrame !== null && binding !== undefined)) && (
+      {selectionIds.length > 0 && (
         <p data-workbench-status="" role="status" aria-live="polite">
-          {selectionIds.length > 0 ? t('workbench.table.selected', { count: String(selectionIds.length) }) : ''}
-          {pinnedFrame !== null && binding !== undefined
-            ? `${selectionIds.length > 0 ? ' · ' : ''}${formatFrameLabel(pinnedFrame, binding.timezone, binding.granularity)}${pinnedFrame.occupied ? '' : ` (${t('workbench.timeline.unoccupied')})`}`
-            : ''}
+          {t('workbench.table.selected', { count: String(selectionIds.length) })}
         </p>
       )}
 
       {binding !== undefined && axis !== null && (
         <section data-workbench-timeline="" aria-label={t('workbench.timeline.title')}>
           <h3>
-            {t('workbench.timeline.title')} — {t('workbench.timeline.frame', { n: String(axis.index + 1), total: String(axis.frames.length) })}
-            {frame !== null && !frame.occupied ? ` · ${t('workbench.timeline.unoccupied')}` : ''}
+            {t('workbench.timeline.title')}
+            {axisTouched && <span data-workbench-meta="">{t('workbench.timeline.frame', { n: String(axis.index + 1), total: String(axis.frames.length) })}</span>}
           </h3>
+          <p data-workbench-frame="" aria-live="polite">{frameText}</p>
           <div data-workbench-timeline-controls="" role="group" aria-label={t('workbench.timeline.title')}>
-            <button type="button" aria-label={t('workbench.timeline.prev')} onClick={() => { setAxisTouched(true); setSelectedIds(new Set()); setAxis(previous => (previous === null ? previous : axisStep(previous, -1))) }}>◀</button>
-            {axis.playing
-              ? <button type="button" aria-label={t('workbench.timeline.pause')} onClick={() => { setAxisTouched(true); setSelectedIds(new Set()); setAxis(previous => (previous === null ? previous : axisPause(previous))) }}>⏸</button>
-              : <button type="button" aria-label={t('workbench.timeline.play')} onClick={() => { setAxisTouched(true); setSelectedIds(new Set()); setAxis(previous => (previous === null ? previous : axisPlay(previous))) }}>▶</button>}
-            <button type="button" aria-label={t('workbench.timeline.next')} onClick={() => { setAxisTouched(true); setSelectedIds(new Set()); setAxis(previous => (previous === null ? previous : axisStep(previous, 1))) }}>▶▶</button>
+            <div data-workbench-transport="">
+              <Tooltip label={prevFrameLabel} side="top" portal>
+                <button className="map-workbench-control" type="button" aria-label={prevFrameLabel} onClick={() => changeAxis(previous => axisStep(previous, -1))}>
+                  <IconChevronLeftOutlineMedium />
+                </button>
+              </Tooltip>
+              <Tooltip label={playLabel} side="top" portal>
+                <button className="map-workbench-control" data-workbench-play="" type="button" aria-label={playLabel} onClick={() => axis.playing ? setAxis(axisPause(axis)) : changeAxis(axisPlay)}>
+                  {axis.playing ? <IconPauseOutlineMedium /> : <IconPlayOutlineMedium />}
+                </button>
+              </Tooltip>
+              <Tooltip label={nextFrameLabel} side="top" portal>
+                <button className="map-workbench-control" type="button" aria-label={nextFrameLabel} onClick={() => changeAxis(previous => axisStep(previous, 1))}>
+                  <IconChevronRightOutlineMedium />
+                </button>
+              </Tooltip>
+            </div>
             <input
+              className="map-workbench-range"
               type="range"
               aria-label={t('workbench.timeline.title')}
+              aria-valuetext={frameText}
               min={0}
               max={Math.max(axis.frames.length - 1, 0)}
               value={axis.index}
-              onChange={event => { setAxisTouched(true); setSelectedIds(new Set()); setAxis(previous => (previous === null ? previous : axisGoto(previous, Number(event.target.value)))) }}
+              onChange={event => {
+                const index = event.currentTarget.valueAsNumber
+                changeAxis(previous => axisGoto(previous, index))
+              }}
             />
           </div>
         </section>
@@ -311,56 +389,72 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
 
       <section data-workbench-chart="" aria-label={t('workbench.chart.title')}>
         <h3>{t('workbench.chart.title')}</h3>
-        <div data-workbench-bars="" role="group" aria-label={t('workbench.chart.title')}>
-          {bins.map((bin, at) => {
-            const textLabel = bin.kind === 'class'
-              ? t('workbench.chart.bar', { n: String((bin.classIndex ?? 0) + 1), count: String(bin.count), from: fmt(bin.from ?? 0), to: fmt(bin.to ?? 0) })
-              : t(
-                bin.kind === 'underflow'
-                  ? 'workbench.chart.binUnderflow'
-                  : bin.kind === 'overflow'
-                    ? 'workbench.chart.binOverflow'
-                    : 'workbench.chart.binMissing',
-                { count: String(bin.count) },
-              )
-            const brushed = brush !== null && bin.kind === 'class' && brush.min === bin.from
+        <div ref={barsRef} data-workbench-bars="" role="group" aria-label={t('workbench.chart.title')}>
+          {bins.filter(bin => bin.kind === 'class').map((bin, at) => {
+            const n = String((bin.classIndex ?? 0) + 1)
+            const from = bin.from ?? 0
+            const to = bin.to ?? 0
+            const textLabel = t('workbench.chart.bar', { n, count: String(bin.count), from: fmt(from), to: fmt(to) })
+            const brushed = brush !== null && brush.min === bin.from
             const barStyle = {
-              '--map-workbench-bar-height': `${Math.max((bin.count / maxCount) * 48, 2)}px`,
+              '--map-workbench-fill-height': `${Math.max((bin.count / maxCount) * 100, 5)}%`,
               '--map-workbench-bar-bg': bin.color,
             } as CSSProperties
             return (
-              <button
-                key={`${bin.kind}-${at}`}
-                type="button"
-                data-workbench-bar=""
-                data-interactive={bin.kind === 'class' ? '' : undefined}
-                aria-label={textLabel}
-                aria-pressed={brushed}
-                title={textLabel}
-                onClick={() => {
-                  if (bin.kind !== 'class') return
-                  setSelectedIds(new Set()); setBrush(previous => (previous !== null && previous.min === bin.from ? null : { min: bin.from ?? 0, max: bin.to ?? 0 }))
-                }}
-                style={barStyle}
-              >
-                <span data-workbench-bar-count="">{bin.count}</span>
-              </button>
+              <Tooltip key={at} label={textLabel} side="top" portal>
+                <button
+                  className="map-workbench-control"
+                  type="button"
+                  data-workbench-filter=""
+                  aria-label={textLabel}
+                  aria-pressed={brushed}
+                  onClick={() => {
+                    setSelectedIds(new Set())
+                    setBrush(previous => previous !== null && previous.min === bin.from ? null : { min: from, max: to })
+                  }}
+                  style={barStyle}
+                >
+                  <span data-workbench-filter-count="" aria-hidden="true">
+                    {bin.count}
+                  </span>
+                  <span data-workbench-filter-track="" aria-hidden="true" />
+                  <span data-workbench-filter-label="" aria-hidden="true">
+                    {brushed && <IconCheckOutlineMedium />}
+                    {t('workbench.legend.class', { n })}
+                  </span>
+                </button>
+              </Tooltip>
             )
           })}
         </div>
+        <ul data-workbench-bin-summary="" role="list">
+          {bins.map(bin => {
+            if (bin.kind === 'class') return null
+            const keys = {
+              underflow: 'workbench.chart.binUnderflow',
+              overflow: 'workbench.chart.binOverflow',
+              missing: 'workbench.chart.binMissing',
+            } as const
+            return <li key={bin.kind}>{t(keys[bin.kind], { count: String(bin.count) })}</li>
+          })}
+        </ul>
         {brush !== null && (
-          <p data-workbench-brush-summary="">
-            {t('workbench.chart.brush', { from: fmt(brush.min), to: fmt(brush.max) })}{' '}
-            <button type="button" aria-label={t('workbench.chart.clear')} onClick={() => { setSelectedIds(new Set()); setBrush(null) }}>{t('workbench.chart.clear')}</button>
-          </p>
+          <div data-workbench-brush-summary="">
+            <span>{t('workbench.chart.brush', { from: fmt(brush.min), to: fmt(brush.max) })}</span>
+            <button className="map-workbench-control" type="button" onClick={event => {
+              if (event.currentTarget.matches(':focus-visible')) {
+                barsRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus()
+              }
+              setSelectedIds(new Set())
+              setBrush(null)
+            }}>{clearLabel}</button>
+          </div>
         )}
       </section>
 
       {table !== null && (
         <section data-workbench-table="" aria-label={t('workbench.table.title')}>
-          <h3>
-            {t('workbench.table.title')} — {t('workbench.table.page', { page: String(currentPage + 1), pages: String(totalPages) })}
-          </h3>
+          <h3>{t('workbench.table.title')}</h3>
           <table aria-label={t('workbench.table.title')}>
             <caption className="visually-hidden">{t('workbench.table.title')}</caption>
             <thead>
@@ -375,12 +469,15 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
                 <tr key={row.id}>
                   <td>
                     <button
+                      className="map-workbench-control"
+                      data-workbench-row-select=""
                       type="button"
                       aria-label={t('workbench.table.select', { id: row.id })}
                       aria-pressed={selectedIds.has(row.id)}
                       onClick={() => toggleSelected(row.id)}
                     >
-                      {selectedIds.has(row.id) ? '☑' : '☐'} {row.id}
+                      <span data-workbench-row-check="" aria-hidden="true">{selectedIds.has(row.id) && <IconCheckOutlineMedium />}</span>
+                      {row.id}
                     </button>
                   </td>
                   <td>{row.values[0] === null ? t('workbench.legend.missing') : String(row.values[0])}</td>
@@ -389,9 +486,18 @@ function WorkbenchContent({ wire, occurrence, t, styledLayers }: WorkbenchProps 
               ))}
             </tbody>
           </table>
-          <div data-workbench-table-pager="">
-            <button type="button" aria-label={t('workbench.table.prevPage')} disabled={currentPage === 0} onClick={() => setPage(Math.max(currentPage - 1, 0))}>◀</button>
-            <button type="button" aria-label={t('workbench.table.nextPage')} disabled={currentPage >= totalPages - 1} onClick={() => setPage(Math.min(currentPage + 1, totalPages - 1))}>▶</button>
+          <div data-workbench-table-pager="" role="group" aria-label={t('workbench.table.title')}>
+            <Tooltip label={prevPageLabel} side="top" portal>
+              <button className="map-workbench-control" type="button" aria-label={prevPageLabel} aria-disabled={currentPage === 0} onClick={() => changePage(-1)}>
+                <IconChevronLeftOutlineMedium />
+              </button>
+            </Tooltip>
+            <span data-workbench-meta="" role="status">{t('workbench.table.page', { page: String(currentPage + 1), pages: String(totalPages) })}</span>
+            <Tooltip label={nextPageLabel} side="top" portal>
+              <button className="map-workbench-control" type="button" aria-label={nextPageLabel} aria-disabled={currentPage >= totalPages - 1} onClick={() => changePage(1)}>
+                <IconChevronRightOutlineMedium />
+              </button>
+            </Tooltip>
           </div>
           {table.truncated > 0 && (
             <p role="note">{t('workbench.table.truncated', { max: String(MAX_ATTRIBUTE_ROWS) })}</p>

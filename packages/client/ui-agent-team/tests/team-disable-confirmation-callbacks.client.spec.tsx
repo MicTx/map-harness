@@ -33,6 +33,7 @@ it('keeps one disable operation pending despite repeated callbacks without optio
   render(<TeamDisableConfirmation {...props} />)
   const confirm = screen.getByRole('button', { name: zh['disable.confirm'] })
   fireEvent.click(confirm)
+  expect(confirm.getAttribute('aria-busy')).toBe('true')
   expect(confirm.getAttribute('aria-disabled')).toBe('true')
   fireEvent.click(confirm)
   fireEvent.click(screen.getByRole('button', { name: zh['disable.cancel'] }))

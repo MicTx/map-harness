@@ -131,6 +131,7 @@ describe('PermissionSelect', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '我已了解风险，并愿意继续' }))
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(select).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(trigger())
 
     open()
     expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(false)
@@ -138,6 +139,7 @@ describe('PermissionSelect', () => {
     fireEvent.click(screen.getByRole('button', { name: '启用完全权限' }))
     expect(select).toHaveBeenCalledExactlyOnceWith('danger-full-access')
     await act(async () => {})
+    expect(document.activeElement).toBe(trigger())
   })
 
   it('marks Auto experimental and uses the current-session risk copy', async () => {

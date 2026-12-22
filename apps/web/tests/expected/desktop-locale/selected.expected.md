@@ -1,6 +1,6 @@
 - dialog "Settings":
   - text: Settings
-  - navigation:
+  - navigation "Settings":
     - button "General"
     - button "Models"
     - button "Agent presets"

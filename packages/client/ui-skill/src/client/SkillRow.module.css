@@ -3,6 +3,23 @@
 .card {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+}
+
+.disclosure[data-expandable] {
+  border-radius: var(--dsw-radius-sm);
+}
+
+.disclosure:focus-visible,
+.instructions:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.bodyWrap .inspect {
+  min-block-size: 28px;
+  border-radius: var(--dsw-radius-sm);
+  opacity: 1;
 }
 
 .separator {
@@ -44,7 +61,7 @@
   margin: 4px 0 4px 4px;
   overflow: hidden;
   border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-markdown-code-block);
 }
 
@@ -53,12 +70,10 @@
   padding: 8px 12px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-markdown-code-block-banner);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 16px;
-  color: var(--dsw-alias-label-caption);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .instructions {
@@ -66,6 +81,7 @@
   margin: 0;
   padding: 10px 12px 12px;
   overflow: auto;
+  overscroll-behavior: contain;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: var(--dsw-font-markdown-code-block-small);
@@ -93,4 +109,12 @@
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .disclosure[data-expandable], .bodyWrap .inspect { min-block-size: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bodyWrap .inspect { transition: none; }
 }

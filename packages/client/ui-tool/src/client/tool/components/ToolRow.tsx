@@ -447,7 +447,7 @@ export const ToolRow = memo(function ToolRow({
                       )}
       {inspect !== undefined && (
         <InspectButton label={t('row.inspect')} onClick={inspect}
-          className={detailsBody !== null ? css.detailsInspect : undefined} />
+          className={clsx(css.inspect, detailsBody !== null && css.detailsInspect)} />
       )}
     </div>
   ) : undefined, [

@@ -5,6 +5,7 @@
  * @module @map-harness/map-container/client/panel/LayerListSection
  */
 import { useEffect, useMemo, useState, type DragEvent, type MutableRefObject, type ReactNode } from 'react'
+import { PanelSearch } from './PanelSearch.tsx'
 import { PanelTableHeader } from './PanelTableHeader.tsx'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SYMBOL_PRESETS } from '@map-harness/map-layers'
@@ -269,10 +270,10 @@ export function LayerDialog({ layer, t, canWrite, canExport, operationPending, o
           <span>{t('panel.featureCount', { count: String(layer.featureCount) })}</span>
         </div>
         {layer.chip !== null && layer.chip.rows.length > 0 && <LayerLegend rows={layer.chip.rows} t={t} />}
-        <label data-map-panel-field="">
+        <label data-map-panel-field="" data-map-panel-opacity="">
           <span>{t('panel.opacity')}</span>
           <input
-            type="range"
+            type="range" aria-valuetext={`${Math.round(opacity * 100)}%`}
             min={0}
             max={1}
             step={OPACITY_STEP}
@@ -506,17 +507,8 @@ export function LayerListSection({
 
   return (
     <>
-      {(faces.length > 4 || search !== '') && (
-        <Input
-          type="search"
-          data-map-panel-search=""
-          className="map-panel-search"
-          aria-label={t('panel.search.label')}
-          placeholder={t('panel.search.label')}
-          value={search}
-          onInput={event => onSearch(event.currentTarget.value)}
-        />
-      )}
+      <PanelSearch count={faces.length} label={t('panel.search.label')} clearLabel={t('panel.search.clear')}
+        value={search} onChange={onSearch} />
 
       {faces.length > 0 && (
         <div data-map-panel-bulk="" role="group" aria-label={t('panel.bulkScope', { count: String(faces.length) })}>

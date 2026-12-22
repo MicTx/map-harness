@@ -3,26 +3,19 @@
 .row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 8px 24px;
   padding: 16px 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .rowText {
-  flex: 1;
+  flex: 1 1 180px;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding-right: 48px;
-}
-
-/* Narrow settings panel: the 48px gutter separates the label from its control
-   across a wide row and only squeezes the label here. */
-@media (max-width: 767px) {
-  :global(html:not([data-windows-titlebar]):not([data-platform='darwin'])) .rowText {
-    padding-right: 16px;
-  }
+  overflow-wrap: anywhere;
 }
 
 .title {
@@ -43,7 +36,9 @@
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  height: 36px;
+  min-height: 36px;
+  max-width: 100%;
+  margin-inline-start: auto;
   padding: 0 14px;
   border: none;
   border-radius: var(--dsw-radius-md);
@@ -52,6 +47,7 @@
   font-size: 14px;
   line-height: 22px;
   color: var(--dsw-alias-label-primary);
+  text-align: start;
   cursor: pointer;
 }
 
@@ -63,4 +59,16 @@
 
 .chevron {
   flex: none;
+}
+
+.selector:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .selector {
+    min-height: 44px;
+    border-radius: var(--dsw-radius-lg);
+  }
 }

@@ -224,8 +224,7 @@
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: 999px;
-  corner-shape: round;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
@@ -245,4 +244,30 @@
 .action:disabled {
   cursor: default;
   opacity: 0.45;
+}
+
+@media (pointer: coarse) {
+  .header,
+  .action {
+    min-height: 44px;
+  }
+
+  .action {
+    min-width: 44px;
+    border-radius: var(--dsw-radius-lg);
+  }
+
+  .row {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .preview {
+    flex-basis: 120px;
+  }
+
+  .actions {
+    gap: 4px;
+    margin-inline-start: auto;
+  }
 }

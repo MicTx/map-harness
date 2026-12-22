@@ -117,6 +117,7 @@ function StartedSkillRow({ block, inspect, t }: Exclude<SkillRowProps, { phase: 
         running={model.state === 'running'}
         open={open}
         expandable={expandable}
+        rowClassName={css.disclosure}
         expandOnRowClick
         keepContentWhenOpen
         onToggle={toggleExpanded}
@@ -135,10 +136,10 @@ function StartedSkillRow({ block, inspect, t }: Exclude<SkillRowProps, { phase: 
         <div className={css.bodyWrap}>
           <section className={css.instructionsCard} aria-label={t('row.instructions')}>
             <div className={css.instructionsHeader}>{t('row.instructions')}</div>
-            <pre className={css.instructions} data-error={model.state === 'error' || undefined}>{model.output}</pre>
+            <pre className={css.instructions} tabIndex={0} data-error={model.state === 'error' || undefined}>{model.output}</pre>
           </section>
           {inspect !== undefined ? (
-            <InspectButton label={t('row.inspect')} onClick={inspect} />
+            <InspectButton className={css.inspect} label={t('row.inspect')} onClick={inspect} />
           ) : null}
         </div>
       </DisclosureRow>

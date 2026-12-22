@@ -48,7 +48,6 @@ export function RiskConfirmation({
       tone="warning"
       closeLabel={closeLabel}
       className={css.confirmation ?? ''}
-      contentClassName={css.confirmationContent ?? ''}
       footer={(
         <>
           <Button variant="outline" className={css.modalAction} onClick={onCancel}>

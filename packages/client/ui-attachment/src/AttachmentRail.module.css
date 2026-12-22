@@ -93,8 +93,8 @@
   z-index: 2;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2-darkmode-thin);
@@ -119,4 +119,16 @@
 
 .arrowRight {
   right: 4px;
+}
+
+.arrow:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .arrow {
+    width: 44px;
+    height: 44px;
+  }
 }

@@ -9,7 +9,7 @@ import {
   captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode,
 } from './scaffold.ts'
 import { launchRemoteConnectionFixture } from './remote-connection-fixture.ts'
-import { openSettings, ZH_BROWSER_LOCALE } from './support.ts'
+import { credentialOnboardingStarted, openSettings, ZH_BROWSER_LOCALE } from './support.ts'
 
 const spoofedSourceIp = '198.51.100.42'
 const spoofedSourceHeaders = {
@@ -348,7 +348,7 @@ it('keeps one Remote connection panel, its QR invitation, and login link while a
   })
   try {
     const owner = await browser.newPage({ locale: ZH_BROWSER_LOCALE, viewport: { width: 1440, height: 1000 } })
-    await owner.goto(fixture.authenticatedUrl)
+    await Promise.all([credentialOnboardingStarted(owner), owner.goto(fixture.authenticatedUrl)])
     await openSettings(owner, 'zh')
     const navigation = owner.getByRole('dialog', { name: '设置', exact: true })
       .getByRole('button', { name: '远程连接', exact: true })
@@ -552,7 +552,7 @@ it('keeps Token and pairing usable on the same page after a QR exchange fails', 
       expect(layout).toMatchObject({
         sameContainer: true, feedbackOutside: true, headingAbove: true, feedbackAbove: true, overflows: false,
       })
-      expect(Math.abs(layout.gap - 24)).toBeLessThanOrEqual(1)
+      expect(layout.gap).toBeCloseTo(16, 0)
       expect(Math.abs(layout.xDifference)).toBeLessThanOrEqual(1)
       expect(Math.abs(layout.widthDifference)).toBeLessThanOrEqual(1)
       expect(layout.borders.every(border => border > 0)).toBe(true)

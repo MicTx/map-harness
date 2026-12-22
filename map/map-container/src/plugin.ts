@@ -271,7 +271,7 @@ export async function resolveSourceCredentialEnv(
   for (const name of sourceCredentialRefs(sources)) {
     const vendorId = vendorForRef(name)
     if (keyring !== undefined && vendorId !== undefined) {
-      const selection = await keyring.select(vendorId)
+      const selection = await keyring.select(vendorId, 'catalog')
       if (selection !== undefined) {
         overlay[name] = selection.value
         continue

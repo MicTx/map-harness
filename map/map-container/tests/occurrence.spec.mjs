@@ -2528,78 +2528,92 @@ test('attachGestureView removes previous gesture handles when switching views', 
   assert.ok(captured.viewEventHandles.some(handle => handle.view === captured.sceneViews[0]))
 })
 
-test('runMapUse declines without unhandled rejection when aborted while hitFactsAt is pending', async t => {
-  resetCaptured()
-  const savedFetch = globalThis.fetch
-  const rejections = []
-  const onRejection = reason => { rejections.push(reason) }
-  process.on('unhandledRejection', onRejection)
-  t.after(() => {
-    globalThis.fetch = savedFetch
-    process.off('unhandledRejection', onRejection)
-  })
-  let rejectHit
-  let hitStartedResolve
-  const hitStarted = new Promise(resolve => { hitStartedResolve = resolve })
-  const calls = []
-  globalThis.fetch = async (url, init) => {
-    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
-    calls.push({ url: String(url), body })
-    if (body.action === 'claim') {
-      return new Response(JSON.stringify({ status: 'claimed', token: 'tok-1' }), { status: 200, headers: { 'content-type': 'application/json' } })
+for (const interruption of ['stop', 'frame-before-click', 'frame-during-hit']) {
+  test('runMapUse rejects invalidated clicks without leaking hit failures: ' + interruption, async t => {
+    resetCaptured()
+    const savedFetch = globalThis.fetch
+    const rejections = []
+    const onRejection = reason => { rejections.push(reason) }
+    process.on('unhandledRejection', onRejection)
+    t.after(() => {
+      globalThis.fetch = savedFetch
+      process.off('unhandledRejection', onRejection)
+    })
+    let rejectHit
+    let hitStartedResolve
+    const hitStarted = new Promise(resolve => { hitStartedResolve = resolve })
+    const calls = []
+    globalThis.fetch = async (url, init) => {
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
+      calls.push({ url: String(url), body })
+      if (body.action === 'claim') {
+        return new Response(JSON.stringify({ status: 'claimed', token: 'tok-1' }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } })
     }
-    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } })
-  }
-  const current = stateOf({ layers: [layer('sites')] })
-  current.interaction = {
-    ...initialMapInteractionState(),
-    turn: 1,
-    turnStartSeq: 1,
-    open: true,
-    actions: 1,
-    request: {
-      callId: 'call-1',
-      requestSeq: 1,
+    const current = stateOf({ layers: [layer('sites')] })
+    current.interaction = {
+      ...initialMapInteractionState(),
+      turn: 1,
       turnStartSeq: 1,
+      open: true,
+      actions: 1,
+      request: {
+        callId: 'call-1',
+        requestSeq: 1,
+        turnStartSeq: 1,
+        observationId: 'obs-1',
+        action: 'click',
+        xPx: 400,
+        yPx: 300,
+        expiresAtMs: Date.now() + 10_000,
+      },
+    }
+    const occurrence = createMapOccurrence(() => current, 'map-use-abort', 'tab')
+    t.after(() => occurrence.dispose())
+    occurrence.mount(holder())
+    await flush()
+    await flush()
+    const receipt = occurrence.getRenderReceipt()
+    assert.equal(receipt.status, 'rendered')
+    const view = captured.mapViews[0]
+    view.hitTest = () => {
+      hitStartedResolve()
+      return new Promise((_resolve, reject) => { rejectHit = reject })
+    }
+    const observation = {
       observationId: 'obs-1',
-      action: 'click',
-      xPx: 400,
-      yPx: 300,
-      expiresAtMs: Date.now() + 10_000,
-    },
-  }
-  const occurrence = createMapOccurrence(() => current, 'map-use-abort', 'tab')
-  t.after(() => occurrence.dispose())
-  occurrence.mount(holder())
-  await flush()
-  await flush()
-  const receipt = occurrence.getRenderReceipt()
-  assert.equal(receipt.status, 'rendered')
-  const view = captured.mapViews[0]
-  view.hitTest = () => {
-    hitStartedResolve()
-    return new Promise((_resolve, reject) => { rejectHit = reject })
-  }
-  const observation = {
-    observationId: 'obs-1',
-    viewId: receipt.viewId,
-    generation: receipt.generation,
-    mapRevision: 0,
-    cameraEpoch: 0,
-    gestureEpoch: 0,
-    cssViewSize: { width: 800, height: 600 },
-    imageSize: { width: 800, height: 600 },
-    mapContentRect: { x: 0, y: 0, width: 800, height: 600 },
-    camera: null,
-    georeference: { kind: 'affine-2d', coefficients: [0.001, 0, 116.0, 0, -0.001, 40.2] },
-  }
-  const pendingRun = occurrence.runMapUse(current.interaction.request, observation)
-  await Promise.race([hitStarted, pendingRun])
-  assert.ok(rejectHit, 'hitFactsAt must be in flight before aborting')
-  occurrence.stopMapUse(1)
-  await pendingRun
-  rejectHit(new Error('late hit failure'))
-  await flush()
-  assert.equal(rejections.length, 0, 'aborted hitTest never triggers an unhandledRejection')
-  assert.ok(calls.some(call => call.body.action === 'result' && call.body.outcome?.status === 'declined' && call.body.outcome?.code === 'user-interrupted'))
-})
+      viewId: receipt.viewId,
+      generation: receipt.generation,
+      mapRevision: 0,
+      cameraEpoch: 0,
+      gestureEpoch: 0,
+      cssViewSize: { width: 800, height: 600 },
+      imageSize: { width: 800, height: 600 },
+      mapContentRect: { x: 0, y: 0, width: 800, height: 600 },
+      camera: null,
+      georeference: { kind: 'affine-2d', coefficients: [0.001, 0, 116.0, 0, -0.001, 40.2] },
+    }
+    const nextFrame = { index: 1, startMs: 86400000, endMs: 172800000 }
+    if (interruption === 'frame-before-click') {
+      occurrence.setTimeFrame(nextFrame)
+      occurrence.setTimeFrame(null)
+      await flush()
+      await flush()
+      await occurrence.runMapUse(current.interaction.request, observation)
+      assert.equal(rejectHit, undefined)
+      assert.ok(calls.some(call => call.body.outcome?.code === 'stale'))
+      return
+    }
+    const pendingRun = occurrence.runMapUse(current.interaction.request, observation)
+    await Promise.race([hitStarted, pendingRun])
+    assert.ok(rejectHit, 'hitFactsAt must be in flight before aborting')
+    if (interruption === 'stop') occurrence.stopMapUse(1)
+    else occurrence.setTimeFrame(nextFrame)
+    await pendingRun
+    rejectHit(new Error('late hit failure'))
+    await flush()
+    assert.equal(rejections.length, 0, 'aborted hitTest never triggers an unhandledRejection')
+    assert.ok(calls.some(call => call.body.action === 'result' && call.body.outcome?.status === 'declined' && call.body.outcome?.code === (interruption === 'stop' ? 'user-interrupted' : 'stale')))
+  })
+}

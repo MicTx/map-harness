@@ -1,3 +1,15 @@
 .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .name { width: 120px; min-width: 48px; max-width: 100%; padding: 0 4px; color: inherit; font: inherit; background: var(--dsw-alias-bg-l1); border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); outline: none; }
 .badge { display: inline-flex; flex: none; }
+
+.name:focus {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .name {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}

@@ -269,14 +269,25 @@
 }
 
 @media (hover: hover) {
-  .tool:hover {
+  .tool:hover:not(:disabled) {
     color: var(--dsw-alias-label-primary);
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }
 
+.tool:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.tool:disabled {
+  color: var(--dsw-alias-label-quaternary);
+  cursor: default;
+}
+
 .tool[aria-pressed='true'],
-.tool[aria-expanded='true'] {
+.tool[aria-expanded='true'],
+.tool:active:not(:disabled) {
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-interactive-bg-hover);
 }
@@ -526,13 +537,19 @@
 }
 
 @media (pointer: coarse) {
-  .searchTool {
-    width: 32px;
-    height: 32px;
+  .header {
+    height: auto;
+    min-height: 50px;
+    flex-wrap: wrap;
+  }
+
+  .tool {
+    width: 44px;
+    height: 44px;
   }
 
   .navigator {
-    --files-search-bar-height: 50px;
+    --files-search-bar-height: 58px;
   }
 
   .rule {
@@ -543,5 +560,12 @@
   .searchInput,
   .ruleInput {
     font-size: 16px;
+  }
+}
+
+@media (pointer: coarse) {
+  .header .path {
+    flex-basis: 100%;
+    margin-top: 6px;
   }
 }

@@ -1,10 +1,9 @@
-- textbox "筛选选项":
-  - /placeholder: 搜索…
+- combobox "筛选选项" [expanded]
 - listbox "/permission 匹配项":
   - option "仅可查看"
   - option "工作区内修改" [selected]
   - option "完全权限"
-  - option "自动审查 EXP":
+  - option "自动审查 EXP 无沙箱运行；每次原生工具调用和 PTC 内层调用前由同一模型进行实验性审查。":
     - text: 自动审查
     - superscript: EXP
     - text: 无沙箱运行；每次原生工具调用和 PTC 内层调用前由同一模型进行实验性审查。

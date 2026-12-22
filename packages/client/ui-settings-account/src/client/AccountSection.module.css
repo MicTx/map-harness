@@ -3,6 +3,7 @@
   flex-direction: column;
   gap: 16px;
   padding: 8px 0;
+  overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 22px;
   color: var(--dsw-alias-label-primary);
@@ -21,7 +22,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px 16px;
+  flex-wrap: wrap;
 }
 
 .identity {
@@ -88,12 +90,12 @@
 }
 
 .linkButton {
-  flex: none;
+  max-width: 100%;
   display: inline-flex;
   justify-content: center;
   align-items: center;
   box-sizing: border-box;
-  height: 36px;
+  min-height: 36px;
   min-width: 58px;
   padding: 0 14px;
   border: 0.5px solid var(--dsw-alias-border-l3);
@@ -101,7 +103,7 @@
   font-size: 14px;
   line-height: 22px;
   text-decoration: none;
-  white-space: nowrap;
+  text-align: center;
 }
 
 .linkButton {
@@ -134,10 +136,11 @@
   }
 }
 
+.accountInfo:focus-visible,
 .unavailableLink:focus-visible {
-  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
 }
 
 .primary {
@@ -206,7 +209,7 @@
   justify-content: flex-end;
   font-size: 18px;
   line-height: 28px;
-  font-weight: 510;
+  font-weight: 500;
 }
 
 .amount > span + span::before {
@@ -221,4 +224,23 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.accountInfo,
+.amount,
+.bonusValue,
+.links {
+  margin-inline-start: auto;
+}
+
+@media (hover: hover) {
+  .accountInfo:hover { text-decoration: underline; text-underline-offset: 3px; }
+}
+
+@media (pointer: coarse) {
+  .section :is(button, a), .signInButton {
+    min-height: 44px;
+  }
+
+  .unavailableLink { display: inline-flex; align-items: center; }
 }

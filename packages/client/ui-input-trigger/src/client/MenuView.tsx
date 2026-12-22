@@ -5,9 +5,9 @@
  * rows. A pending group keeps showing the items it already had (the reducer
  * retains them across a query refinement) and falls back to two skeleton
  * rows only while it has none; pointer picks route back through
- * the service (combobox pattern — focus never leaves the textarea, so rows
- * are mousedown-handled and the highlight is exposed via
- * aria-activedescendant on the listbox). A row reads title, then the
+ * the service. Pressing an option keeps editor focus and activation commits
+ * the pick. The listbox exposes the highlight via aria-activedescendant.
+ * A row reads title, then the
  * command-name alias when the title is not the name in another letter case
  * (a localized title), then the description right-aligned. A source publishing crumbs gets a breadcrumb
  * header pinned above the scrolling list.
@@ -68,6 +68,11 @@ export function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t
   useLayoutEffect(() => {
     updateOverflowHint()
   }, [state, maxHeight, updateOverflowHint])
+  useLayoutEffect(() => {
+    for (const trail of listRef.current?.querySelectorAll<HTMLElement>('nav') ?? []) {
+      trail.scrollLeft = trail.scrollWidth
+    }
+  }, [crumbs, state.open])
   const highlight = state.open ? state.highlight : null
   // Focus stays in the textarea (combobox pattern), so the browser never
   // scrolls the active option into view on keyboard moves — do it here.
@@ -113,11 +118,8 @@ export function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t
                   className={clsx(css.crumb, crumb.current === true && css.crumbCurrent)}
                   aria-current={crumb.current === true ? 'location' : undefined}
                   disabled={crumb.current === true}
-                  // mousedown, not click: the composer keeps focus, same as a row.
-                  onMouseDown={(ev) => {
-                    ev.preventDefault()
-                    onCrumb(group.source, index)
-                  }}
+                  onMouseDown={(event) => { event.preventDefault() }}
+                  onClick={() => { onCrumb(group.source, index) }}
                 >
                   {crumb.label}
                 </button>
@@ -164,13 +166,9 @@ export function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t
                         role="option"
                         aria-selected={active}
                         className={clsx(css.item, active && css.active)}
-                        // mousedown, not click: the textarea keeps focus (combobox
-                        // pattern) — preventing default stops the focus steal, and the
-                        // pick runs before any blur-driven teardown.
-                        onMouseDown={(ev) => {
-                          ev.preventDefault()
-                          onPick(group.source, index)
-                        }}
+                        // Keep the composer focused and commit only after activation.
+                        onMouseDown={(event) => { event.preventDefault() }}
+                        onClick={() => { onPick(group.source, index) }}
                         // mousemove, not mouseenter: real pointer motion moves the
                         // shared highlight; keyboard scrolling rows under a resting
                         // pointer must not steal it back.
@@ -198,11 +196,8 @@ export function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t
                               role="button"
                               aria-label={t('drill.aria')}
                               className={css.drill}
-                              // mousedown so the composer keeps focus, same as the row;
-                              // stopPropagation keeps the row's settling pick out of it.
-                              onMouseDown={(ev) => {
-                                ev.preventDefault()
-                                ev.stopPropagation()
+                              onClick={(event) => {
+                                event.stopPropagation()
                                 onPick(group.source, index, 'drill')
                               }}
                             >

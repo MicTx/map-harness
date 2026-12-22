@@ -256,3 +256,7 @@
   align-self: safe end;
   justify-self: safe end;
 }
+
+@media (pointer: coarse) {
+  .item { min-height: 44px; }
+}

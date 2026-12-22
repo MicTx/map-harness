@@ -461,7 +461,7 @@ test('warm admission rechecks catalog state and logs evidence and revocation in 
   const root = mkdtempSync(join(tmpdir(), 'spatial-context-catalog-'))
   const adapter = new ScriptAdapter([
     toolCallResponse('register', 'catalog_register', { path: 'sites.geojson', name: 'sites' }),
-    textResponse('已登记'), textResponse('已撤权'), textResponse('继续'),
+    textResponse('已登记'), textResponse('状态变化'), textResponse('已撤权'), textResponse('继续'),
   ])
   try {
     writeFileSync(join(root, 'sites.geojson'), JSON.stringify({ type: 'FeatureCollection', features: [
@@ -481,19 +481,27 @@ test('warm admission rechecks catalog state and logs evidence and revocation in 
 
       const catalog = ctx.get('spatialCatalog').forSession(agent.session.id)
       await catalog.setObjectState({ subject: HOST_SUBJECT, objectKind: 'resource', ref: resource.ref, state: 'revoked' })
+      await followup(ctx, agent, '继续原任务')
+      const sameGoal = assertLoggedSnapshots(agent, adapter.requests[2])
+      assert.equal(sameGoal.length, 3)
+      assert.match(sameGoal[2], /kind=increment goal=1/u)
+      const access = sameGoal[2].split('\n').find(line => line.startsWith('资源访问:'))
+      const expected = JSON.parse(readFileSync(new URL('./expected/access-change.json', import.meta.url), 'utf8'))
+      assert.equal(access, expected.revoked.replace('{ref}', resource.ref))
+
       await followup(ctx, agent, '核对设施数据的访问状态', { kind: 'user' })
-      assert.equal(adapter.requests.length, 3)
-      const afterRevoke = assertLoggedSnapshots(agent, adapter.requests[2])
-      assert.equal(afterRevoke.length, 3)
-      assert.match(afterRevoke[2], /kind=baseline goal=2[\s\S]*\[已撤权: 后续访问被拒绝/u)
+      assert.equal(adapter.requests.length, 4)
+      const afterRevoke = assertLoggedSnapshots(agent, adapter.requests[3])
+      assert.equal(afterRevoke.length, 4)
+      assert.match(afterRevoke[3], /kind=baseline goal=2[\s\S]*\[已撤权: 后续访问被拒绝/u)
       const denials = async () => (await catalog.auditTrail({ ref: resource.ref }))
         .filter(row => row.operation === 'context' && row.reasonCode === 'GOVERNANCE_REVOKED')
-      assert.equal((await denials()).length, 1)
+      assert.equal((await denials()).length, 2)
 
       await followup(ctx, agent, '继续')
-      assert.equal(adapter.requests.length, 4)
-      assert.deepEqual(assertLoggedSnapshots(agent, adapter.requests[3]), afterRevoke)
-      assert.equal((await denials()).length, 2)
+      assert.equal(adapter.requests.length, 5)
+      assert.deepEqual(assertLoggedSnapshots(agent, adapter.requests[4]), afterRevoke)
+      assert.equal((await denials()).length, 3)
     } finally {
       await ctx.fiber.dispose()
     }

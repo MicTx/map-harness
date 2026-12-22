@@ -19,7 +19,7 @@
   /* A brand-tinted edge marks the notice as product guidance. */
   --dsh-composer-notice-edge: color-mix(in srgb, var(--dsw-alias-state-business-primary) 30%, transparent);
   border: 1px solid var(--dsh-composer-notice-edge);
-  border-radius: var(--dsw-radius-xl);
+  border-radius: var(--dsw-radius-lg);
   background: var(--dsw-specific-input-major);
   box-shadow: var(--dsw-elevation-soft);
   translate: -50% 0;
@@ -94,8 +94,25 @@
   }
 }
 
+.close:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (pointer: coarse) {
+  .close {
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+  }
+
+  .title {
+    padding-right: 28px;
+  }
+}
+
 .close:focus-visible {
-  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
 }
 

@@ -68,10 +68,12 @@ describe('Toast', () => {
       document.body.appendChild(anchor)
       anchor.getBoundingClientRect = () => ({ left: 100, width: 400 }) as DOMRect
       const view = render(<Toast text="anchored" anchor={anchor} onDone={vi.fn()} />)
-      expect(view.getByRole('alert').style.left).toBe('300px')
+      expect(view.getByRole('alert').style.getPropertyValue('--dsh-toast-center')).toBe('300px')
       anchor.getBoundingClientRect = () => ({ left: 200, width: 400 }) as DOMRect
       fireEvent(window, new Event('resize'))
-      expect(view.getByRole('alert').style.left).toBe('400px')
+      expect(view.getByRole('alert').style.getPropertyValue('--dsh-toast-center')).toBe('400px')
+      view.rerender(<Toast text="anchored" onDone={vi.fn()} />)
+      expect(view.getByRole('alert').style.getPropertyValue('--dsh-toast-center')).toBe('')
       anchor.remove()
     } finally {
       vi.useRealTimers()

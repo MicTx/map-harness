@@ -306,9 +306,10 @@ export interface LbsKeyringConsumerFace {
   /**
    * Select one configured key for a vendor under its usage mode.
    * @param vendorId - vendor whose key should serve the next operation.
+   * @param purpose - Catalog reads resolve a key without writing settings during plugin activation.
    * @returns the selected slot reference and resolved value, or undefined.
    */
-  select(vendorId: LbsVendorId): Promise<{
+  select(vendorId: LbsVendorId, purpose?: 'catalog' | 'request'): Promise<{
     readonly slot: { readonly ref: string; readonly id: string }
     readonly value: string
   } | undefined>

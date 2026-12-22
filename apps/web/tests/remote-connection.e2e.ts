@@ -254,7 +254,7 @@ describe('web e2e: one-use QR browser login', () => {
         expect(appearance.placeholder).toBe(color)
         expect(appearance.placeholder).not.toBe(appearance.foreground)
       }
-      await expectPlaceholderColor('rgb(173, 178, 184)')
+      await expectPlaceholderColor('rgb(97, 101, 109)')
       expect(await page.locator('#token-hint').innerText()).toBe('在已登录设备的「设置 → 远程连接」中复制链接，粘贴到此处')
       const tokenHeading = page.getByRole('heading', { name: '输入登录令牌或链接', level: 2, exact: true })
       const pairingHeading = page.getByRole('heading', { name: '配对此设备', level: 2, exact: true })
@@ -290,12 +290,14 @@ describe('web e2e: one-use QR browser login', () => {
         const style = getComputedStyle(element)
         return {
           borderWidth: style.borderTopWidth, borderColor: style.borderTopColor,
-          outline: style.outlineStyle, shadow: style.boxShadow,
+          outline: style.outlineStyle, outlineColor: style.outlineColor,
+          outlineWidth: style.outlineWidth, outlineOffset: style.outlineOffset, shadow: style.boxShadow,
         }
       })
+      const unfocused = await inputAppearance()
       const lightFocus = {
-        borderWidth: (await inputAppearance()).borderWidth,
-        borderColor: 'rgb(65, 118, 230)', outline: 'none', shadow: 'none',
+        ...unfocused, outline: 'solid', outlineColor: 'rgb(40, 86, 173)',
+        outlineWidth: '2px', outlineOffset: '2px', shadow: 'none',
       }
       await input.click()
       expect(await input.evaluate(element => document.activeElement === element)).toBe(true)
@@ -317,8 +319,11 @@ describe('web e2e: one-use QR browser login', () => {
       const lightBackground = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
       await page.emulateMedia({ colorScheme: 'dark' })
       await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).not.toBe(lightBackground)
-      await expectPlaceholderColor('rgb(129, 133, 140)')
-      expect(await inputAppearance()).toEqual({ ...lightFocus, borderColor: 'rgb(122, 170, 255)' })
+      await expectPlaceholderColor('rgb(173, 178, 184)')
+      const darkFocus = {
+        outline: 'solid', outlineColor: 'rgb(145, 183, 255)', outlineWidth: '2px', outlineOffset: '2px', shadow: 'none',
+      }
+      expect(await inputAppearance()).toMatchObject(darkFocus)
       if (screenshots !== undefined) await page.screenshot({ path: join(screenshots, 'anonymous-mobile-dark.png') })
 
       const invalidToken = `${startupToken.startsWith('a') ? 'b' : 'a'}${startupToken.slice(1)}`
@@ -332,7 +337,7 @@ describe('web e2e: one-use QR browser login', () => {
       expect(await input.getAttribute('aria-invalid')).toBe('true')
       expect(await page.locator('#token-hint').isVisible()).toBe(true)
       expect(await methodLayout(tokenHeading)).toEqual(tokenLayout)
-      expect(await inputAppearance()).toMatchObject({ borderColor: 'rgb(242, 90, 90)', outline: 'none', shadow: 'none' })
+      expect(await inputAppearance()).toEqual({ ...darkFocus, borderWidth: '1px', borderColor: 'rgb(255, 140, 140)' })
       expect(await submit.isEnabled()).toBe(true)
       const [inputBox, errorBox, submitBox] = await Promise.all([
         input.boundingBox(), page.locator('#token-error').boundingBox(), submit.boundingBox(),
@@ -619,7 +624,18 @@ describe('web e2e: one-use QR browser login', () => {
         }
         await dialog.getByRole('button', { name: 'Agent 预设', exact: true }).click()
         await dialog.locator('[data-agent-preset-id]').first().waitFor()
-        expect(await headingTypography(dialog.getByRole('heading', { name: 'Agent 预设', level: 2, exact: true }), 4)).toEqual(models)
+        const presetHeading = dialog.getByRole('heading', { name: 'Agent 预设', level: 2, exact: true })
+        const presetIntroColor = await presetHeading.evaluate((element) => {
+          const probe = document.createElement('span')
+          probe.style.color = 'var(--dsw-alias-label-secondary)'
+          element.append(probe)
+          const color = getComputedStyle(probe).color
+          probe.remove()
+          return color
+        })
+        expect(await headingTypography(presetHeading, 4)).toEqual({
+          ...models, intro: { ...models.intro, color: presetIntroColor },
+        })
         if (screenshots !== undefined) await page.screenshot({ path: join(screenshots, `typography-presets-${suffix}.png`) })
         await dialog.getByRole('button', { name: '远程连接', exact: true }).click()
         const section = dialog.getByRole('region', { name: '远程连接', exact: true })

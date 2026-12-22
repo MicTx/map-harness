@@ -18,7 +18,7 @@
   padding: 0;
   overflow: hidden;
   border: 0.5px solid var(--dsw-alias-border-l2-darkmode-thin);
-  border-radius: var(--dsw-radius-xl);
+  border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-interactive-bg-hover);
   cursor: zoom-in;
 }
@@ -88,40 +88,50 @@
   z-index: 1;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: none;
-  border-radius: 50%;
-  corner-shape: round;
+  border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-button-contrast-fill);
   color: var(--dsw-alias-label-primary-inverted);
   cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.2s ease-in-out;
 }
 
+.thumbnail:focus-visible,
 .remove:focus-visible {
-  opacity: 1;
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
-@media (hover: hover) {
-  .imageItem:hover .remove {
-    opacity: 1;
+@media (pointer: coarse) {
+  .imageItem {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: auto;
   }
-}
 
-@media (hover: none), (pointer: coarse) {
   .remove {
-    opacity: 1;
+    position: static;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--dsw-radius-lg);
+    background: transparent;
+    color: var(--dsw-alias-label-secondary);
+  }
+
+  .failureGlyph {
+    width: 64px;
+  }
+
+  .progressTrack {
+    right: auto;
+    width: 48px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .remove {
-    transition: none;
-  }
-
   .progressBar {
     animation: none;
   }

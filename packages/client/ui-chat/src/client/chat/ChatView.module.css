@@ -53,8 +53,9 @@
 }
 
 /* The transcript receives focus when the turn rail hides, but is not a control. */
-.scroll:focus {
-  outline: none;
+.scroll:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 .root[data-chat-following-tail] .scroll {
@@ -444,6 +445,12 @@
 
 .asideSlot:has([data-session-panel-moving]) {
   transition: margin-inline-end 160ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .asideSlot:has([data-session-panel-moving]) {
+    transition: none;
+  }
 }
 
 .asideSlot:is(:global([data-conversation-scroll]) *) {

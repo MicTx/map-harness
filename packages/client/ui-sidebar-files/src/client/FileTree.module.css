@@ -20,7 +20,7 @@
   align-items: center;
   width: 100%;
   min-width: 0;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsw-radius-sm);
 }
 
 .action {
@@ -37,7 +37,7 @@
   text-align: left;
   background: transparent;
   border: 0;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsw-radius-sm);
   cursor: pointer;
 }
 
@@ -117,4 +117,33 @@
 .match {
   color: var(--dsw-alias-state-business-primary);
   background: transparent;
+}
+
+.action:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.row:has(button.action:active) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.note[data-files-row='failed'] {
+  color: var(--dsw-alias-state-error-primary);
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .action {
+    min-height: 44px;
+  }
+
+  .accessory {
+    padding-inline-end: 4px;
+  }
+
+  .accessory :where(button) {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

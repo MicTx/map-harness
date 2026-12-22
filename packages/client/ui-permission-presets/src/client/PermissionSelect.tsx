@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   IconChevronDownOutlineRegular, Menu, PermissionIconAutoReviewMedium, PermissionIconAutoReviewRegular,
   PermissionIconFullAccessMedium, PermissionIconFullAccessRegular, PermissionIconReadOnlyMedium,
   PermissionIconReadOnlyRegular, PermissionIconWorkspaceWriteMedium, PermissionIconWorkspaceWriteRegular,
-  RiskConfirmation,
+  RiskConfirmation, focusWithoutRing, isBehindModal,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
@@ -85,6 +85,9 @@ export function PermissionSelect({
   const [open, setOpen] = useState(false)
   const [confirmation, setConfirmation] = useState<string | null>(null)
   const [acknowledged, setAcknowledged] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const restoreTriggerFocus = useRef(false)
+  const busy = pick !== null || confirmation !== null
 
   useEffect(() => {
     if (!locked && selection !== undefined && catalog !== null
@@ -93,6 +96,17 @@ export function PermissionSelect({
     setAcknowledged(false)
     setConfirmation(null)
   }, [catalog, confirmation, locked, selection])
+
+  useEffect(() => {
+    if (busy || !restoreTriggerFocus.current) return
+    restoreTriggerFocus.current = false
+    const trigger = triggerRef.current
+    if (trigger === null || trigger.disabled || isBehindModal(trigger)) return
+    // The invoking menu item disappears before the confirmation closes.
+    if (trigger.ownerDocument.activeElement === trigger.ownerDocument.body) {
+      focusWithoutRing(trigger, { preventScroll: true })
+    }
+  }, [busy])
 
   const submit = useCallback((id: string): void => {
     setPick(id)
@@ -121,6 +135,7 @@ export function PermissionSelect({
     setOpen(false)
     if (id === selection.currentValue) return
     if (id === FULL_ACCESS || id === AUTO_REVIEW) {
+      restoreTriggerFocus.current = true
       setAcknowledged(false)
       setConfirmation(id)
       return
@@ -135,8 +150,6 @@ export function PermissionSelect({
   const currentLabel = current === undefined
     ? permissionLabel(currentValue, currentValue, t)
     : permissionLabel(current.value, current.name, t)
-  const busy = pick !== null || confirmation !== null
-
   const items: MenuEntry[] = catalog.options.map((option) => {
     const icon = permissionGlyph(option.value, 'menu')
     const label = permissionLabel(option.value, option.name, t)
@@ -181,6 +194,7 @@ export function PermissionSelect({
         portal
         anchor={
           <button
+            ref={triggerRef}
             type="button"
             className={css.trigger}
             aria-label={t('mode', { name: currentLabel })}

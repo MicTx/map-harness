@@ -53,8 +53,8 @@
   align-items: center;
   gap: 6px;
   width: 100%;
-  min-height: 34px;
-  padding: 6px 8px;
+  min-height: 36px;
+  padding: 4px 8px;
   border: none;
   border-radius: var(--dsw-radius-md);
   background: transparent;
@@ -178,9 +178,9 @@
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--dsw-radius-xs);
+  width: 28px;
+  height: 28px;
+  border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-menu-icon);
 }
 
@@ -208,7 +208,7 @@
   align-items: center;
   /* border-box keeps the skeleton row aligned with the compact item buttons. */
   box-sizing: border-box;
-  min-height: 34px;
+  min-height: 36px;
   padding: 6px 8px;
 }
 
@@ -232,8 +232,9 @@
   flex: none;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: thin;
   padding: 3px 3px 5px;
   margin-bottom: 2px;
   /* l1, not border-inverted (the menu frame's dark-only stroke): the divider
@@ -243,10 +244,11 @@
 /* Crumbs sit outside the listbox and take no keyboard highlight, so unlike
    .item they carry their own :hover tint with nothing to compete with. */
 .crumb {
-  flex: 0 1 auto;
-  max-width: 40%;
+  flex: 0 0 auto;
+  max-width: 70%;
   overflow: hidden;
-  padding: 2px 5px;
+  min-height: 28px;
+  padding: 2px 8px;
   border: none;
   border-radius: var(--dsw-radius-sm);
   background: transparent;
@@ -282,4 +284,38 @@
   flex: none;
   display: inline-flex;
   color: var(--dsw-alias-menu-icon);
+}
+
+.item:focus-visible,
+.crumb:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .item,
+  .skeletonRow,
+  .crumb {
+    min-height: 44px;
+  }
+
+  .item:has(.drill) {
+    padding-block: 0;
+  }
+
+  .drill {
+    width: 44px;
+    height: 44px;
+  }
+
+  .item.active .drillHintText,
+  .item.active .drillHint {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeletonBar {
+    animation: none;
+  }
 }

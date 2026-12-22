@@ -31,17 +31,14 @@ export function QuestionToolRow({
         chevronClassName={css.chevron} icon={<IconQuestionOutlineRegular />} title={t('ask.rowTitle')}
         running={state === 'running'} open={open} expandable={expandable}
         keepContentWhenOpen onToggle={toggle}
-        collapsedContent={<>
-          {summary !== '' && <>
-            <span className={css.sep} aria-hidden />
-            <span className={css.summary}><TextShimmer active={state === 'running'}>{summary}</TextShimmer></span>
-          </>}
-          <button type="button" className={questionCss.panelButton}
-            onClick={(event) => { event.stopPropagation(); if (!openPanel()) toggle() }}
-            onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() }}>
-            <IconQuestionOutlineRegular />{panelLabel}
-          </button>
+        collapsedContent={summary !== '' && <>
+          <span className={css.sep} aria-hidden />
+          <span className={css.summary}><TextShimmer active={state === 'running'}>{summary}</TextShimmer></span>
         </>}
+        headerAccessory={<button type="button" className={questionCss.panelButton}
+          onClick={() => { if (!openPanel()) toggle() }}>
+          <IconQuestionOutlineRegular aria-hidden />{panelLabel}
+        </button>}
       >
         {open && <div className={css.bodyWrap}>
           {askQuestion != null ? <AskQuestionCard card={askQuestion} /> : <div className={css.ioCard}>
@@ -54,7 +51,7 @@ export function QuestionToolRow({
               <span className={css.ioLabel}>{t('row.output')}</span><span className={css.ioText}>{output}</span>
             </div>}
           </div>}
-          {inspect !== undefined && <InspectButton label={t('row.inspect')} onClick={inspect} />}
+          {inspect !== undefined && <InspectButton className={css.inspect} label={t('row.inspect')} onClick={inspect} />}
         </div>}
       </DisclosureRow>
     </div>

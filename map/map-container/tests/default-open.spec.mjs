@@ -150,7 +150,7 @@ test('dispose removes subscriptions and makes old callbacks inert', () => {
   assert.deepEqual(r.calls, [])
 })
 
-test('MapSessionAction skips ensure for blank sessions, ensures non-blank sessions, and opens on click', async tContext => {
+test('MapSessionAction opens wide blank sessions and leaves narrow blank sessions available on click', async tContext => {
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true })
   const saved = new Map()
   for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLButtonElement', 'Element', 'Node', 'Text', 'Comment', 'DocumentFragment', 'Document', 'Event', 'MouseEvent', 'getComputedStyle']) {
@@ -176,6 +176,7 @@ test('MapSessionAction skips ensure for blank sessions, ensures non-blank sessio
   dom.window.document.body.append(container)
   const root = createRoot(container)
   const t = key => en[key] ?? key
+  dom.window.matchMedia = () => ({ matches: false })
   act(() => {
     root.render(createElement(MapSessionAction, {
       sessionId: 's-blank',
@@ -185,6 +186,15 @@ test('MapSessionAction skips ensure for blank sessions, ensures non-blank sessio
     }))
   })
   assert.deepEqual(calls, [])
+  act(() => container.querySelector('button').click())
+  assert.deepEqual(calls.pop(), ['open', 's-blank'])
+  dom.window.matchMedia = () => ({ matches: true })
+  act(() => {
+    root.render(createElement(MapSessionAction, {
+      sessionId: 's-wide', binding, useSession: selector => selector({ blank: true }), t,
+    }))
+  })
+  assert.deepEqual(calls.pop(), ['ensure', 's-wide'])
   act(() => {
     root.render(createElement(MapSessionAction, {
       sessionId: 's-live',

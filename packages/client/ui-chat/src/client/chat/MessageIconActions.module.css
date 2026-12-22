@@ -39,13 +39,13 @@
 /* Earlier user-authored flow rows and opted-in turn tails reveal the complete
    actions row on hover or focus-within. Opacity keeps layout stable, and
    devices without hover keep every row visible. */
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   [data-actions-reveal='hover'] .actions,
   :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
     ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
   ) .actions {
     opacity: 0;
-    transition: opacity 80ms ease;
+    transition: opacity var(--message-actions-duration, 80ms) ease;
   }
 
   [data-actions-reveal='hover']:hover .actions,
@@ -120,4 +120,38 @@
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+.action:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .actions {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 44px;
+    gap: 4px;
+  }
+
+  .action {
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: var(--dsw-radius-lg);
+  }
+
+  .timeStart {
+    padding-right: 4px;
+  }
+
+  .endInfo {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actions {
+    --message-actions-duration: 0ms;
+  }
 }

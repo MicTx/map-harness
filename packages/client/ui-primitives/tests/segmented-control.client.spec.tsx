@@ -178,3 +178,13 @@ describe('SegmentedControl', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 })
+
+it('keeps an enabled tab stop when the selected mode becomes unavailable', () => {
+  const { onChange } = mount('custom', {
+    options: [OPTIONS[0]!, { value: 'custom', label: 'Custom', disabled: true }, OPTIONS[2]!],
+  })
+  expect(tab('Catalog').tabIndex).toBe(0)
+  expect(tab('Custom').tabIndex).toBe(-1)
+  fireEvent.keyDown(tab('Catalog'), { key: 'ArrowRight' })
+  expect(onChange).toHaveBeenCalledWith('import')
+})

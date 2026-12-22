@@ -95,12 +95,12 @@ function Confirm(props: {
     onConfirm()
   }, [onClose, onConfirm])
   return (
-    <Modal open title={title} closeLabel={t('close')} onClose={onClose}
+    <Modal className={css.dialog as string} open title={title} closeLabel={t('close')} onClose={onClose}
       footer={<>
-        <Button variant="ghost" onClick={onClose}>{t('action.cancel')}</Button>
-        <Button variant="primary" data-modal-autofocus disabled={disabled} onClick={confirm}>{label}</Button>
+        <Button className={css.action} variant="ghost" onClick={onClose}>{t('action.cancel')}</Button>
+        <Button className={css.action} variant="primary" data-modal-autofocus disabled={disabled} onClick={confirm}>{label}</Button>
       </>}>
-      <p>{body}</p>
+      <p className={css.message}>{body}</p>
     </Modal>
   )
 }
@@ -121,7 +121,7 @@ function AccountButton({ item, label, disabled, entry, run, setConfirming }: {
     if (item.confirm === undefined) run(entry, item.command)
     else setConfirming(item)
   }, [entry, item, run, setConfirming])
-  return <Button variant={item.variant ?? 'outline'} size="sm" disabled={disabled} onClick={onClick}>{label}</Button>
+  return <Button className={css.action} variant={item.variant ?? 'outline'} size="sm" disabled={disabled} onClick={onClick}>{label}</Button>
 }
 
 /** The confirmation one account button asked for; the dialog closes before it confirms. */
@@ -163,8 +163,10 @@ export function ConnectorAccountSectionEntry(props: BundleFaceProps): ReactNode 
     <div className={css.section} data-connector-account={display.phase} data-connector-account-key={entry.key}>
       <h4 className={css.title}>{resolveText(entry.copy.title)}</h4>
       <div className={css.status}>
-        <StateDot state={TONE[display.phase]} />
-        <span className={css.label}>{resolveText(display.status)}</span>
+        <span className={css.row}>
+          <StateDot state={TONE[display.phase]} />
+          <span className={css.label}>{resolveText(display.status)}</span>
+        </span>
         <div className={css.actions}>{display.buttons.map(item => (
           <AccountButton key={resolveText(item.label)} item={item} label={resolveText(item.label)} disabled={disabled}
             entry={entry} run={run} setConfirming={setConfirming} />
@@ -263,12 +265,12 @@ export function ConnectorAccountActivationEntry(
   if (entry === undefined) return null
   const { activation } = entry.copy
   return (
-    <Modal open={phase === 'disconnected'} title={resolveText(activation.title)} closeLabel={t('close')} onClose={onDismiss}
+    <Modal className={css.dialog as string} open={phase === 'disconnected'} title={resolveText(activation.title)} closeLabel={t('close')} onClose={onDismiss}
       footer={<>
-        <Button variant="ghost" onClick={onDismiss}>{t('activation.later')}</Button>
-        <Button variant="primary" data-modal-autofocus disabled={!linked} onClick={connectAccount}>{resolveText(activation.connect)}</Button>
+        <Button className={css.action} variant="ghost" onClick={onDismiss}>{t('activation.later')}</Button>
+        <Button className={css.action} variant="primary" data-modal-autofocus disabled={!linked} onClick={connectAccount}>{resolveText(activation.connect)}</Button>
       </>}>
-      <p>{resolveText(activation.body)}</p>
+      <p className={css.message}>{resolveText(activation.body)}</p>
     </Modal>
   )
 }

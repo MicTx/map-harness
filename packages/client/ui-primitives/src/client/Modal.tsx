@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useId, useRef } from 'react'
 import type { KeyboardEventHandler, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
@@ -27,7 +27,7 @@ type ModalProps = ModalBaseProps & (
 )
 
 /**
- * Render a centered, body-portaled modal over a blurred page mask.
+ * Render a centered, body-portaled modal over a page mask. Standard content scrolls above the action row.
  * @param props.open - whether the dialog is showing.
  * @param props.onClose - application close command, Escape, or mask click; while a menu is open inside the
  * dialog, Escape belongs to that menu first.
@@ -51,6 +51,8 @@ export function Modal({
   open, onClose, title, closeLabel, description, children, footer, className, contentClassName,
   onKeyDownCapture, headless = false, backdropBlur = true, shortcutModal, tone,
 }: ModalProps) {
+  const descriptionId = useId()
+  const hasDescription = !headless && description !== undefined && description !== ''
   const dialog = useRef<HTMLDivElement>(null)
   useModalLayer(dialog, open, onClose)
 
@@ -67,6 +69,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        aria-describedby={hasDescription ? descriptionId : undefined}
       >
         {headless
           ? children
@@ -82,8 +85,8 @@ export function Modal({
                     <IconCloseOutlineRegular size={14} />
                   </button>
                 </div>
-                {description !== undefined && description !== '' && (
-                  <p className={css.description}>{description}</p>
+                {hasDescription && (
+                  <p id={descriptionId} className={css.description}>{description}</p>
                 )}
                 {children !== undefined && <div className={css.body}>{children}</div>}
               </div>

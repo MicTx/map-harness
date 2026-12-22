@@ -612,6 +612,22 @@ describe('workspace browser rows', () => {
     expect(screen.getByRole('treeitem').querySelector('[data-state="done"]')).not.toBeNull()
   })
 
+  it('toggles a focused Workspace group with Enter and Space', () => {
+    const group: GroupNode = {
+      key: 'workspace', workspaceId: wid('workspace'), cwd: '/projects/workspace', createdAt: 0, label: 'Workspace',
+      sessionCount: 0, expanded: false, containsCurrent: false, sessions: [],
+    }
+    const onToggle = vi.fn()
+    render(<ProjectRowItem group={group} onToggle={onToggle} onCreate={vi.fn()} t={t} />)
+    const row = screen.getByRole('treeitem')
+    row.focus()
+    expect(document.activeElement).toBe(row)
+    fireEvent.keyDown(row, { key: 'Enter' })
+    fireEvent.keyDown(row, { key: ' ' })
+    fireEvent.keyDown(row, { key: ' ', repeat: true })
+    expect(onToggle).toHaveBeenCalledTimes(2)
+  })
+
   it('gives right-click and the shared button the Workspace row target without changing expansion', () => {
     const openMenu = vi.fn(), onToggle = vi.fn()
     const renderFactorySlot = vi.fn(renderMenuButton)

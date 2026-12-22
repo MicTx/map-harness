@@ -157,6 +157,7 @@
 
 .scrollable .viewport {
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* Pinned rows below the scroll region; l2 hairline (l1 is near-invisible on
@@ -229,12 +230,15 @@
   }
 }
 
-/* Arrow navigation moves real focus, so the row the keyboard is on carries the
-   same fill the pointer gets: the fill is the row's focus indication, and the
-   browser's default ring would double it. */
+/* The inset ring distinguishes keyboard focus from a selected or open row. */
+.item[aria-expanded='true'],
 .item:focus-visible:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover);
-  outline: none;
+}
+
+.item:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 .denseList {
@@ -365,7 +369,6 @@
 
 .danger:focus-visible:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover-danger);
-  outline: none;
 }
 
 /* Heading row: non-interactive small grey text, padding aligned with items. */
@@ -492,4 +495,16 @@
 .list[data-context-menu].scrollable {
   max-height: calc(100vh - 24px);
   max-height: calc(100dvh - 24px);
+}
+
+.item:active:not(:disabled):not([aria-disabled='true']) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (pointer: coarse) {
+  .list, .submenu, .list.compactList, .submenu.compactList {
+    --dsh-menu-row-height: 44px;
+  }
+
+  .compactList .item { font-size: 13px; line-height: 20px; }
 }

@@ -14,7 +14,8 @@ function credentials(values) {
 /** Scripted keyring whose selections advance through a caller-owned sequence. */
 function keyring(sequence, calls = []) {
   return {
-    async select(vendorId) {
+    async select(vendorId, purpose) {
+      assert.equal(purpose, 'catalog')
       calls.push(vendorId)
       const next = sequence.shift()
       return next === undefined ? undefined : { slot: { id: `s${String(next)}`, ref: 'TIANDITU_API_KEY' }, value: next }

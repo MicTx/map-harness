@@ -333,3 +333,21 @@ it('gives a new modal Escape ahead of an older menu', () => {
   expect(menuClosed).toBe(false)
   expect(childClosed).toBe(true)
 })
+
+it('skips unavailable autofocus targets and keeps hidden or inactive tabs out of the traversal loop', () => {
+  render(<Modal open title="Settings" description="Workspace only" closeLabel="Close" onClose={() => {}}>
+    <button data-modal-autofocus disabled>Unavailable</button>
+    <button role="tab" tabIndex={0}>General</button>
+    <button role="tab" tabIndex={-1}>Advanced</button>
+    <input type="hidden" />
+    <div hidden><button>Remove</button></div>
+  </Modal>)
+  const close = screen.getByRole('button', { name: 'Close' })
+  expect(screen.getByRole('dialog').getAttribute('aria-describedby')).toBe(screen.getByText('Workspace only').id)
+  expect(document.activeElement).toBe(close)
+  fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
+  const active = screen.getByRole('tab', { name: 'General' })
+  expect(document.activeElement).toBe(active)
+  fireEvent.keyDown(active, { key: 'Tab' })
+  expect(document.activeElement).toBe(close)
+})

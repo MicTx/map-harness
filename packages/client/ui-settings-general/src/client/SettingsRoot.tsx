@@ -80,7 +80,7 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect
             navigation and the active section the second. */}
         <div className={css.navTitle} id={titleId} tabIndex={-1}
           data-modal-autofocus={active === undefined ? '' : undefined}>{renderSlot('settings.header', {})}</div>
-        <nav className={css.nav}>
+        <nav className={css.nav} aria-labelledby={titleId}>
           <div className={css.navList}>
             {rows.map(row => (
               <button
@@ -89,7 +89,7 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect
                 className={clsx(css.navCell, row.id === active && css.active)}
                 aria-current={row.id === active ? 'true' : undefined}
                 data-modal-autofocus={row.id === active ? '' : undefined}
-                onFocus={(event) => { event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}
+                onFocus={(event) => { event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }) }}
                 onClick={() => { onSelect(row.id) }}
               >
                 <span className={css.navIcon} aria-hidden="true">

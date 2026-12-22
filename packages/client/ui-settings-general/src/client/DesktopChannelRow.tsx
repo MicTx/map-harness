@@ -1,5 +1,5 @@
 /** Desktop channel selection; persistence and updater transitions remain in Electron. */
-import { useCallback, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { Menu, Toast, IconWarningOutlineRegular, IconLoadingOutlineRegular, IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DesktopChannelSnapshot, DesktopChannelSource } from './desktop-channel-source.ts'
@@ -20,6 +20,7 @@ export interface DesktopChannelRowInjected {
 export function DesktopChannelRow({ useChannel, select, t }:
   PropsRuntime<'settings.general.group.updates.item'> & PropsLocale<'settings'> & InjectFace<DesktopChannelRowInjected>) {
   const { state, failed, pending } = useChannel(value => value)
+  const valueId = useId()
   const [open, setOpen] = useState(false)
   const closeMenu = useCallback((): void => { setOpen(false) }, [])
   const selectChannel = useCallback((id: string): void => {
@@ -40,10 +41,12 @@ export function DesktopChannelRow({ useChannel, select, t }:
         ...(state?.unlocked === true ? [{ id: 'nightly', label: t('desktop.channel.nightly') }] : [])]}
       onSelect={selectChannel}
       anchor={<button type="button" className={css.selector} disabled={busy || state === undefined}
-        aria-busy={busy} aria-label={t('desktop.channel.title')} aria-haspopup="menu" aria-expanded={open}
+        aria-busy={busy} aria-label={t('desktop.channel.title')} aria-describedby={valueId} aria-haspopup="menu" aria-expanded={open}
         onClick={() => { setOpen(!open) }}>
-        {channel === undefined || channel === null
-          ? t('desktop.channel.unavailable') : t(`desktop.channel.${channel}`)}
+        <span className={css.selectorValue} id={valueId}>
+          {channel === undefined || channel === null
+            ? t('desktop.channel.unavailable') : t(`desktop.channel.${channel}`)}
+        </span>
         {busy ? <IconLoadingOutlineRegular className={css.spinner} /> : <IconChevronDownOutlineRegular className={css.chevron} />}
       </button>} />
   </div>

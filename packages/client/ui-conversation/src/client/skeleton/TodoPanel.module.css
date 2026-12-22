@@ -44,6 +44,7 @@
   align-items: center;
   gap: 10px;
   width: 100%;
+  min-height: 28px;
   padding: 0;
   border: none;
   background: transparent;
@@ -122,4 +123,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.header:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .header {
+    min-height: 44px;
+  }
 }

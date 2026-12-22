@@ -1,17 +1,23 @@
 .permission {
+  min-width: 0;
   display: grid;
   gap: 6px;
   padding: 12px 0;
 }
 
+.defaultRow,
 .toggleRow {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   font-size: 13px;
   line-height: 1.5;
   color: var(--dsw-alias-label-primary);
+}
+
+.defaultRow + .permission {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .toggleLabel {
@@ -35,7 +41,7 @@
 
 .hint,
 .notice {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .invalid,
@@ -47,7 +53,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   font-size: 12px;
   color: var(--dsw-alias-state-error-primary);
 }
@@ -93,7 +100,7 @@
   padding: 0 6px;
   font-size: 11px;
   font-weight: 500;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .model {
@@ -129,10 +136,45 @@
 .route {
   margin-top: 2px;
   font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .unavailable {
   font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
+}
+
+@media (pointer: coarse) {
+  .model,
+  .toggleRow {
+    box-sizing: border-box;
+    min-height: 44px;
+  }
+}
+
+@media (pointer: coarse) {
+  .toggleRow [role='switch'] {
+    margin: 12px 4px;
+  }
+
+  .toggleRow [role='switch']::after {
+    content: '';
+    position: absolute;
+    inset: -12px -4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toggleRow [role='switch'] > span {
+    transition: none;
+  }
+}
+
+@container (max-width: 440px) {
+  .defaultRow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding-bottom: 12px;
+  }
 }

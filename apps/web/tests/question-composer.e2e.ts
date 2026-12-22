@@ -7,8 +7,9 @@
 // chunks, the composer wait is real, and the answer click is the test's own
 // gesture (the ONE place a drive step legitimately reacts to model content:
 // the turn cannot complete without it, in record and replay alike).
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Browser, Locator, Page } from 'playwright'
 import { chromium } from 'playwright'
@@ -1237,15 +1238,22 @@ describe.skipIf(MODE === 'record')('web e2e: late-answered question transcript',
 
 
 it.each(['another-feature', 'cua-app-access'])('answers %s approval without a specialized composer', async (id) => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-web-approval-fallback-'))
   const resources: { scaffold?: WebScaffold; browser?: Browser; waiting?: Promise<unknown> } = {}
   const controller = new AbortController()
   onTestFinished(async () => {
     controller.abort()
-    await resources.waiting
-    await resources.browser?.close()
-    await resources.scaffold?.close()
+    try {
+      await resources.waiting
+      await resources.browser?.close()
+    } finally {
+      try { await resources.scaffold?.close() } finally { await rm(root, { recursive: true, force: true }) }
+    }
   })
-  const scaffold = await launchWebScaffold()
+  // On macOS and Windows the UI row registers a specialized approval composer even with native tools switched off.
+  const patch = join(root, 'no-cua-composer.json')
+  await writeFile(patch, JSON.stringify([{ id: 'ui-cua', disabled: true }]))
+  const scaffold = await launchWebScaffold({ extraOverlayPath: patch })
   resources.scaffold = scaffold
   const browser = await chromium.launch()
   resources.browser = browser

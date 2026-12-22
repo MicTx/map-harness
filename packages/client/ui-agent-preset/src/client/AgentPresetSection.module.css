@@ -2,7 +2,9 @@
   display: flex;
   flex-direction: column;
   gap: 24px;
+  min-width: 0;
   max-width: 720px;
+  overflow-wrap: anywhere;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -16,7 +18,7 @@
 .intro {
   margin: 0;
   font-size: 14px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   line-height: 22px;
 }
 
@@ -37,7 +39,7 @@
   margin: 0;
   font-size: 12px;
   font-weight: 500;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .cards {
@@ -45,23 +47,34 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 268px), 1fr));
   /* Match neighboring cards within a row, without stretching shorter rows. */
   gap: 12px;
 }
 
 .card {
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
-  border-radius: var(--dsw-radius-xl);
+  border-radius: var(--dsw-radius-lg);
   display: flex;
   flex-direction: column;
   background: var(--dsw-alias-settings-card-fill);
-  transition: border-color .16s, background .16s;
+  min-width: 0;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .card {
+    transition: border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
+      background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+  }
+
+  .brokenTip,
+  .iconButton::after {
+    transition: opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+  }
+}
 
 @media (hover: hover) {
-  .card:hover:not(.cardActive) {
+  .card:has(.cardMain:enabled:not([aria-disabled='true']):hover) {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }
@@ -123,7 +136,6 @@
   overflow-wrap: anywhere;
   opacity: 0;
   pointer-events: none;
-  transition: opacity .12s;
 }
 
 /* Focusing the card reveals it too: a broken card keeps its place in the tab
@@ -143,7 +155,8 @@
   cursor: default;
 }
 
-.cardMain:focus-visible {
+.creatorButton:focus-visible,
+.viewerCode:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
 }
@@ -188,7 +201,7 @@
   flex-direction: column;
   gap: 12px;
   padding: 14px 16px 12px;
-  border-radius: var(--dsw-radius-xl) var(--dsw-radius-xl) 0 0;
+  border-radius: var(--dsw-radius-lg) var(--dsw-radius-lg) 0 0;
 }
 
 .cardMain:disabled {
@@ -201,6 +214,7 @@
 }
 
 .cardHead {
+  flex-wrap: wrap;
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -212,7 +226,8 @@
 }
 
 .cardIdentity {
-  flex: 1;
+  flex: 1 1 140px;
+  flex-wrap: wrap;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -255,7 +270,7 @@
 
 .cardId {
   flex-shrink: 0;
-  max-width: 35%;
+  max-width: 100%;
   font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11px;
   line-height: 21px;
@@ -276,6 +291,8 @@
 }
 
 .cardHelp {
+  flex-wrap: wrap;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -283,6 +300,7 @@
 }
 
 .helpButton {
+  height: auto;
   padding: 5px 6px;
   min-height: 28px;
   font-size: 12px;
@@ -331,8 +349,7 @@
   content: attr(data-tip);
   position: absolute;
   bottom: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
+  right: 0;
   padding: 3px 8px;
   border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-label-primary);
@@ -342,7 +359,6 @@
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  transition: opacity .12s;
 }
 
 .iconButton:focus-visible::after {
@@ -356,6 +372,10 @@
 }
 
 .dialog {
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   width: min(720px, 100%);
 }
 
@@ -394,7 +414,8 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
   border: 1px dashed var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-lg);
   font: inherit;
@@ -414,6 +435,21 @@
 .creatorButton:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+.iconButton:active,
+.creatorButton:enabled:active,
+.card:has(.cardMain:enabled:not([aria-disabled='true']):active) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (pointer: coarse) {
+  .cardFoot .helpButton,
+  .iconButton {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+  }
 }
 
 .sectionHeader {

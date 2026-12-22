@@ -4,7 +4,7 @@
 
 .transitions {
   display: grid;
-  grid-template-columns: max-content minmax(0, max-content) 56px minmax(0, max-content);
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr) clamp(16px, 8vw, 40px) minmax(0, 1fr);
   justify-content: start;
   align-items: center;
   gap: 8px 12px;
@@ -14,6 +14,7 @@
 
 .label {
   color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
 }
 
 .release {
@@ -26,7 +27,7 @@
 }
 
 .faded {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 /* Both connectors share one 1px stroke; only style and color differ. */

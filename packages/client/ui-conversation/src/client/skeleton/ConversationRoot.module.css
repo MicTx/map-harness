@@ -310,6 +310,37 @@
   max-width: calc(100vw - 24px);
 }
 
+.tab:focus-visible,
+.viewsMore:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .tabs {
+    align-items: center;
+    gap: 8px 12px;
+    margin-top: 4px;
+  }
+
+  .viewTabs {
+    gap: 4px 24px;
+  }
+
+  .tab {
+    min-height: 44px;
+    margin-block: 0;
+    padding-block: 8px;
+  }
+
+  .viewsMore {
+    width: 44px;
+    height: 44px;
+    margin-top: 0;
+    border-radius: var(--dsw-radius-lg);
+  }
+}
+
 .viewArea {
   display: flex;
   flex: 1;
@@ -627,6 +658,12 @@
   transition: padding-inline-end 160ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .scrollBody:has([data-session-panel-moving]) {
+    transition: none;
+  }
+}
+
 /* A View turns off the scrollport's overscroll or its scroll anchoring by
    marking one of its own elements inside it. */
 .scrollBody:has([data-conversation-overscroll='none']) {
@@ -740,9 +777,7 @@
    block for position:fixed descendants (pickers/modals), shrinking them. */
 .composerHero {
   align-self: center;
-  /* figma 75:8208 drew 12 between all three rows; the workspace row now sits
-     8 above the card (its margin-top restores 12 under the hero chrome). */
-  gap: 8px;
+  gap: 12px;
   /* Foot inside the centered box floats the stack a bit above true center. */
   padding-bottom: 32px;
   /* Card cap + both clearances: the hero input card lands at exactly the same
@@ -754,13 +789,10 @@
 .heroWorkspaceRow {
   display: flex;
   align-items: center;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: 8px;
   min-width: 0;
-  margin-top: 4px;
-  /* figma drew px 8; left nudged +12 so the chip's folder glyph lines up
-     closer to the card's inner controls below; right keeps the trailing
-     preset seat off the card edge. */
-  padding: 0 16px 0 20px;
+  padding-inline: var(--dsh-composer-side-clearance);
 }
 
 /* Plugin options share the row, pushed to its right edge. */
@@ -781,7 +813,7 @@
    the tree seat matches active (sticky footer) without a Root remount. */
 .root[data-phase='hero'] :where(:scope, *) .scrollBody,
 .embeddedBody[data-content-phase='hero'] :where(:scope, *) .scrollBody {
-  justify-content: center;
+  justify-content: safe center;
   overflow-y: auto;
 }
 

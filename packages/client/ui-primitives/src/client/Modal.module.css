@@ -4,6 +4,7 @@
    Cards size against this padding box: consumers cap growth with
    `max-height: 100%`, never their own viewport calc. */
 .root {
+  box-sizing: border-box;
   pointer-events: auto;
   position: fixed;
   inset: 0;
@@ -60,6 +61,20 @@
   outline: none;
 }
 
+/* Headless dialogs own their scroll regions. */
+.dialog:where(:has(> .content)) {
+  max-height: 100%;
+}
+
+:where(.content) {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 8px;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
 .content {
   display: flex;
   flex-direction: column;
@@ -69,17 +84,19 @@
 /* Header controls and footer actions share the content column's trailing edge. */
 .header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   padding: 22px 24px 12px;
 }
 
 .title {
-  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 2px 0 0;
   font-size: 16px;
   line-height: 24px;
-  font-weight: 500; /* figma wt510, rendered 500 */
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -122,6 +139,8 @@
 
 /* Description and body share the 332px content column (24px side pads). */
 .description {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   padding: 0 24px;
   font-size: 14px;
@@ -144,8 +163,41 @@
 
 .footer {
   display: flex;
+  flex: none;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
   padding: 0 24px;
+}
+
+.footer > button {
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  padding-block: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.close:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.close:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (pointer: coarse) {
+  .header { padding-block: 14px 4px; }
+  .title { margin-top: 10px; }
+
+  .close {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--dsw-radius-md);
+  }
+
+  .footer > button { min-height: 44px; }
 }

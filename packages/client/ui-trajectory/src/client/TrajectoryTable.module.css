@@ -178,7 +178,7 @@
     opacity 120ms var(--ds-ease-in-out);
 }
 
-.table tbody tr[data-timeline-focus='outside'] {
+.table tbody tr[data-timeline-focus='outside']:not(:focus-within):not([data-selected='true']) {
   opacity: 0.24;
 }
 
@@ -256,11 +256,11 @@
   left: 17px;
   width: max-content;
   padding: 0 4px;
-  border: 0.5px solid var(--dsw-alias-border-l1);
+  border: 0;
   border-radius: 2px;
   color: var(--dsw-alias-label-secondary);
   background: var(--dsw-alias-bg-layer-1);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--dsw-shadow-lv2);
   content: attr(data-label);
   font: 9px/12px var(--ds-font-family-code);
   opacity: 0;
@@ -894,7 +894,8 @@
 }
 
 .detailsResizeHandle:focus-visible {
-  outline: none;
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 .detailsHeader {
@@ -1733,7 +1734,8 @@
 }
 
 .sourceBlockJumpTarget:focus-visible {
-  outline: none;
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
 }
 
 .sourceBlockJumpTarget:focus-visible .sourceBlockJumpIcon {
@@ -2136,12 +2138,32 @@
     bottom: 0;
     width: min(92%, 420px);
     max-width: 92%;
-    border-left-color: var(--dsw-alias-border-l3);
-    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.14);
+    border-left: 0;
+    box-shadow: var(--dsw-shadow-lv3);
   }
 }
 
 .toolUpdatePayload {
   white-space: pre;
   overflow-x: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .table tbody tr:not([data-collapsed-summary]):not([data-virtual-spacer]):not([data-history-load]),
+  .table tbody tr[data-collapsed-summary],
+  .requestBoundaryControl::before,
+  .requestBoundaryControl::after,
+  .thinkingChevron,
+  .toolCatalogChevron {
+    transition: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .thinkingToggle,
+  .toolCatalogSummary,
+  .attachmentDisclosure > summary,
+  .assistantToolCallButton {
+    min-height: 44px;
+  }
 }

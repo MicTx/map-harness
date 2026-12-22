@@ -62,7 +62,7 @@ export function FileCard({
         )}
       <button
         type="button"
-        className={retryable ? `${css.remove} ${css.removeFailed}` : css.remove}
+        className={css.remove}
         aria-label={labels.remove}
         onClick={onRemove}
       >

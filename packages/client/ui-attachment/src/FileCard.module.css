@@ -5,9 +5,9 @@
   gap: 10px;
   width: 240px;
   height: 64px;
-  padding: 0 12px;
+  padding: 0 6px 0 12px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(--dsw-radius-md);
   background: var(--dsw-specific-input-major, transparent);
   box-sizing: border-box;
   text-align: left;
@@ -49,8 +49,10 @@
 }
 
 .retry {
+  min-height: 44px;
   padding: 0;
   border: 0;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -82,61 +84,25 @@
 }
 
 .remove {
-  position: absolute;
-  top: 6px;
-  right: 6px;
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: none;
-  border-radius: 50%;
-  corner-shape: round;
-  background: var(--dsw-alias-button-contrast-fill);
-  color: var(--dsw-alias-label-primary-inverted);
-  opacity: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
   cursor: pointer;
-  transition: opacity 0.2s ease-in-out;
-}
-
-.remove:focus-visible {
-  opacity: 1;
 }
 
 @media (hover: hover) {
-  .card:hover .remove {
-    opacity: 1;
+  .remove:hover,
+  .retry:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
   }
-}
-
-@media (hover: none), (pointer: coarse) {
-  .remove {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .remove {
-    transition: none;
-  }
-}
-
-.card:focus-within .name {
-  padding-right: 18px;
-}
-
-@media (hover: hover) {
-  .card:hover .name {
-    padding-right: 18px;
-  }
-}
-
-.removeFailed {
-  background: var(--dsw-alias-state-error-primary);
-  color: var(--dsw-alias-label-on-color);
-  opacity: 1;
 }
 
 .progressTrack {
@@ -168,8 +134,23 @@
   to { transform: translateX(220%); }
 }
 
-@media (hover: none), (pointer: coarse) {
+.remove:focus-visible,
+.retry:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
   .remove {
-    opacity: 1;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--dsw-radius-lg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner,
+  .progressBar {
+    animation: none;
   }
 }

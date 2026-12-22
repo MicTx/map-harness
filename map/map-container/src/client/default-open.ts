@@ -20,7 +20,7 @@ export interface MapSessionBinding {
    */
   owns(sessionId: SessionId, tabId: TabId): boolean
   /**
-   * Enable default opening for a nonblank Session after Sidebar adoption; saved tabs and manual closes are respected.
+   * Enable default opening for an eligible Session after Sidebar adoption; saved tabs and manual closes are respected.
    * @param sessionId - Session whose header has mounted.
    */
   ensure(sessionId: SessionId): void

@@ -3,9 +3,9 @@
  * 680×500 dialog (clamped to short/narrow viewports — the Miller row scrolls
  * sideways, the columns scroll down) whose header carries the title, the selection-path
  * breadcrumb, and a click-to-edit path zone; below it a Miller view — one
- * full-width level until a row is selected, then two columns splitting the
- * row evenly (256px floor; level | selected folder's children) around a
- * hairline divider. Navigations land selection-anchored and quiet: the
+ * full-width level until a row is selected, then level and child columns.
+ * They share wide dialogs and scroll horizontally one column at a time in
+ * narrow dialogs. Navigations land selection-anchored and quiet: the
  * previous view keeps rendering while a crumb jump or a submitted path is
  * scanned, then target and parent legs land as one two-pane frame (a slow
  * parent leg falls back to landing the target alone and upgrading in
@@ -797,7 +797,7 @@ export function DirectoryBrowser({ open, listDirectory, create, onOpen, onClose,
     const trail = crumbTrailRef.current
     if (trail !== null) trail.scrollLeft = trail.scrollWidth
   }, [crumbTail])
-  // On viewports too narrow for both fixed panes the Miller row scrolls;
+  // In narrow dialogs the Miller row scrolls between full-width columns;
   // whenever a child preview lands, pin it into view the way the crumb tail
   // pins — otherwise descent is unreachable on a phone-width window.
   const millerRowRef = useRef<HTMLDivElement | null>(null)
@@ -1058,43 +1058,46 @@ export function DirectoryBrowser({ open, listDirectory, create, onOpen, onClose,
           {error !== null && <div className={css.error} role="alert">{error}</div>}
         </div>
         <div className={css.footerBar}>
-          {create === undefined ? null : (
-            <Button
-              variant="outline"
-              icon={<IconPlusOutlineRegular size={14} />}
-              disabled={parent === null || loading || parentInert || draftPending}
-              onClick={startCreateFolder}
+          <div className={css.footerOptions}>
+            {create === undefined ? null : (
+              <Button
+                variant="outline"
+                icon={<IconPlusOutlineRegular size={14} />}
+                disabled={parent === null || loading || parentInert || draftPending}
+                onClick={startCreateFolder}
+              >
+                {create.labels.newFolder}
+              </Button>
+            )}
+            <button
+              type="button"
+              className={clsx(css.showHiddenToggle, showHidden && css.showHiddenToggleActive)}
+              aria-pressed={showHidden}
+              disabled={parentInert}
+              // The toggle composes with the path editor (dot-led prefixes and
+              // this filter interleave): while editing, don't steal focus, so
+              // toggling never blur-cancels a draft mid-thought. Outside editing
+              // it keeps native focus behavior.
+              onMouseDown={draftPending ? (event) => { event.preventDefault() } : undefined}
+              onClick={() => { setShowHidden(prev => !prev) }}
             >
-              {create.labels.newFolder}
+              {labels.showHidden}
+              {/* Trailing check (Menu's selected vocabulary): the label never
+                * shifts when the pressed state toggles. */}
+              {showHidden && <IconCheckOutlineRegular size={14} />}
+            </button>
+          </div>
+          <div className={css.footerActions}>
+            <Button variant="outline" className={clsx(css.footerAction)} disabled={parentInert} onClick={onClose}>{labels.cancel}</Button>
+            <Button
+              variant="primary"
+              className={clsx(css.footerAction)}
+              disabled={targetPath === null || loading || parentInert || draftPending}
+              onClick={openTarget}
+            >
+              {labels.open}
             </Button>
-          )}
-          <button
-            type="button"
-            className={clsx(css.showHiddenToggle, showHidden && css.showHiddenToggleActive)}
-            aria-pressed={showHidden}
-            disabled={parentInert}
-            // The toggle composes with the path editor (dot-led prefixes and
-            // this filter interleave): while editing, don't steal focus, so
-            // toggling never blur-cancels a draft mid-thought. Outside editing
-            // it keeps native focus behavior.
-            onMouseDown={draftPending ? (event) => { event.preventDefault() } : undefined}
-            onClick={() => { setShowHidden(prev => !prev) }}
-          >
-            {labels.showHidden}
-            {/* Trailing check (Menu's selected vocabulary): the label never
-              * shifts when the pressed state toggles. */}
-            {showHidden && <IconCheckOutlineRegular size={14} />}
-          </button>
-          <span className={css.footerGap} />
-          <Button variant="outline" className={clsx(css.footerAction)} disabled={parentInert} onClick={onClose}>{labels.cancel}</Button>
-          <Button
-            variant="primary"
-            className={clsx(css.footerAction)}
-            disabled={targetPath === null || loading || parentInert || draftPending}
-            onClick={openTarget}
-          >
-            {labels.open}
-          </Button>
+          </div>
         </div>
       </div>
       {/* Nested create dialog (figma 813:23278): names one folder inside the target. */}

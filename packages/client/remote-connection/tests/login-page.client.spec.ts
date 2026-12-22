@@ -160,6 +160,7 @@ it.each(['short', `https://elsewhere.example/?token=${TOKEN}&token=${TOKEN}`, `h
   expect(fixture.form.dispatchEvent(new Event('submit', { cancelable: true }))).toBe(false)
   expect(fixture.error.textContent).toBe(loginLocales.en.tokenInvalid)
   expect(fixture.input.getAttribute('aria-invalid')).toBe('true')
+  expect(document.activeElement).toBe(fixture.input)
   expect(fixture.exchange).not.toHaveBeenCalled()
   expect(fixture.replace).not.toHaveBeenCalled()
 })

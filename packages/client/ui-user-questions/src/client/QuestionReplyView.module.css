@@ -79,3 +79,23 @@
     color: var(--dsw-alias-label-secondary);
   }
 }
+
+.action:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.action:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (pointer: coarse) {
+  .actions {
+    height: auto;
+  }
+
+  .action {
+    width: 44px;
+    height: 44px;
+  }
+}

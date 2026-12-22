@@ -140,12 +140,13 @@ export function SettingsSecretField(props: Pick<SettingsFieldProps, 'id' | 'labe
         id={props.id}
         className={css.input}
         type="password"
+        aria-describedby={`${props.id}-hint`}
         autoComplete="new-password"
         value={props.text}
         disabled={props.disabled}
         onChange={(event) => { props.onEdit(event.target.value) }}
       />
-      <p className={css.hint}>{props.hint}</p>
+      <p id={`${props.id}-hint`} className={css.hint}>{props.hint}</p>
     </div>
   )
 }

@@ -25,7 +25,9 @@
   gap: 10px;
   width: 100%;
   max-width: calc(var(--dsh-composer-card-max-width) - 4 * var(--dsh-composer-dock-inset));
-  height: 36px;
+  min-height: 36px;
+  flex-wrap: wrap;
+  row-gap: 4px;
   margin: 0 auto;
   padding: 4px 5px 4px 12px;
   border: 0;
@@ -73,22 +75,18 @@
 }
 
 .error {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
+  order: 1;
+  flex: 1 0 100%;
+  overflow-wrap: anywhere;
   color: var(--dsw-alias-state-error-primary);
   font-size: 12px;
   line-height: 20px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ---- Inline edit form ---- */
 
 /* The edit strip grows with a multi-line objective; actions stay on the last line. */
 .editBar {
-  height: auto;
-  min-height: 36px;
   align-items: flex-end;
   /* The editor scrolls inside this elevated menu-surface strip. */
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
@@ -112,15 +110,14 @@
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: 999px;
-  corner-shape: round;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
 }
 
 @media (hover: hover) {
-  .iconBtn:hover {
+  .iconBtn:hover:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-hover);
     color: var(--dsw-alias-label-secondary);
   }
@@ -129,4 +126,24 @@
 .iconBtn:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+.iconBtn:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.iconBtn:active:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (pointer: coarse) {
+  .actions {
+    gap: 2px;
+  }
+
+  .iconBtn {
+    width: 44px;
+    height: 44px;
+  }
 }

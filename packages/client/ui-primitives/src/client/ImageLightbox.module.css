@@ -51,4 +51,15 @@
   cursor: pointer;
 }
 
+.image:focus-visible,
 .close:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 3px; }
+
+@media (hover: hover) {
+  .close:hover { background: var(--dsw-alias-bg-layer-3); }
+}
+
+.close:active { background: var(--dsw-alias-bg-layer-4); }
+
+@media (pointer: coarse) {
+  .close { width: 44px; height: 44px; }
+}

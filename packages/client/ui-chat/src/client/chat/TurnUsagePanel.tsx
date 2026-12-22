@@ -35,6 +35,7 @@ export function TurnUsagePanel({ usage, t }: TurnUsagePanelProps) {
     ? null
     : formatCacheHitPercent(usage.cacheReadTokens, usage.totalTokens - usage.outputTokens, 1)
   const total = formatCompactCount(usage.totalTokens, t)
+  const label = t('message.turnUsage.consumed', { total })
   const routes = usage.routes?.map(route => `${route.provider}/${route.model}`).join(', ') ?? ''
 
   return (
@@ -42,12 +43,13 @@ export function TurnUsagePanel({ usage, t }: TurnUsagePanelProps) {
       <button
         type="button"
         className={css.trigger}
+        aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => { setOpen(!open) }}
       >
         <IconDatabaseOutlineRegular />
-        <span className={css.label}>{t('message.turnUsage.consumed', { total })}</span>
+        <span className={css.label}>{label}</span>
       </button>
       {open && createPortal(
         <div

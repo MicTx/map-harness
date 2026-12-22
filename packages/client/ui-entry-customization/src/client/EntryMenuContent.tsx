@@ -56,7 +56,7 @@ function EntryMenuRow({ entry, region, onDismiss, onOpen, onPinnedChange, t, ren
     onSelect={open}>
       <span className={css.entryName}>
         <span className={css.entryTitle}>{entry.label}</span>
-        {entry.active === true && <IconCheckOutlineRegular size={16} className={css.activeMark} />}
+        {entry.active === true && <IconCheckOutlineRegular size={16} className={css.activeMark} aria-hidden="true" />}
       </span>
     </MenuItemButton>
     {region === 'sidebar' && <span className={css.pinAnchor}>
@@ -82,16 +82,17 @@ export function EntryMenuContent({
   const browsable = usePluginNavigation(present => present)
   const install = useCallback((): void => { onDismiss(); browsePlugins() }, [browsePlugins, onDismiss])
   const create = useCallback((): void => { onDismiss(); createPlugin() }, [createPlugin, onDismiss])
-  return <>
+  return <div className={css.entries}>
     {moreEntries.map(entry => <EntryMenuRow key={entry.id} entry={entry} region={region} onDismiss={onDismiss}
       onOpen={onOpen} onPinnedChange={onPinnedChange} t={t} renderFactorySlot={renderFactorySlot} />)}
-    {browsable && <MenuItemButton separatorBefore={moreEntries.length > 0} icon={<IconPluginPinwheelOutlineRegular size={16} />}
+    {moreEntries.length > 0 && <div className={css.separator} role="separator" />}
+    {browsable && <MenuItemButton icon={<IconPluginPinwheelOutlineRegular size={16} />}
       onSelect={install}>
       {t('install')}
     </MenuItemButton>}
-    <MenuItemButton icon={<IconPlusOutlineRegular size={16} />} separatorBefore={!browsable && moreEntries.length > 0}
+    <MenuItemButton icon={<IconPlusOutlineRegular size={16} />}
       onSelect={create}>
       {t('create')}
     </MenuItemButton>
-  </>
+  </div>
 }

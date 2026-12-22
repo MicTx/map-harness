@@ -578,13 +578,18 @@
   height: 44px;
   padding: 7px 14px;
   border: 0.5px solid var(--dsw-alias-border-l4);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(--dsw-radius-sm);
   outline: none;
   background: transparent;
   font-size: 14px;
   font-weight: 400;
   line-height: 22px;
   color: var(--dsw-alias-label-primary);
+}
+
+.renameInput:focus {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 .renameInput:disabled {
@@ -645,5 +650,38 @@
   .searchInput,
   .headerActions {
     transition: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .root:not(.rail) {
+    --workspace-toolbar-height: 46px;
+  }
+
+  .root:not(.rail) .sectionLabel:not(.sectionLabelHidden) {
+    flex-shrink: 1;
+  }
+
+  .root:not(.rail) .searchSlot:not(.searchSlotExpanded) {
+    min-width: 44px;
+    max-width: 44px;
+  }
+
+  .root:not(.rail) .headerActions:not(.headerActionsHidden) {
+    max-width: 92px;
+  }
+
+  .root:not(.rail) .search {
+    height: 46px;
+  }
+
+  .root:not(.rail) :is(.iconButton, .searchButton, .clearButton) {
+    width: 44px;
+    height: 44px;
+  }
+
+  .sessionOverflowButton,
+  .emptyAction {
+    min-height: 44px;
   }
 }

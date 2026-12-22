@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   gap: var(--dsh-sidebar-label-gap);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsw-radius-sm);
   border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
   background-clip: padding-box;
   box-sizing: border-box;
@@ -22,7 +22,7 @@
 }
 
 .sessionRow.selected {
-  background-color: var(--dsw-alias-interactive-bg-hover);
+  background-color: var(--dsw-alias-interactive-bg-active);
 }
 
 .dragPreview {
@@ -37,7 +37,7 @@
   min-height: 48px;
   box-sizing: border-box;
   border: none;
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(--dsw-radius-sm);
   padding: 4px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
   border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
   background: transparent;
@@ -270,7 +270,8 @@
   }
 }
 
-.projectRow.menuOpen .rowActions {
+.projectRow.menuOpen .rowActions,
+:global(html[data-input-modality='keyboard']) .projectRow:focus-within .rowActions {
   display: inline-flex;
 }
 
@@ -301,7 +302,7 @@
    latches `:hover` on the row after the title has already returned: an
    unguarded rule would strand that row without its ellipsis. */
 @media (hover: hover) {
-  .sessionRow:hover {
+  .sessionRow:not(.selected):hover {
     background-color: var(--dsw-alias-interactive-bg-hover);
   }
 
@@ -485,5 +486,32 @@
   .arrow {
     animation: none;
     transition: none;
+  }
+}
+
+.projectRow:focus-visible,
+.sessionRow:focus-visible,
+.searchResultRow:focus-visible,
+.renameInput:focus {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  :is(.projectRow, .sessionRow) {
+    min-height: 44px;
+  }
+
+  .projectRow .rowActions { height: 44px; }
+  .rowActions { gap: 4px; }
+  .rowActions [data-context-menu-trigger],
+  .rowActions .iconButton {
+    width: 44px;
+    height: 44px;
+    margin: 0;
+  }
+
+  .renameInput {
+    font-size: 16px;
   }
 }

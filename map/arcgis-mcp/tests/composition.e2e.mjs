@@ -993,15 +993,15 @@ for (const [legacyPreset, offlineHint, onlineSource] of [[false, false, false], 
     await maybeContinueNotice(page)
     await connectWorkspace(page, workspace)
     await chooseMapPreset(page)
-    // Upstream 0.2 keeps the Sidebar chrome hidden for a blank conversation;
-    // the first real message materializes the tab strip and map occurrence.
+    await page.locator('[data-map-session-action]:visible').first().waitFor({ timeout: 15_000 })
+    await page.locator('[data-map-container]:visible').first().waitFor({ timeout: 15_000 })
     await sendMessage(page, onlineSource ? '请检索北京范围内的医院，登记结果并显示在地图上。' : '请加载 sample-points.geojson 图层并把地图移动到北京。')
 
     // The map profile's right Sidebar keeps the map tab as its default-open
     // focus while still offering workspace files and document preview: the
     // strip stays visible for tab switching, and the preview tab types stay
     // registered while terminal and browser never register.
-    await page.locator('[data-sidebar-right-panel]').waitFor({ state: 'attached', timeout: 15_000 })
+    await page.locator('[data-sidebar-right-panel]:visible').waitFor({ state: 'visible', timeout: 15_000 })
     if (await page.locator('[data-sidebar-right-open]').count() === 0) {
       const expand = page.locator('[data-sidebar-right-expand]')
       if (await expand.count() > 0) {
@@ -1017,8 +1017,8 @@ for (const [legacyPreset, offlineHint, onlineSource] of [[false, false, false], 
     }
     await page.waitForFunction(() => document.querySelector('[data-sidebar-right-open]') !== null, undefined, { timeout: 15_000 })
     const rightbar = await page.waitForFunction(() => {
-      const sidebar = document.querySelector('[data-sidebar-right-open]')
-      if (sidebar === null) return null
+      const sidebar = [...document.querySelectorAll('[data-sidebar-right-open]')].find(node => node.checkVisibility())
+      if (sidebar == null) return null
       const strips = [...sidebar.querySelectorAll('[data-dockkit-strip]')]
       return {
         stripVisible: strips.length > 0 && strips.every(strip => strip.offsetParent !== null),
@@ -1038,7 +1038,9 @@ for (const [legacyPreset, offlineHint, onlineSource] of [[false, false, false], 
       assert.equal(onlineReads, 1, `online request was not dispatched: ${receipt}; tools=${JSON.stringify(visibleTools)}; loader=${JSON.stringify(failures)}`)
       assert.ok(onlineRef, `online registration did not publish a resource: ${receipt}`)
     }
-    await page.waitForFunction(() => (window.__mapHarness?.size ?? 0) === 1, undefined, { timeout: 30_000 })
+    const activeSession = await page.locator('[data-map-session-action]:visible').getAttribute('data-map-session-action')
+    await page.waitForFunction(id => [...(window.__mapHarness?.values() ?? [])]
+      .filter(value => value.renderReceipt.sessionId === id).length === 1, activeSession, { timeout: 30_000 })
 
     await waitForCounter(() => mainRequests, 3)
     const toolCalls = page.getByRole('button', { name: /3 .*tool calls|3 次工具调用/ })
@@ -1061,12 +1063,12 @@ for (const [legacyPreset, offlineHint, onlineSource] of [[false, false, false], 
     const mapTabAfterEscape = page.getByRole('tab', { name: '地图 关闭', exact: true })
     if (await mapTabAfterEscape.count() > 0) await mapTabAfterEscape.click()
     await page.waitForFunction(() => window.__mapHarness instanceof Map && window.__mapHarness.size >= 1)
-    const handles = await page.evaluate(() => [...window.__mapHarness.values()].map(value => ({
+    const handles = await page.evaluate(id => [...window.__mapHarness.values()].filter(value => value.renderReceipt.sessionId === id).map(value => ({
       layerCount: value.layerCount,
       center: value.center,
       zoom: value.zoom,
       engine: value.engine,
-    })))
+    })), activeSession)
     assert.equal(handles.length, 1, 'one conversation has one map engine')
     assert.ok(handles.every(value => value.layerCount === 1))
 
@@ -3783,7 +3785,7 @@ test('map basemap: controlled source pairs render, panel labels toggle, and a se
     const baseDialog = await openImageryDialog(page, 'recent')
     const baseSelect = baseDialog.locator('[data-map-panel-source="base"]')
     assert.deepEqual(await baseSelect.locator('option').allTextContents(), [
-      'Esri World Imagery', 'OpenStreetMap Standard', 'Tianditu Imagery · 不可用', 'Tianditu Vector · 不可用', 'Fixture Basemap',
+      'Esri World Imagery', 'OpenStreetMap Standard', 'Tianditu Imagery · 不可用', 'Tianditu Vector · 不可用', '高德电子地图', 'Fixture Basemap',
     ])
     assert.equal(await baseSelect.inputValue(), 'fixture-basemap')
     await closeImageryDialog(page, baseDialog)

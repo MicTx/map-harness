@@ -2,9 +2,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 16px;
   padding: 16px 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .title {
@@ -12,9 +17,14 @@
   line-height: 20px;
 }
 
-.description {
+.description,
+.error {
   margin-top: 4px;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
+}
+
+.error {
+  color: var(--dsw-alias-state-error-primary);
 }
