@@ -16,7 +16,9 @@ export type MapSessionActionProps = PropsRuntime<'conversation.session.header.ut
  */
 export function MapSessionAction({ sessionId, binding, useSession, t }: MapSessionActionProps): ReactNode {
   const blank = useSession(snapshot => snapshot.blank)
-  useEffect(() => { if (!blank) binding.ensure(sessionId) }, [binding, sessionId, blank])
+  useEffect(() => {
+    if (!blank || window.matchMedia('(min-width: 768px)').matches) binding.ensure(sessionId)
+  }, [binding, sessionId, blank])
   return <button
     type="button"
     data-map-session-action={sessionId}

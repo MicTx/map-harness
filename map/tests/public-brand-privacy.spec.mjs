@@ -32,6 +32,7 @@ function fixture(t) {
 test('the Shiki Log grammar can ship while source maps and other log paths stay private', () => {
   const chunk = 'packages/client/ui-primitives/lib/client.log.js'
   assert.equal(isPrivate(chunk), false)
+  assert.equal(isPrivate('map/spatial-context/tests/flagship-runner.mjs'), true)
   assert.equal(isPrivate(`${chunk}.map`), true)
   assert.equal(isPrivate(`${chunk}.gz`), true)
   assert.equal(isPrivate('packages/client/ui-primitives/lib/host.log'), true)

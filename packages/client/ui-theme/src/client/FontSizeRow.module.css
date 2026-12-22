@@ -166,3 +166,15 @@
 .expander[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
+
+@media (pointer: coarse) {
+  .row { flex-wrap: wrap; }
+  .row .rowText { flex: 1 1 120px; padding-inline-end: 0; }
+  .control { margin-inline-start: auto; }
+  .stepper { height: 44px; padding-inline-start: 12px; gap: 8px; }
+  .arrows { position: static; flex-direction: row; opacity: 1; }
+  .arrow, .expander { width: 44px; height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .expander svg { transition: none; }
+}

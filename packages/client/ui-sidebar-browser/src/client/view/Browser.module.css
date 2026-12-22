@@ -41,6 +41,15 @@
   }
 }
 
+.tool:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.tool:active:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
 .tool:disabled {
   color: var(--dsw-alias-label-quaternary);
   cursor: default;
@@ -217,6 +226,7 @@
 
 .failure {
   flex: 0 0 auto;
+  overflow-wrap: anywhere;
   padding: 6px 12px;
   color: var(--dsw-alias-state-error-primary);
   font: var(--dsw-font-xxxs-11);
@@ -246,4 +256,37 @@
 .titleIcon {
   flex: 0 0 auto;
   margin-right: 4px;
+}
+
+@media (pointer: coarse) {
+  .toolbar {
+    height: auto;
+    flex-wrap: wrap;
+  }
+
+  .addressBox {
+    flex-basis: 120px;
+  }
+
+  .tool,
+  .address {
+    min-height: 44px;
+  }
+
+  .tool {
+    width: 44px;
+  }
+
+  .address {
+    padding-inline-end: 48px;
+    font-size: 16px;
+  }
+
+  .addressChanged {
+    top: 14px;
+  }
+
+  .restore button {
+    min-height: 44px;
+  }
 }

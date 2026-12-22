@@ -109,3 +109,9 @@
 .blank {
   height: 28px;
 }
+
+@media (pointer: coarse) {
+  .calendar { width: min(336px, calc(100vw - 24px)); }
+  .nav { width: 44px; height: 44px; }
+  .cell, .blank { height: 44px; }
+}

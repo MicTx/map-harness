@@ -202,17 +202,18 @@ export function Tooltip({ label, shortcutKeys, side = 'right', align = 'center',
     triggers.current = { hover: false, focus: false }
     withdraw()
   }, [cancelShow, withdraw])
-  useDismissOnOutsidePointer(anchor, openOnClick && visible, dismiss, bubble)
+  useDismissOnOutsidePointer(anchor, visible && !suppressed, dismiss, bubble)
   useEffect(() => {
-    if (!openOnClick || !visible) return
+    if (!visible || suppressed) return
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented) return
       if (event.key !== 'Escape' && event.key !== 'Tab') return
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation() }
+      if (openOnClick && event.key === 'Escape') { event.preventDefault(); event.stopPropagation() }
       dismiss()
     }
     document.addEventListener('keydown', onKeyDown, true)
     return () => { document.removeEventListener('keydown', onKeyDown, true) }
-  }, [dismiss, openOnClick, visible])
+  }, [dismiss, openOnClick, visible, suppressed])
 
   const content = visible && !suppressed && (
     <span

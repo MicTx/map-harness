@@ -156,8 +156,8 @@ describe.skipIf(webSnapshotMode() === 'record').each([
         ? surface.getByRole('menu', { name: '模型', exact: true })
         : surface.getByRole('listbox')
       const search = entry === 'button'
-        ? page.getByRole('searchbox', { name: '搜索模型…', exact: true })
-        : page.getByRole('textbox', { name: '筛选选项', exact: true })
+        ? surface.getByRole('searchbox', { name: '搜索模型…', exact: true })
+        : surface.getByRole('combobox', { name: '筛选选项', exact: true, expanded: true })
       const open = async (): Promise<void> => {
         if (entry === 'button') {
           await page.getByRole('button', { name: /^选择模型/ }).click()
@@ -167,6 +167,7 @@ describe.skipIf(webSnapshotMode() === 'record').each([
           await page.getByRole('option', { name: /^模型/ }).click()
         }
         await expect.poll(() => readGroups(viewport)).toEqual(EXPECTED_GROUPS)
+        expect(await search.getAttribute('aria-controls')).toBe(await viewport.evaluate(node => node.id))
         await expect.poll(() => search.evaluate(node => node === node.ownerDocument.activeElement)).toBe(true)
         await assertNoRectReads(page)
         await page.mouse.move(0, 0)
@@ -229,6 +230,7 @@ describe.skipIf(webSnapshotMode() === 'record').each([
             const expected = (before + (key === 'ArrowDown' ? 1 : -1) + 30) % 30
             await expect.poll(() => rows.evaluateAll(nodes => nodes.findIndex(node =>
               node.hasAttribute('data-highlighted') || node.getAttribute('aria-selected') === 'true'))).toBe(expected)
+            expect(await search.getAttribute('aria-activedescendant')).toBe(await rows.nth(expected).evaluate(node => node.id))
             await frames(page)
             await expect.poll(() => viewport.evaluate((node) => {
               const groups = [...node.querySelectorAll<HTMLElement>(':scope > [data-menu-group]')]

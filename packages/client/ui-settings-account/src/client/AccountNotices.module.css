@@ -1,2 +1,6 @@
 /* Matches the signed-in launcher inset so the card edges align with the account row. */
-.root { margin-inline: 2px; }
+.root {
+  min-width: 0;
+  margin-inline: 2px;
+  overflow-wrap: anywhere;
+}

@@ -4,8 +4,8 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-sm);
@@ -15,7 +15,8 @@
 }
 
 .download:focus-visible {
-  background: var(--dsw-alias-interactive-bg-hover);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 @media (hover: hover) {
@@ -26,4 +27,15 @@
 
 .download:disabled {
   cursor: progress;
+}
+
+.download:active:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (pointer: coarse) {
+  .download {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

@@ -7,7 +7,7 @@
    the pane at its top so every capsule stays reachable. The block padding
    keeps a scrolled-to-end capsule's focus ring off the pane's edge. */
 .guide {
-  --dsl-guide-entry-radius: var(--dsw-radius-xl);
+  --dsl-guide-entry-radius: var(--dsw-radius-md);
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -65,6 +65,15 @@
   .entry:hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
+}
+
+.entry:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.entry:active {
+  background: var(--dsw-alias-interactive-bg-active);
 }
 
 /* A fixed 26px box — the described glyph's size — so an entry's glyph sits

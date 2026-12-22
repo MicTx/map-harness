@@ -223,15 +223,16 @@ describe('AskQuestionRow', () => {
     expect(screen.queryByRole('button', { name: PILL.review })).toBeNull()
   })
 
-  it('keyboard activation of the pill leaves the row disclosure closed', () => {
-    // The pill is a button inside the row's own button: without the keydown
-    // guard, one Enter would both reopen the panel and expand the record.
+  it('offers the panel action separately from the transcript disclosure', () => {
     const revealPanel = vi.fn(() => true)
     render(<AskQuestionRow {...rowProps(
       resultNode(READABLE_ARGS, PENDING_RESULT),
       { answerable: ['c1'], revealPanel },
     )} />)
-    fireEvent.keyDown(screen.getByRole('button', { name: PILL.reopen }), { key: 'Enter' })
+    const action = screen.getByRole('button', { name: PILL.reopen })
+    expect(action.closest('[data-disclosure-row]')).toBeNull()
+    fireEvent.click(action)
+    expect(revealPanel).toHaveBeenCalledWith('c1')
     expect(screen.getByRole('button', { expanded: false })).toBeTruthy()
   })
 

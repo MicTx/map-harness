@@ -33,7 +33,7 @@ Each durable `/goal` run projects as a right-aligned user-style bubble labeled `
 
 ### Failures
 
-A rejected mutation surfaces the Remote error inline on the strip; loading, absent, completed, and successfully cleared goals render nothing.
+A rejected mutation surfaces the Remote error on a separate line below the goal controls; loading, absent, completed, and successfully cleared goals render nothing.
 
 -----
 

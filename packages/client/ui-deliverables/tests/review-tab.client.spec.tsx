@@ -250,6 +250,8 @@ describe('ReviewTab', () => {
     expect(side('right').map(line => line.textContent)).toEqual(['1a', '2B', '3c', '4d', '11y', ''])
     // The two sides scroll together on both axes, whichever side the reader drags.
     const [left, right] = ['left', 'right'].map(name => view.container.querySelector(`[data-diff-side="${name}"]`) as HTMLDivElement)
+    expect(view.getByRole('region', { name: en['diff.before'] }).tabIndex).toBe(0)
+    expect(view.getByRole('region', { name: en['diff.after'] }).tabIndex).toBe(0)
     fireEvent.scroll(left!, { target: { scrollLeft: 40, scrollTop: 66 } })
     expect([right!.scrollLeft, right!.scrollTop]).toEqual([40, 66])
     fireEvent.scroll(right!, { target: { scrollLeft: 15 } })
@@ -271,6 +273,7 @@ describe('ReviewTab', () => {
     fireEvent.click(view.getByRole('button', { name: en['review.wrapAria'] }))
     expect(view.container.querySelector('[data-review-view]')?.hasAttribute('data-review-wrap')).toBe(true)
     expect(view.container.querySelectorAll('[data-diff-side]')).toHaveLength(0)
+    expect(view.getByRole('region', { name: en['diff.changes'] }).tabIndex).toBe(0)
     const rows = [...view.container.querySelectorAll('[data-diff-line]')]
     expect(rows.map(row => row.getAttribute('data-diff-line'))).toEqual(['context', 'del', 'add', 'context', 'del', 'del'])
     expect(rows[1]?.textContent).toBe('2b2B')

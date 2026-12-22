@@ -24,10 +24,18 @@
 
   .file:hover .description:not([role='status']) .previewHint { display: inline; }
 }
-.toggle { align-self: center; display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 1px 11px; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; font: inherit; font-size: 12px; line-height: 18px; }
+.toggle { min-height: 28px; align-self: center; display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 1px 11px; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; font: inherit; font-size: 12px; line-height: 18px; }
 @media (hover: hover) {
   .toggle:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 .toggle svg { flex: none; width: 14px; height: 14px; }
 @container (max-width: 620px) { .presented { grid-template-columns: minmax(0, 1fr); } }
 .actions { display: inline-flex; flex: none; gap: 4px; align-items: center; pointer-events: auto; }
+
+.toggle:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  .file { transition: none; }
+}
+@media (pointer: coarse) {
+  .toggle { min-height: 44px; }
+}

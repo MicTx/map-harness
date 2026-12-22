@@ -4,6 +4,7 @@ import type { UserTextNodeProps } from '@deepseek-ai/dsh-client-ui-conversation/
 import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { Button, Modal, ReferenceChip, UserTextRun } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { NS } from './locales.ts'
+import css from './FileReference.module.css'
 import type { PathPresence } from './path-presence.ts'
 import type {} from './user-text-rules.ts'
 
@@ -67,10 +68,11 @@ export function FileReference({
       onClose={close}
       closeLabel={t('fileOpen.close')}
       title={t('fileOpen.title')}
+      className={css.dialog}
       description={t('fileOpen.failed', { path })}
       footer={<>
-        <Button variant="outline" onClick={close}>{t('fileOpen.close')}</Button>
-        <Button variant="primary" onClick={open}>{t('fileOpen.retry')}</Button>
+        <Button variant="outline" className={css.action} onClick={close}>{t('fileOpen.close')}</Button>
+        <Button variant="primary" className={css.action} onClick={open}>{t('fileOpen.retry')}</Button>
       </>}
     />}
   </>

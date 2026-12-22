@@ -102,6 +102,7 @@ describe('SettingsSecretField', () => {
       />,
     )
     const input = screen.getByLabelText('API key')
+    expect(input.getAttribute('aria-describedby')).toBe(screen.getByText(secret.hint).id)
 
     fireEvent.change(input, { target: { value: 'ds-secret' } })
 

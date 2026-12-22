@@ -1015,9 +1015,7 @@
   text-align: center;
 }
 
-/* The pill replaces the native field chrome: no spin buttons, no hover fill of
-   its own, and no focus ring — the caret and the revealed arrows mark focus,
-   as in the settings stepper. */
+/* The pill replaces the native field chrome: no spin buttons, the pill owns the focus ring. */
 .ruleIntervalInput::-webkit-outer-spin-button,
 .ruleIntervalInput::-webkit-inner-spin-button {
   margin: 0;
@@ -1028,6 +1026,11 @@
   .ruleIntervalInput:not(:disabled):hover {
     background: transparent;
   }
+}
+
+.ruleIntervalStepper:focus-within {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
 }
 
 .ruleRows .ruleIntervalInput:focus-visible {
@@ -1359,6 +1362,7 @@
 
 .confirmDialog > :last-child {
   flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .deleteButton {
@@ -1441,11 +1445,29 @@
   }
 }
 
+/* Keep the ring inside the horizontally scrolling tab strip. */
+.detailTabs .detailTab:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .searchField, .ruleValueFace, .ruleInput, .instruction { transition: none; }
+}
+
 /* Touch devices take a 16px step on this page's text fields: iOS Safari zooms
    the visual viewport for a focused field under that size and leaves the page
    pannable after the keyboard closes, so the compact 13-14px steps above read
    as a page wider than the screen. A fine pointer keeps those steps. */
 @media (pointer: coarse) {
+  .detailActions .detailIconButton { width: 44px; height: 44px; }
+  .tabBody > .detail .detailTabsBar { height: 44px; min-height: 44px; }
+  .detailTabs .detailTab, .tabBody > .detail .detailTab { padding-block: 14px; }
+  .ruleIntervalStepper { height: 52px; }
+  .ruleIntervalArrows { right: 2px; opacity: 1; }
+  .ruleIntervalArrow { width: 32px; height: 24px; }
+  .ruleIntervalInput { padding-inline: 36px; width: calc(var(--interval-digits, 1) * 1ch + 72px); }
+
   .searchField input,
   .editorField input,
   .instruction,

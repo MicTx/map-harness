@@ -370,3 +370,70 @@ test('aoiLine handles an 80,000-vertex AOI ring without stack overflow and rende
   assert.match(empty.text, /AOI: 空环 外接框=空/)
   assert.doesNotMatch(empty.text, /Infinity/)
 })
+
+test('a same-envelope AOI edit changes the spatial input even with no new tool event', () => {
+  const frame = frameOf()
+  const rectangle = [[0, 0], [2, 0], [2, 2], [0, 2]]
+  const notch = [[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]]
+  const area = (ring, mapRevision) => inputsOf(frame, { mapRevision, mapAoi: { name: '社区', ring } })
+  const first = composeSnapshot(area(rectangle, 1))
+  const history = [seen(first.text)]
+  assert.equal(composeSnapshot(area(structuredClone(rectangle), 2), history), undefined)
+  const changed = composeSnapshot(area(notch, 2), history)
+  assert.equal(changed?.kind, 'increment')
+  assert.match(changed.text, /AOI: 社区 .*边界标识=[a-f0-9]{16}/u)
+  assert.equal(changed.bytes, Buffer.byteLength(changed.text))
+  history.push(seen(changed.text, 4))
+  assert.equal(composeSnapshot(area(notch, 3), history), undefined)
+  assert.match(composeSnapshot(area(rectangle, 4), history).text, /AOI: 社区/u)
+})
+
+test('availability changes alone update a retained resource beyond the displayed eight', () => {
+  const resources = Array.from({ length: 9 }, (_, i) => ({
+    ref: 'res-' + String(i).padStart(24, '0') + '@v1', contentDigest: 'abcd'.repeat(8),
+    schemaDigest: 'dead'.repeat(8), nativeCrs: 'EPSG:4326', featureCount: 1, authorization: 'local', presentedAt: 1,
+  }))
+  const frame = frameOf({ resources })
+  const state = value => inputsOf(frame, { refAvailability: ref => ref === resources[0].ref ? value : 'available' })
+  const history = [seen(composeSnapshot(state('available')).text)]
+  for (const [value, marker] of [['revoked', '已撤权'], ['unknown', '待核实'], ['recalled', '已召回'], ['available', '无异常']]) {
+    const change = composeSnapshot(state(value), history)
+    assert.equal(change?.kind, 'increment')
+    assert.ok(change.text.includes(marker))
+    if (value !== 'available') assert.ok(change.text.includes(resources[0].ref))
+    history.push(seen(change.text, 3 + history.length))
+    assert.equal(composeSnapshot(state(value), history), undefined)
+  }
+})
+
+test('an external artifact replacement on a clipped layer changes the bounded layer list', () => {
+  const frame = frameOf()
+  const layers = Array.from({ length: 9 }, (_, i) => ({ id: String(i), name: '站点', visible: true }))
+  const input = ref => inputsOf(frame, {
+    mapLayerCount: layers.length,
+    mapLayers: [...layers.slice(0, 8), { ...layers[8], dataRef: { ref, digest: 'same-content' } }],
+  })
+  const history = [seen(composeSnapshot(input('a@v1')).text)]
+  assert.equal(composeSnapshot(input('a@v1'), history), undefined)
+  const update = composeSnapshot(input('a@v2'), history)
+  assert.match(update.text, /另有 1 层未列出.*图层数据标识=[a-f0-9]{16}/u)
+})
+
+test('inline display identity is independent of layer name and visibility', () => {
+  const frame = frameOf()
+  const input = displayDigest => inputsOf(frame, {
+    mapLayers: [{ id: 'id', name: '设施', visible: true, displayDigest }],
+  })
+  const history = [seen(composeSnapshot(input('a')).text)]
+  assert.equal(composeSnapshot(input('a'), history), undefined)
+  assert.match(composeSnapshot(input('b'), history).text, /图层数据标识=/u)
+})
+
+test('AOI change detection includes the last partial hash chunk', () => {
+  const frame = frameOf()
+  const input = lon => inputsOf(frame, {
+    mapAoi: { ring: [...Array.from({ length: 256 }, (_, i) => [i / 256, 0]), [lon, 1]] },
+  })
+  const history = [seen(composeSnapshot(input(0.25)).text)]
+  assert.match(composeSnapshot(input(0.5), history).text, /边界标识=/u)
+})

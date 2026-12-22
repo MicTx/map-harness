@@ -12,7 +12,7 @@
  * above the composer.
  */
 import { MenuGroup, MenuSurface, observeStickyMenuGroups } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { Fragment, useCallback, useEffect, useMemo, useRef } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef } from 'react'
 import { useSyncExternalStore } from 'react'
 import clsx from 'clsx'
 import { IconCheckOutlineRegular, isMobileDevice, RiskConfirmation, useAnchoredMaxHeight } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -48,6 +48,7 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
   const cardRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
+  const listboxId = useId()
   const rows = useMemo(() => filterOptions(state.options, state.search),
     [state.options, state.search])
   const groups = useMemo(() => groupOptions(rows), [rows])
@@ -59,14 +60,15 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
   // The card is bottom-anchored above the composer; clamp the design cap to
   // the space above it, re-measured on every store update.
   const maxHeight = useAnchoredMaxHeight(cardRef, MAX_HEIGHT, state)
-  const active = state.open ? state.active : null
+  const active = state.open && state.status === 'ready' && rows[state.active] !== undefined ? state.active : null
+  const activeOptionId = active === null ? undefined : `${listboxId}-${active}`
 
   // The search input keeps focus while arrows move a virtual highlight, so
   // the browser never scrolls the active row into view — do it here.
   useEffect(() => {
-    if (active === null) return
-    cardRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
-  }, [active, rows, state.confirming])
+    if (activeOptionId === undefined) return
+    document.getElementById(activeOptionId)?.scrollIntoView({ block: 'nearest' })
+  }, [activeOptionId, rows, state.confirming])
 
   // Any outside pointer interaction dismisses —
   // capture phase so a click landing anywhere else (textarea included)
@@ -94,14 +96,13 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
     // its native caret movement.
     switch (ev.key) {
       case 'ArrowDown':
-        ev.preventDefault()
-        popup.move(1)
-        return
       case 'ArrowUp':
+        if (ev.target !== searchRef.current) return
         ev.preventDefault()
-        popup.move(-1)
+        popup.move(ev.key === 'ArrowDown' ? 1 : -1)
         return
       case 'Enter':
+        if (ev.target !== searchRef.current) return
         ev.preventDefault()
         void popup.select(state.active)
         return
@@ -113,6 +114,7 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
         // With nothing to settle — still loading, failed, or filtered empty —
         // the keystroke stays the browser's, which is how the error strip's
         // retry button remains reachable.
+        if (ev.target !== searchRef.current || state.error !== null) return
         if (!ev.shiftKey && (state.status !== 'ready' || rows.length === 0)) return
         ev.preventDefault()
         if (ev.shiftKey) popup.dismiss({ focusComposer: true })
@@ -124,7 +126,7 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
         return
       default:
     }
-  }, [popup, rows.length, state.active, state.status])
+  }, [popup, rows.length, state.active, state.status, state.error])
   const acknowledgeRisk = useCallback((value: boolean) => { popup.acknowledge(value) }, [popup])
   const cancelRisk = useCallback(() => { popup.cancelConfirmation() }, [popup])
   const confirmRisk = useCallback(() => { void popup.confirm() }, [popup])
@@ -139,19 +141,21 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
   const renderOption = (option: SelectOption, index: number) => (
     <div
       key={option.id}
+      id={`${listboxId}-${index}`}
       role="option"
       aria-selected={index === state.active}
-      aria-label={option.badge === undefined ? undefined : `${option.label} ${option.badge}`}
+      aria-current={option.active || undefined}
+      aria-disabled={state.submitting || undefined}
       className={clsx(css.row, index === state.active && css.rowActive)}
       onClick={() => { void popup.select(index) }}
-      onMouseEnter={() => { popup.highlight(index) }}
+      onPointerEnter={(event) => { if (event.pointerType === 'mouse') popup.highlight(index) }}
     >
       <span className={css.label}>
-        <span className={css.labelText}>{option.label}</span>
-        {option.badge !== undefined && <sup className={css.badge}>{option.badge}</sup>}
+        <span>{option.label}</span>
+        {option.badge !== undefined && <> <sup className={css.badge}>{option.badge}</sup></>}
       </span>
       {option.detail !== undefined && <span className={css.detail}>{option.detail}</span>}
-      {option.active === true && <span className={css.check}><IconCheckOutlineRegular /></span>}
+      {option.active === true && <span className={css.check} aria-hidden="true"><IconCheckOutlineRegular /></span>}
     </div>
   )
   let optionIndex = 0
@@ -169,6 +173,11 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
             ref={searchRef}
             className={css.search}
             type="text"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={state.status === 'ready'}
+            aria-controls={state.status === 'ready' ? listboxId : undefined}
+            aria-activedescendant={activeOptionId}
             placeholder={state.searchLabels?.placeholder ?? t('search.placeholder')}
             aria-label={t('search.aria')}
             value={state.search}
@@ -177,17 +186,20 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
           />
           {state.error !== null && (
             <div className={css.error} role="alert">
-              <span className={css.errorText}>{state.error}</span>
+              <span className={css.errorText} tabIndex={0}>{state.error}</span>
               {state.status === 'failed' && (
-                <button type="button" className={css.retry} onClick={() => { popup.retry() }}>{t('retry')}</button>
+                <button type="button" className={css.retry} onClick={(event) => {
+                  if (event.detail === 0) searchRef.current?.focus()
+                  popup.retry()
+                }}>{t('retry')}</button>
               )}
             </div>
           )}
-          {state.status === 'pending' && <div className={css.status}>{t('status.loading')}</div>}
-          {state.submitting && <div className={css.status}>{t('status.applying')}</div>}
-          {state.status === 'ready' && rows.length === 0 && <div className={css.status}>{emptyLabel}</div>}
+          {state.status === 'pending' && <div className={css.status} role="status">{t('status.loading')}</div>}
+          {state.submitting && <div className={css.status} role="status">{t('status.applying')}</div>}
+          {state.status === 'ready' && rows.length === 0 && <div className={css.status} role="status">{emptyLabel}</div>}
           {state.status === 'ready' && (
-            <div ref={viewportRef} role="listbox" aria-label={t('listbox.aria', { command: String(state.command) })} className={css.viewport}>
+            <div ref={viewportRef} id={listboxId} role="listbox" aria-label={t('listbox.aria', { command: String(state.command) })} className={css.viewport}>
               {groups.map(({ group, rows: groupRows }) => group === undefined
                 ? <Fragment key="ungrouped">{groupRows.map(option => renderOption(option, optionIndex++))}</Fragment>
                 : <MenuGroup key={`group:${group.name}`} label={group.label}>

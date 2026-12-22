@@ -215,10 +215,16 @@ function ProjectRow({
       data-row-key={`workspace:${group.key}`}
       role="treeitem"
       aria-expanded={row.expanded}
+      tabIndex={0}
       onClick={onToggle}
       {...getTriggerProps(workspaceMenuTarget === undefined
         ? undefined
-        : { kind: 'workspace', value: { ...workspaceMenuTarget, displayTitle: label } }, undefined, menuOpener)}
+        : { kind: 'workspace', value: { ...workspaceMenuTarget, displayTitle: label } }, { onKeyDown: (event) => {
+        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
+        if (event.repeat || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+        event.preventDefault()
+        onToggle()
+      } }, menuOpener)}
       draggable={drag !== undefined}
       onDragStart={drag === undefined
         ? undefined

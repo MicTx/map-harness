@@ -33,7 +33,7 @@ export function PlanPreview({ useTabInfo, useResource, t }: PlanPreviewProps) {
     </div>
   )
   return (
-    <section className={css.preview} data-plan-preview={'callId' in plan ? plan.callId : tab.tab.navigation.address} aria-label={plan.title}>
+    <section tabIndex={0} className={css.preview} data-plan-preview={'callId' in plan ? plan.callId : tab.tab.navigation.address} aria-label={plan.title}>
       <div className={css.document}><MarkdownText text={plan.markdown} labels={labels} /></div>
     </section>
   )

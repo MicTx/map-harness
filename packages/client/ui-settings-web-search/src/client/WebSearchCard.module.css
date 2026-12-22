@@ -51,11 +51,6 @@
   cursor: pointer;
 }
 
-.selector:focus-visible {
-  outline: none;
-  border-color: var(--dsw-alias-state-business-primary);
-}
-
 .selector:disabled {
   color: var(--dsw-alias-label-tertiary);
   cursor: default;
@@ -76,7 +71,6 @@
 
 .chevron {
   flex: none;
-  color: var(--dsw-alias-label-tertiary);
 }
 
 /* The gray panel holding a section's settings below its provider menu. */
@@ -125,14 +119,15 @@
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .notice {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
+  flex-wrap: wrap;
   font-size: 12px;
   line-height: 1.5;
   color: var(--dsw-alias-state-error-primary);
@@ -146,5 +141,30 @@
 @media (hover: hover) {
   .link:hover {
     text-decoration: underline;
+  }
+}
+
+.page {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.page input:focus-visible,
+.page button:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .page input,
+  .page button {
+    min-width: 44px;
+    min-height: 44px;
   }
 }

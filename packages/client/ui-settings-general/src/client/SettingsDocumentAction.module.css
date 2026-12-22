@@ -1,16 +1,30 @@
 .action {
   display: flex;
+  flex-wrap: wrap;
   min-width: 0;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
 }
 
+.action > button {
+  max-width: 100%;
+  height: auto;
+  min-height: 28px;
+  padding-block: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .error {
-  max-width: 180px;
-  overflow: hidden;
   color: var(--dsw-alias-state-error-primary);
   font-size: 12px;
   line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .action > button {
+    min-height: 44px;
+  }
 }

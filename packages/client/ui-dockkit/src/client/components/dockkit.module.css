@@ -518,15 +518,15 @@
     background: var(--dsw-alias-interactive-bg-hover);
   }
 
-  .tab:hover {
+  .tab:not(.tabActive):hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }
 
-/* The active chip is the filled tab, in the tag fill; the rest are bare text. */
+/* The active tab keeps its selection fill while hovered. */
 .tabActive {
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-markdown-tag);
+  background: var(--dsw-alias-interactive-bg-active);
 }
 
 /* A pane's lone unclosable chip is a label, not a choice: no tab, no
@@ -902,5 +902,46 @@
 
   .floatResize:hover::after {
     border-color: var(--dsw-alias-label-tertiary);
+  }
+}
+
+.tab:focus-visible,
+.tabClose:focus-visible,
+.addTab:focus-visible,
+.iconButton:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .tabStrip,
+  .tab,
+  .addTab,
+  .iconButton {
+    height: 44px;
+  }
+
+  .addTab,
+  .iconButton {
+    min-width: 44px;
+  }
+
+  .tabClose {
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+  }
+
+  .tab:not(.floatTitle, .tabQuiet):focus-within .tabTitle,
+  .tabActive:not(.tabQuiet) .tabTitle {
+    mask-image: none;
+    margin-inline-end: 34px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stripTabs {
+    scroll-behavior: auto;
   }
 }

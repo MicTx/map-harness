@@ -323,6 +323,7 @@ function CatalogRows({
           closeCatalog()
         }
         const handleKey = (event: KeyboardEvent<HTMLDivElement>): void => {
+          if (event.target !== event.currentTarget) return
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault()
             event.stopPropagation()
@@ -334,6 +335,12 @@ function CatalogRows({
             event.preventDefault()
             event.stopPropagation()
             toggleBranch(entry.id)
+          } else if (event.key === 'ArrowRight' && isExpanded) {
+            event.preventDefault()
+            event.currentTarget.parentElement?.querySelector<HTMLElement>(':scope > [role="group"] > * > [role="treeitem"]:not([aria-disabled="true"])')?.focus()
+          } else if (event.key === 'ArrowLeft' && level > 1) {
+            event.preventDefault()
+            event.currentTarget.closest('[role="group"]')?.parentElement?.querySelector<HTMLElement>('[role="treeitem"]')?.focus()
           }
         }
         const toggle = (event: MouseEvent<HTMLButtonElement>): void => {

@@ -205,3 +205,13 @@
   font: var(--dsl-terminal-font);
   color: var(--dsw-alias-label-tertiary);
 }
+
+.expand:focus-visible, .copyButton:focus-visible {
+  color: var(--dsw-alias-label-primary);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .expand, .copyButton { min-height: 44px; }
+}

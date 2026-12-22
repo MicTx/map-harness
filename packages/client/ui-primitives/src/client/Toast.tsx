@@ -39,7 +39,7 @@ const FADE_MS = 1000
  * @param props.holdMs - full-opacity hold before the fade; defaults to 3000.
  * @param props.anchor - optional element whose horizontal center the banner
  * follows (e.g. the composer card, so the banner centers over the chat column
- * rather than the whole window); omitted, it centers on the viewport.
+ * rather than the whole window), limited by the viewport margins. Omitted, it centers on the viewport.
  * @param props.onDone - called once the fade completes; unmount the toast here.
  * @returns the floating banner.
  */
@@ -63,7 +63,7 @@ export function Toast({ text, icon, tone, anchor, holdMs = HOLD_MS, actions, onD
   // scope.
   const [left, setLeft] = useState<number | null>(null)
   useLayoutEffect(() => {
-    if (anchor == null) return
+    if (anchor == null) { setLeft(null); return }
     const measure = (): void => {
       const rect = anchor.getBoundingClientRect()
       setLeft(rect.left + rect.width / 2)
@@ -77,7 +77,7 @@ export function Toast({ text, icon, tone, anchor, holdMs = HOLD_MS, actions, onD
       className={css.toast}
       role="alert"
       style={{
-        ...left === null ? {} : { left },
+        '--dsh-toast-center': left === null ? undefined : `${left}px`,
         '--dsh-toast-hold': `${String(holdMs)}ms`,
       } as CSSProperties}
     >

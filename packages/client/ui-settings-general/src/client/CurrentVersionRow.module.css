@@ -1,7 +1,24 @@
-.row {
+.row,
+.unlock {
   padding: 16px 0;
   color: var(--dsw-alias-label-primary);
   font-size: 14px;
   line-height: 22px;
   overflow-wrap: anywhere;
+}
+
+.unlock {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.unlock:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }

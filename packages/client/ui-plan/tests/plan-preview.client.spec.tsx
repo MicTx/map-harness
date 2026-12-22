@@ -290,6 +290,10 @@ describe('plan entry points and document', () => {
     }
     const view = render(<PlanPreview {...props as unknown as Parameters<typeof PlanPreview>[0]} />)
     expect(screen.getByRole('heading', { name: plan.title })).toBeTruthy()
+    const preview = screen.getByRole('region', { name: plan.title })
+    expect(preview.tabIndex).toBe(0)
+    preview.focus()
+    expect(document.activeElement).toBe(preview)
     expect(screen.getByText('Implement')).toBeTruthy()
     view.rerender(<PlanTitle {...props as unknown as Parameters<typeof PlanTitle>[0]} />)
     expect(screen.getByText(plan.title)).toBeTruthy()

@@ -141,7 +141,7 @@ function MenuEntryRow({ entry, reserveIcon, selected, selection, submenu, onSele
 
 /**
  * Render an anchored dropdown menu. While the list is open its keys mirror the
- * composer's: Tab settles the focused row — from the trigger, Tab enters the
+ * composer's: Tab dismisses destructive rows and settles other focused rows — from the trigger, Tab enters the
  * list instead — and Escape or Shift+Tab close it and return focus to the
  * anchor's first button, and selecting a row does the same — the rows unmount
  * with the list. Only a keyboard on the trigger or inside the list is
@@ -484,7 +484,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
         if (insideList && !inSearch && !onClearSearch) {
           if (focused instanceof Element && focused.getAttribute('role') === 'menuitem') {
             e.preventDefault()
-            if (focused.getAttribute('aria-disabled') === 'true') {
+            if (focused.getAttribute('aria-disabled') === 'true' || focused.hasAttribute('data-menu-danger')) {
               onClose()
               refocusAnchor(true)
               return

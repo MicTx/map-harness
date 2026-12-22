@@ -97,6 +97,7 @@
 /* Announced, not applied: the reader keeps the text they are looking at. */
 .changed {
   display: flex;
+  flex-wrap: wrap;
   flex: 0 0 auto;
   gap: 10px;
   align-items: center;
@@ -373,4 +374,28 @@
   font-size: 12px;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.tool:focus-visible,
+.viewerTool:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .header {
+    height: auto;
+    flex-wrap: wrap;
+  }
+
+  .header .path {
+    flex-basis: 100%;
+    margin-top: 6px;
+  }
+
+  .tool,
+  .viewerTool {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

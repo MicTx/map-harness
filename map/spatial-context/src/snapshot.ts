@@ -48,7 +48,15 @@ export interface SnapshotInputs {
   /** Count of map layers, when the map unit is mounted. */
   readonly mapLayerCount: number | undefined
   /** The mounted map's layers with visibility, newest id order. */
-  readonly mapLayers: readonly { readonly id: string; readonly name: string; readonly visible: boolean }[]
+  readonly mapLayers: readonly {
+    readonly id: string
+    readonly name: string
+    readonly visible: boolean
+    readonly dataRef?: { readonly ref: string; readonly digest: string }
+    readonly displayDigest?: string
+    readonly artifactRef?: string
+    readonly resourceRef?: string
+  }[]
   /** The mounted map's current view (the viewport — deliberately distinct from the AOI). */
   readonly mapView: { readonly center: readonly [number, number]; readonly zoom: number; readonly wkid: number } | undefined
   /** The camera the user's browser last settled on (what the user sees), when one was reported. */
@@ -110,7 +118,7 @@ const STOP_LINE_PREFIX = '停止建议:'
  * the stop advisory. Each tracked line is rendered by one helper shared by
  * the baseline and the increment, so equal state yields equal text.
  */
-const TRACKED_LINE_PREFIXES = ['图层清单:', '视觉候选:', '视觉变化候选:', 'AOI:', USER_VIEWPORT_LINE_PREFIX, STOP_LINE_PREFIX] as const
+const TRACKED_LINE_PREFIXES = ['资源访问:', '图层清单:', '视觉候选:', '视觉变化候选:', 'AOI:', USER_VIEWPORT_LINE_PREFIX, STOP_LINE_PREFIX] as const
 
 /**
  * Lookup index for one generation of the committed surface. Digests span
@@ -309,6 +317,8 @@ function composeBaseline(inputs: SnapshotInputs): string {
   lines.push(resources.length === 0
     ? '资源候选: 无（用 catalog_register 登记或 catalog_resolve 解析精确版本）'
     : `资源候选: ${resources.map(resource => resourceCandidateLine(resource, inputs.refAvailability)).join('; ')}`)
+  const access = accessLine(inputs)
+  if (access !== undefined) lines.push(access)
   const evidence = frame.evidence.slice(-MAX_SNAPSHOT_EVIDENCE)
   lines.push(evidence.length === 0
     ? '证据: 尚无已结算记录（unknown/not_applicable/partial/blocked 不会被渲染为成功）'
@@ -325,9 +335,15 @@ function composeBaseline(inputs: SnapshotInputs): string {
 /** Render the tracked layer-list line, clipped at eight layers with an explicit note. */
 function layerListLine(inputs: SnapshotInputs): string {
   const layers = inputs.mapLayers.slice(0, 8)
+  // Use the projection's versions, including clipped layers, without loading GeoJSON.
+  const versions = inputs.mapLayers.flatMap(({ id, dataRef, displayDigest, artifactRef, resourceRef }) => {
+    if (!dataRef && !displayDigest && !artifactRef && !resourceRef) return []
+    return [[id, dataRef?.ref, dataRef?.digest, displayDigest, artifactRef, resourceRef]]
+  })
+  const version = versions.length === 0 ? '' : ` 图层数据标识=${digestOf(JSON.stringify(versions))}`
   return layers.length === 0
     ? '图层清单: 无（用 map_add_layer 加载或 map_draw 绘制）'
-    : `图层清单: ${layers.map(layer => `${layer.id}=${line(layer.name, 40)}(${layer.visible ? '显示' : '隐藏'})`).join(', ')}${inputs.mapLayers.length > 8 ? ` …另有 ${inputs.mapLayers.length - 8} 层未列出` : ''}`
+    : `图层清单: ${layers.map(layer => `${layer.id}=${line(layer.name, 40)}(${layer.visible ? '显示' : '隐藏'})`).join(', ')}${inputs.mapLayers.length > 8 ? ` …另有 ${inputs.mapLayers.length - 8} 层未列出` : ''}${version}`
 }
 
 /** Render the tracked visual-candidate line (newest five). */
@@ -356,13 +372,26 @@ function aoiLine(inputs: SnapshotInputs): string {
   let minLat = Number.POSITIVE_INFINITY
   let maxLon = Number.NEGATIVE_INFINITY
   let maxLat = Number.NEGATIVE_INFINITY
+  // Stream ordered coordinate pairs in bounded chunks during the extent scan.
+  // This change hint is NOT the container's aoiDigest optimistic-write token.
+  const hash = createHash('sha256')
+  const chunk = Buffer.allocUnsafe(Math.min(ring.length, 256) * 16)
+  let offset = 0
   for (const [lon, lat] of ring) {
+    offset = chunk.writeDoubleLE(lon, offset)
+    offset = chunk.writeDoubleLE(lat, offset)
+    if (offset === chunk.length) {
+      hash.update(chunk)
+      offset = 0
+    }
     if (lon < minLon) minLon = lon
     if (lon > maxLon) maxLon = lon
     if (lat < minLat) minLat = lat
     if (lat > maxLat) maxLat = lat
   }
-  return `AOI: ${label} 外接框=[${round(minLon)}, ${round(minLat)}, ${round(maxLon)}, ${round(maxLat)}]（研究区，≠视窗）`
+  if (offset > 0) hash.update(chunk.subarray(0, offset))
+  const boundary = hash.digest('hex').slice(0, 16)
+  return `AOI: ${label} 外接框=[${round(minLon)}, ${round(minLat)}, ${round(maxLon)}, ${round(maxLat)}]（研究区，≠视窗） 边界标识=${boundary}（仅提示变更，精确边界以 map_get_state 为准）`
 }
 
 /** Render one stop advisory. */
@@ -385,6 +414,26 @@ function resourceCandidateLine(
   return availabilitySuffix(resource.ref, refAvailability, `${resource.ref}(${detail})`)
 }
 
+/** Track access separately from discovery: a grant can change without another tool receipt. */
+function accessLine(inputs: SnapshotInputs): string | undefined {
+  const availability = inputs.refAvailability
+  if (availability === undefined || inputs.frame.resources.length === 0) return undefined
+  const exceptions: string[] = []
+  for (const ref of new Set(inputs.frame.resources.map(resource => resource.ref))) {
+    const state = availability(ref)
+    if (state !== 'available') exceptions.push(`${line(ref, 128)}=${ACCESS_LABELS[state]}`)
+  }
+  if (exceptions.length === 0) return '资源访问: 当前候选无异常'
+  return `资源访问: ${exceptions.join('; ')}（依赖这些版本的结果须重新核实）`
+}
+
+const ACCESS_LABELS = {
+  revoked: '已撤权',
+  tombstoned: '已标记不可用',
+  recalled: '已召回',
+  unknown: '待核实',
+} as const
+
 /** Append the unavailable marker for a non-available ref, when gating is active. */
 function availabilitySuffix(
   ref: string,
@@ -393,11 +442,12 @@ function availabilitySuffix(
 ): string {
   if (refAvailability === undefined) return base
   const availability = refAvailability(ref)
-  if (availability === 'available' || availability === 'unknown') return base
+  if (availability === 'available') return base
+  if (availability === 'unknown') return `${base} [访问状态待核实]`
   if (availability === 'recalled') {
     return `${base} [已召回: 后续访问被拒绝；召回不擦除已存在的副本]`
   }
-  const marker = availability === 'revoked' ? '已撤权' : '已标记不可用'
+  const marker = ACCESS_LABELS[availability]
   return `${base} [${marker}: 后续访问被拒绝；已进入日志/报告/客户端的副本不会被远程召回或擦除]`
 }
 
@@ -414,7 +464,9 @@ function composeIncrement(inputs: SnapshotInputs, sinceSeq: number, visible: Vis
   const newResources = frame.resources.filter(resource => resource.presentedAt > sinceSeq).slice(-MAX_SNAPSHOT_RESOURCES)
   const planChanged = frame.plan !== null && frame.plan.sourceSeq > sinceSeq
   const viewportLine = inputs.userViewport === undefined ? undefined : userViewportLineOf(inputs.userViewport)
+  const access = accessLine(inputs)
   const changedLines = [
+    ...(access === undefined || access === visible.lineOf('资源访问:') ? [] : [access]),
     ...(viewportLine === undefined || viewportLine === visible.lineOf(USER_VIEWPORT_LINE_PREFIX) ? [] : [viewportLine]),
     ...(inputs.mapRevision === undefined
       ? []

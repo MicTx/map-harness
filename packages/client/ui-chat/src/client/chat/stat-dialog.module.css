@@ -17,8 +17,8 @@
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   box-shadow: var(--dsw-elevation-prominent);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-label-secondary);
   cursor: default;
   max-height: calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px)));
@@ -81,7 +81,7 @@
   grid-template-columns: minmax(76px, auto) minmax(0, 1fr);
   gap: 6px 16px;
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .details dt,
@@ -93,7 +93,8 @@
 .details dd {
   color: var(--dsw-alias-label-secondary);
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  text-align: end;
+  overflow-wrap: anywhere;
 }
 
 .details .route {
@@ -102,7 +103,7 @@
 
 .reasoning {
   color: var(--dsw-alias-label-tertiary);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 @position-try --dsh-stat-window {

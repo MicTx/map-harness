@@ -13,39 +13,38 @@ const pageStyle = `
 :root{color-scheme:light dark;font-family:var(--dsw-font-family,-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Helvetica,Arial,sans-serif);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;background:light-dark(#fafafa,#171717);color:light-dark(#222,#eee)}
 body{margin:0;min-height:100dvh}
 .page{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:100dvh;padding:max(24px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
-.card{display:flex;flex-direction:column;gap:12px;box-sizing:border-box;min-width:0;width:100%;max-width:360px}
-.methods{display:grid;gap:24px}
-.card:not(:has(.methods)),.methods>*{box-sizing:border-box;min-width:0;padding:24px;border:.5px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:var(--dsw-radius-lg,12px);background:light-dark(#fff,#232324)}
+.card{display:flex;flex-direction:column;gap:8px;box-sizing:border-box;min-width:0;width:100%;max-width:400px}
+.methods{display:grid;gap:16px;margin-top:12px}
+.card:not(:has(.methods)),.methods>*{box-sizing:border-box;min-width:0;padding:clamp(16px,5vw,24px);border:.5px solid var(--dsw-alias-settings-card-stroke,color-mix(in srgb,currentColor 16%,transparent));border-radius:var(--dsw-radius-lg,16px);background:var(--dsw-alias-settings-card-fill,light-dark(#fff,#232324))}
 .card[hidden],.pending[hidden]{display:none}
 body[data-qr-pending]{background:light-dark(#fff,#171717)}
 .pending{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
 .wordmark{font-size:16px;line-height:24px;font-weight:500;letter-spacing:.08em;color:light-dark(#0f1115,#f9fafb)}
-.pending-status{font-size:12px;line-height:18px;color:light-dark(#81858c,#adb2b8)}
+.pending-status{font-size:14px;line-height:21px;color:var(--dsw-alias-label-secondary,light-dark(#61656d,#adb2b8))}
 .spinner{box-sizing:border-box;width:24px;height:24px;border:2px solid light-dark(rgb(0 0 0 / 10%),rgb(255 255 255 / 12%));border-top-color:light-dark(#0f1115,#f9fafb);border-radius:50%;corner-shape:round;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spinner{animation:none}}
-h1{margin:0;font-size:20px;line-height:1.3;font-weight:500}
+h1{margin:0;font-size:22px;line-height:1.3;font-weight:500;overflow-wrap:anywhere}
 p{margin:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 .description,.hint{color:color-mix(in srgb,currentColor 72%,transparent)}
 form{display:flex;flex-direction:column;gap:12px;min-width:0}
 form h2{margin:0;font-size:14px;line-height:1.5;font-weight:500}
 form label{font:inherit;color:inherit}
-input,button{box-sizing:border-box;min-width:0;min-height:44px;padding:8px 12px;font:inherit;font-size:14px;line-height:1.5;border-radius:8px}
-input{width:100%;line-height:22px;color:inherit;background:light-dark(#fafafa,#1b1b1c);border:.5px solid color-mix(in srgb,currentColor 16%,transparent);outline:none}
-input::placeholder{color:var(--dsw-alias-label-caption,light-dark(#adb2b8,#81858c));opacity:1}
-input:focus{border-color:var(--dsw-alias-state-business-primary,light-dark(#4176e6,#7aaaff))}
-input[aria-invalid='true']{border:1px solid light-dark(#ec1313,#f25a5a)}
-.error{font-size:13px;line-height:1.5;color:light-dark(#ec1313,#f25a5a)}
+input,button{box-sizing:border-box;min-width:0;min-height:44px;padding:8px 12px;font:inherit;font-size:14px;line-height:1.5;border-radius:var(--dsw-radius-md,12px)}
+input{width:100%;line-height:22px;color:inherit;background:var(--dsw-alias-bg-module-platform,light-dark(#fafafa,#1b1b1c));border:.5px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 25%,transparent))}
+input::placeholder{color:var(--dsw-alias-label-secondary,light-dark(#61656d,#adb2b8));opacity:1}
+input[aria-invalid='true']{border:1px solid var(--dsw-alias-state-error-primary,light-dark(#b31919,#ff8c8c))}
+.error{font-size:13px;line-height:1.5;color:var(--dsw-alias-state-error-primary,light-dark(#b31919,#ff8c8c))}
 .error:empty{display:none}
-.notice{display:flex;flex-direction:column;gap:8px;padding:12px;border:.5px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:8px;background:light-dark(#f5f5f5,#2a2a2b)}
+.notice{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:12px;border:.5px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:var(--dsw-radius-md,12px);background:light-dark(#f5f5f5,#2a2a2b)}
 .notice[hidden]{display:none}
 .notice[data-state="error"]{color:light-dark(#a10c0c,#ffb3b3);border-color:light-dark(#f5b5b5,#8c3030);background:light-dark(#fff3f3,#381e1e)}
-.notice a{padding:0;font-size:13px}
-button{cursor:pointer;font-weight:500;color:light-dark(#fff,#222);background:light-dark(#222,#eee);border:0}
+.notice a{align-self:flex-start;align-content:center;box-sizing:border-box;min-height:44px;padding:4px 0;font-size:13px}
+button{cursor:pointer;font-weight:500;color:var(--dsw-alias-label-primary-foreground,light-dark(#fff,#222));background:var(--dsw-alias-button-primary-fill,light-dark(#222,#eee));border:0;overflow-wrap:anywhere}
 button:disabled{cursor:wait;opacity:.6}
 a{color:inherit;text-underline-offset:3px;padding:8px 0;font-size:14px;line-height:1.5}
-button:focus-visible,a:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-@media(hover:hover){button:not(:disabled):hover{background:light-dark(#3c3c3d,#d4d4d4)}}
+input:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,light-dark(#2856ad,#91b7ff));outline-offset:2px}
+@media(hover:hover){button:not(:disabled):hover{background:var(--dsw-alias-button-primary-hover,light-dark(#3c3c3d,#d4d4d4))}}
 @media(pointer:coarse){input{font-size:16px;line-height:24px}}
 `
 
@@ -112,6 +111,7 @@ export function enterAuthenticationPage(
       if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
         error.textContent = t.tokenInvalid
         input.setAttribute('aria-invalid', 'true')
+        input.focus()
         return
       }
       const target = new URL(form.action)

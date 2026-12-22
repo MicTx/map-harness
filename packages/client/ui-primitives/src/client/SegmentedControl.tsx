@@ -82,6 +82,7 @@ export function SegmentedControl<Value extends string>({
 }) {
   const list = useRef<HTMLDivElement>(null)
   const selected = options.findIndex(option => option.value === value)
+  const tabStop = options[selected]?.disabled === true ? options.findIndex(option => !option.disabled) : selected
 
   // A walk key reports the next value and the owner re-renders with it; the
   // keyboard then follows the selection so the roving tabindex stays usable.
@@ -96,7 +97,8 @@ export function SegmentedControl<Value extends string>({
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
     if (!isWalkKey(event.key)) return
     event.preventDefault()
-    const target = walk(options, selected, event.key)
+    event.stopPropagation()
+    const target = walk(options, tabStop, event.key)
     if (target !== undefined && target.value !== value) onChange(target.value)
   }
 
@@ -124,7 +126,7 @@ export function SegmentedControl<Value extends string>({
             role="tab"
             aria-selected={active}
             aria-controls={`${id}-${option.value}-panel`}
-            tabIndex={active ? 0 : -1}
+            tabIndex={option === options[tabStop] ? 0 : -1}
             disabled={disabled || option.disabled === true}
             title={option.title}
             className={css.tab}

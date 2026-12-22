@@ -22,7 +22,10 @@
 .tab {
   position: relative;
   justify-content: center;
-  height: 34px;
+  min-width: 0;
+  min-height: 34px;
+  height: auto;
+  overflow-wrap: anywhere;
   padding: 0 12px;
   border-radius: var(--dsw-radius-md);
   font-size: 14px;
@@ -55,7 +58,7 @@
 }
 
 .tabs[data-size='sm'] .tab {
-  height: 30px;
+  min-height: 30px;
 }
 
 .tab:focus-visible {
@@ -68,4 +71,9 @@
   .tab {
     transition: none;
   }
+}
+
+@media (pointer: coarse) {
+  .tabs .tab,
+  .tabs[data-size='sm'] .tab { min-height: 44px; }
 }

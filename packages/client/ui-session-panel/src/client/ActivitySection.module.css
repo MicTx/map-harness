@@ -290,3 +290,16 @@ button.rowBody:focus-visible {
     color: var(--dsw-alias-label-primary);
   }
 }
+
+@media (pointer: coarse) {
+  .rowInteractive,
+  .foldButton {
+    min-height: 44px;
+  }
+
+  .stop,
+  .actions :where(button) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

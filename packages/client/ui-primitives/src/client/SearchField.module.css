@@ -16,6 +16,10 @@
   overflow: hidden;
 }
 
+.field:focus-within {
+  border-block-end-color: var(--dsw-alias-state-business-primary);
+}
+
 .leading,
 .clear {
   flex: none;
@@ -70,5 +74,11 @@
 }
 
 @media (pointer: coarse) {
+  .field { min-height: calc(44px + 3px + 0.5px); }
+  .clear { width: 44px; height: 44px; }
   .input { font-size: 16px; }
+}
+
+.clear:active {
+  background: var(--dsw-alias-interactive-bg-active);
 }

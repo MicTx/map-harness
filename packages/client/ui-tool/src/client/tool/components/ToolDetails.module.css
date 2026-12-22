@@ -1,4 +1,5 @@
 .root {
+  container-type: inline-size;
   margin: 4px 0 4px 4px;
   border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg);
@@ -26,15 +27,17 @@
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
-.root[data-inspect]:not([data-caption]) > .list > .item,
-.root[data-inspect]:not([data-caption]) .empty,
-.root[data-inspect] .caption {
-  padding-inline-end: 88px;
+@media not (pointer: coarse) {
+  .root[data-inspect]:not([data-caption]) > .list > .item,
+  .root[data-inspect]:not([data-caption]) .empty,
+  .root[data-inspect] .caption {
+    padding-inline-end: 88px;
+  }
 }
 
 .caption {
   padding: 10px 14px 6px;
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
 }
 
@@ -80,7 +83,8 @@
   margin-inline-start: auto;
   color: var(--dsw-alias-label-caption);
   font-size: 12px;
-  white-space: nowrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .previous,
@@ -141,7 +145,8 @@
 }
 
 .field dt {
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
 }
 
 .field dd {
@@ -214,7 +219,7 @@
   align-items: center;
   gap: 6px;
   padding: 8px 0 0;
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-secondary);
   list-style: none;
   cursor: pointer;
   overflow-wrap: anywhere;
@@ -253,7 +258,7 @@
   padding: 0;
   border: none;
   background: none;
-  color: inherit;
+  color: var(--dsw-alias-link);
   font: inherit;
   text-align: start;
   overflow-wrap: anywhere;
@@ -264,3 +269,28 @@
   .path:hover { text-decoration: underline; }
 }
 .path:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 3px; }
+
+.unchanged > summary:focus-visible,
+.group > summary:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+  border-radius: var(--dsw-radius-sm);
+}
+
+@media (pointer: coarse) {
+  .unchanged > summary,
+  .group > summary,
+  .path {
+    box-sizing: border-box;
+    min-height: 44px;
+  }
+}
+
+@container (max-width: 320px) {
+  .field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .field + .field { margin-top: 8px; }
+}

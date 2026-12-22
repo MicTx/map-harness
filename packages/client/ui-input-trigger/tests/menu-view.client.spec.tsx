@@ -186,7 +186,7 @@ describe('MenuView', () => {
       'File · README.md',
       'Session · Research',
     ])
-    fireEvent.mouseDown(options[2]!)
+    fireEvent.click(options[2]!)
     expect(onPick).toHaveBeenCalledWith('reference', 2)
   })
 
@@ -205,9 +205,10 @@ describe('MenuView', () => {
     const chevrons = screen.getAllByRole('button', { name: '进入目录' })
     expect(chevrons).toHaveLength(1)
     // The chevron drills; the row body still settles the pick untouched.
-    fireEvent.mouseDown(chevrons[0]!)
+    fireEvent.click(chevrons[0]!)
     expect(onPick).toHaveBeenCalledWith('reference', 0, 'drill')
-    fireEvent.mouseDown(screen.getAllByRole('option')[0]!)
+    expect(onPick).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getAllByRole('option')[0]!)
     expect(onPick).toHaveBeenCalledWith('reference', 0)
   })
 
@@ -314,12 +315,14 @@ describe('MenuView', () => {
     expect(onDismiss).not.toHaveBeenCalled()
   })
 
-  it('mousedown on a row picks (source, index) and prevents the focus steal', () => {
+  it('keeps focus on press and picks the row only on activation', () => {
     const { onPick } = mount(openState())
     const options = screen.getAllByRole('option')
     const notPrevented = fireEvent.mouseDown(options[1]!)
     // fireEvent returns false when preventDefault was called.
     expect(notPrevented).toBe(false)
+    expect(onPick).not.toHaveBeenCalled()
+    fireEvent.click(options[1]!)
     expect(onPick).toHaveBeenCalledWith('command', 1)
   })
 
@@ -347,17 +350,19 @@ describe('MenuView', () => {
     expect(screen.getByRole('listbox').contains(nav)).toBe(false)
   })
 
-  it('mousedown on a crumb routes (source, index) without stealing focus; the current step is inert', () => {
+  it('keeps focus on crumb press and activates only a previous step', () => {
     const { onCrumb } = mount(openState(), new Map([['command', [
       { label: 'Workspace', value: 'root' },
       { label: 'src', value: 'src', current: true },
     ]]]))
     const crumbs = screen.getByRole('navigation', { name: '目录导航' }).querySelectorAll('button')
     expect(fireEvent.mouseDown(crumbs[0]!)).toBe(false)
+    expect(onCrumb).not.toHaveBeenCalled()
+    fireEvent.click(crumbs[0]!)
     expect(onCrumb).toHaveBeenCalledWith('command', 0)
     onCrumb.mockClear()
     expect(crumbs[1]!.disabled).toBe(true)
-    fireEvent.mouseDown(crumbs[1]!)
+    fireEvent.click(crumbs[1]!)
     expect(onCrumb).not.toHaveBeenCalled()
   })
 

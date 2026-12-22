@@ -75,67 +75,69 @@ export function WebSearchCard(props: WebSearchCardProps) {
   // Automatic Search selection names no provider, so the page states which provider the Host runs.
   const searchAuto = search.auto && search.selected === AUTO_ID
   return (
-    <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
-      <section className={styles.section} aria-labelledby="plugin-config-web-search-section">
-        <h4 id="plugin-config-web-search-section" className={styles.sectionTitle}>{t('searchSection')}</h4>
-        <ProviderSelect id="plugin-config-web-search-provider" labelledBy="plugin-config-web-search-section" t={t}
-          section={search} disabled={menuDisabled} field="searchProvider" onSelect={props.selectProvider}
-          providersFailed={state.providersFailed} onRetry={props.retryProviders}
-          description={searchAuto ? t('searchAutoHint') : describe(search)}
-          hint={search.kind === 'deepseek' || searchAuto
-            ? <a className={styles.link} href={t('searchGuideUrl')} target="_blank" rel="noopener noreferrer">{t('searchGuide')}</a>
-            : search.kind === 'plugin' ? t('pluginProviderHint') : undefined} />
-        {search.kind === 'deepseek' && (
-          <div className={styles.panel}>
-            <SettingsValueField id="plugin-config-web-search-count" label={t('count')} hint={t('countHint')} numeric
-              overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidCount')} disabled={disabled}
-              {...state.count}
-              onEdit={editCount} onReset={resetCount} />
-            {state.searchBilling !== undefined && (
-              <BillingField capability="search" t={t} billing={state.searchBilling} disabled={disabled}
+    <div className={styles.page}>
+      <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
+        <section className={styles.section} aria-labelledby="plugin-config-web-search-section">
+          <h4 id="plugin-config-web-search-section" className={styles.sectionTitle}>{t('searchSection')}</h4>
+          <ProviderSelect id="plugin-config-web-search-provider" labelledBy="plugin-config-web-search-section" t={t}
+            section={search} disabled={menuDisabled} field="searchProvider" onSelect={props.selectProvider}
+            providersFailed={state.providersFailed} onRetry={props.retryProviders}
+            description={searchAuto ? t('searchAutoHint') : describe(search)}
+            hint={search.kind === 'deepseek' || searchAuto
+              ? <a className={styles.link} href={t('searchGuideUrl')} target="_blank" rel="noopener noreferrer">{t('searchGuide')}</a>
+              : search.kind === 'plugin' ? t('pluginProviderHint') : undefined} />
+          {search.kind === 'deepseek' && (
+            <div className={styles.panel}>
+              <SettingsValueField id="plugin-config-web-search-count" label={t('count')} hint={t('countHint')} numeric
+                overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidCount')} disabled={disabled}
+                {...state.count}
+                onEdit={editCount} onReset={resetCount} />
+              {state.searchBilling !== undefined && (
+                <BillingField capability="search" t={t} billing={state.searchBilling} disabled={disabled}
+                  onSelect={props.selectBilling} resolveText={props.resolveText} />
+              )}
+            </div>
+          )}
+          {search.kind === 'legacy' && state.legacyKey !== undefined && (
+            <div className={styles.panel}>
+              <SettingsSecretField id="plugin-config-web-search-key" label={t('credential')}
+                hint={t('legacyKeyHint', { ref: state.legacyKey.ref })}
+                // The credentials domain accepts a key even when the settings document
+                // itself is read-only; they are separate stores with separate refusals,
+                // so the settings document's writability does not disable this control.
+                // The key's own writability does (a key sourced from the process
+                // environment cannot be written from here), and so does a save in
+                // flight, which would discard an edit made before it settles.
+                disabled={!state.legacyKey.writable || state.saving} text={state.legacyKey.text}
+                configured={state.legacyKey.configured}
+                stateLabel={state.legacyKey.configured ? t('apiKeySet') : t('apiKeyUnsetApi')}
+                onEdit={editLegacyKey} />
+              <SettingsValueField id="plugin-config-web-search-endpoint" label={t('baseUrl')} hint={t('baseUrlHint', { path: '/messages' })}
+                overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidNumber')} disabled={disabled}
+                {...state.messagesBaseURL}
+                onEdit={editMessagesBaseUrl} onReset={resetMessagesBaseUrl} />
+              <SettingsValueField id="plugin-config-web-search-max-uses" label={t('maxUses')} hint={t('maxUsesHint')} numeric
+                overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidMaxUses')} disabled={disabled}
+                {...state.maxUses}
+                onEdit={editMaxUses} onReset={resetMaxUses} />
+            </div>
+          )}
+        </section>
+        <section className={styles.section} aria-labelledby="plugin-config-web-fetch-section">
+          <h4 id="plugin-config-web-fetch-section" className={styles.sectionTitle}>{t('fetchSection')}</h4>
+          <ProviderSelect id="plugin-config-web-fetch-provider" labelledBy="plugin-config-web-fetch-section" t={t}
+            section={fetch} disabled={menuDisabled} field="fetchProvider" onSelect={props.selectProvider}
+            providersFailed={state.providersFailed} onRetry={props.retryProviders}
+            description={describe(fetch)} hint={fetch.kind === 'plugin' ? t('pluginProviderHint') : undefined} />
+          {state.fetchBilling !== undefined && (
+            <div className={styles.panel}>
+              <BillingField capability="fetch" t={t} billing={state.fetchBilling} disabled={disabled}
                 onSelect={props.selectBilling} resolveText={props.resolveText} />
-            )}
-          </div>
-        )}
-        {search.kind === 'legacy' && state.legacyKey !== undefined && (
-          <div className={styles.panel}>
-            <SettingsSecretField id="plugin-config-web-search-key" label={t('credential')}
-              hint={t('legacyKeyHint', { ref: state.legacyKey.ref })}
-              // The credentials domain accepts a key even when the settings document
-              // itself is read-only; they are separate stores with separate refusals,
-              // so the settings document's writability does not disable this control.
-              // The key's own writability does (a key sourced from the process
-              // environment cannot be written from here), and so does a save in
-              // flight, which would discard an edit made before it settles.
-              disabled={!state.legacyKey.writable || state.saving} text={state.legacyKey.text}
-              configured={state.legacyKey.configured}
-              stateLabel={state.legacyKey.configured ? t('apiKeySet') : t('apiKeyUnsetApi')}
-              onEdit={editLegacyKey} />
-            <SettingsValueField id="plugin-config-web-search-endpoint" label={t('baseUrl')} hint={t('baseUrlHint', { path: '/messages' })}
-              overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidNumber')} disabled={disabled}
-              {...state.messagesBaseURL}
-              onEdit={editMessagesBaseUrl} onReset={resetMessagesBaseUrl} />
-            <SettingsValueField id="plugin-config-web-search-max-uses" label={t('maxUses')} hint={t('maxUsesHint')} numeric
-              overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidMaxUses')} disabled={disabled}
-              {...state.maxUses}
-              onEdit={editMaxUses} onReset={resetMaxUses} />
-          </div>
-        )}
-      </section>
-      <section className={styles.section} aria-labelledby="plugin-config-web-fetch-section">
-        <h4 id="plugin-config-web-fetch-section" className={styles.sectionTitle}>{t('fetchSection')}</h4>
-        <ProviderSelect id="plugin-config-web-fetch-provider" labelledBy="plugin-config-web-fetch-section" t={t}
-          section={fetch} disabled={menuDisabled} field="fetchProvider" onSelect={props.selectProvider}
-          providersFailed={state.providersFailed} onRetry={props.retryProviders}
-          description={describe(fetch)} hint={fetch.kind === 'plugin' ? t('pluginProviderHint') : undefined} />
-        {state.fetchBilling !== undefined && (
-          <div className={styles.panel}>
-            <BillingField capability="fetch" t={t} billing={state.fetchBilling} disabled={disabled}
-              onSelect={props.selectBilling} resolveText={props.resolveText} />
-          </div>
-        )}
-      </section>
-    </SettingsForm>
+            </div>
+          )}
+        </section>
+      </SettingsForm>
+    </div>
   )
 }
 

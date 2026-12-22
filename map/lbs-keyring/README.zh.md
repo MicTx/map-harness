@@ -74,7 +74,7 @@ kind: package-reference
 <details>
 <summary>实现细节 — 点击展开</summary>
 
-`createLbsKeyring(deps)` 在注入的 settings、credentials 与时钟面上构建服务。`select(vendorId)` 解析一个值并持久化新游标与使用次数。`report({ vendorId, slotId, outcome })` 更新冷却健康。`document()` 每次读取都在持久边界校验文档。纯模块 `contract.ts` 与 `policy.ts` 不含 I/O，可由浏览器半导入。
+`createLbsKeyring(deps)` 在注入的 settings、credentials 与时钟面上构建服务。`select(vendorId)` 解析一个值并持久化新游标与使用次数。目录初始化时调用 `select(vendorId, 'catalog')` 只读解析已配置的密钥，不等待未完成的设置写入，不推进游标或记录用量。`report({ vendorId, slotId, outcome })` 更新冷却健康。`document()` 每次读取都在持久边界校验文档。纯模块 `contract.ts` 与 `policy.ts` 不含 I/O，可由浏览器半导入。
 
 | 源码 | 职责 |
 |---|---|

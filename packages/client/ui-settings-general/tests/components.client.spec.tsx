@@ -448,7 +448,7 @@ it('shows the channel row while locked, shows load errors, and waits for an expl
   expect(screen.getByRole('button', { name: 'Update channel' })).toBeDefined()
   state = { failed: false, state: { channel: 'stable', unlocked: false, changing: false } }
   view.rerender(<DesktopChannelRow {...props} useChannel={bindSnapshotSelector(createSnapshotStore(state))} />)
-  expect(screen.getByRole('button', { name: 'Update channel' })).toBeDefined()
+  expect(screen.getByRole('button', { name: 'Update channel', description: 'Stable' })).toBeDefined()
   state = { failed: true }
   view.rerender(<DesktopChannelRow {...props} useChannel={bindSnapshotSelector(createSnapshotStore(state))} />)
   expect(screen.getByRole('alert').textContent).toBe(en['desktop.channel.readError'])

@@ -80,3 +80,9 @@
   font-size: 12px;
   line-height: 18px;
 }
+
+@media (pointer: coarse) {
+  .chip {
+    min-height: 44px;
+  }
+}

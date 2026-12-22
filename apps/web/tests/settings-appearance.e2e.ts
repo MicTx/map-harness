@@ -63,7 +63,7 @@ it('shows complete English settings navigation across sidebar and narrow layouts
   await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await openSettings(page, 'en')
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
-  const navigation = dialog.getByRole('navigation')
+  const navigation = dialog.getByRole('navigation', { name: 'Settings', exact: true })
   const entries = navigation.getByRole('button')
   const screenshots = process.env.DSH_SETTINGS_NAV_SCREENSHOTS
   if (screenshots) await mkdir(screenshots, { recursive: true })
@@ -160,12 +160,26 @@ it('stacks font fields at narrow widths while keeping font-size controls on the 
             expect(geometry.afterText, `${platform} ${width}px ${name} placement`).toBeGreaterThanOrEqual(0)
           }
         }
-        for (const name of ['增大字号', '增大代码字号', '增大终端字号']) {
-          const geometry = await rowGeometry(dialog.getByRole('button', { name, exact: true }).locator('../../..'))
-          expect(geometry.afterText, `${platform} ${width}px ${name} placement`).toBeGreaterThanOrEqual(0)
+        for (const suffix of ['字号', '代码字号', '终端字号']) {
+          const increase = dialog.getByRole('button', { name: `增大${suffix}`, exact: true })
+          const geometry = await rowGeometry(increase.locator('../../..'))
+          const label = `${platform} ${width}px ${suffix}`
+          if (platform === 'web' && width === 390 && suffix === '字号') {
+            expect(geometry.belowDescription, `${label} placement`).toBe(8)
+          } else {
+            expect(geometry.afterText, `${label} placement`).toBeGreaterThanOrEqual(0)
+            expect(Math.abs(geometry.centerDifference), `${label} centering`).toBeLessThan(1)
+          }
           // A narrow panel can reserve a scrollbar gutter beside the row.
-          expect(Math.abs(geometry.rightGap), `${platform} ${width}px ${name} alignment`).toBeLessThan(8)
-          expect(Math.abs(geometry.centerDifference), `${platform} ${width}px ${name} centering`).toBeLessThan(1)
+          expect(Math.abs(geometry.rightGap), `${label} alignment`).toBeLessThan(8)
+          if (platform === 'web') {
+            const up = (await increase.boundingBox())!
+            const down = (await dialog.getByRole('button', { name: `减小${suffix}`, exact: true }).boundingBox())!
+            expect({ width: up.width, height: up.height }, label).toEqual({ width: 44, height: 44 })
+            expect({ width: down.width, height: down.height }, label).toEqual({ width: 44, height: 44 })
+            expect(up.y, label).toBe(down.y)
+            expect(down.x, label).toBeGreaterThanOrEqual(up.x + up.width)
+          }
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
       }
@@ -285,9 +299,9 @@ it('shares settings card materials and control sizes in both palettes', async ()
       await captureStableAria(page, 'section[aria-label="账号与余额"]', scaffold.workspaceCwd), webSnapshotMode())
 
     await dialog.getByRole('button', { name: 'Agent 预设', exact: true }).click()
-    const preset = dialog.locator('li').first()
+    const preset = dialog.getByRole('listitem').filter({ has: page.getByRole('button', { pressed: true }) })
     await preset.waitFor()
-    expect((await appearance(preset)).radius).toBe('20px')
+    expect(await appearance(preset)).toMatchObject({ radius: '16px', border: material.border, fill: selector.fill })
 
     await dialog.getByRole('button', { name: '模型', exact: true }).click()
     await dialog.getByRole('button', { name: '添加模型提供商', exact: true }).click()

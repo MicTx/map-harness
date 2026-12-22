@@ -29,7 +29,7 @@ Compose the web-app bundle only. Its roster already carries this Factory; the ad
 
 ### Navigating and creating
 
-Step through folders, edit the path directly, or filter the last pane by prefix; a Host-flagged hidden entry stays hidden until the footer toggle reveals it. **New folder** opens a nested create dialog targeting the selected folder and selects what it creates; **Open** adopts the selected folder, falling back to the listed level. While an input method is composing text, Enter confirms the candidate without submitting the path or creating a folder. Dismissing the dialog cancels the selection.
+Step through folders, edit the path directly, or filter the last pane by prefix; a Host-flagged hidden entry stays hidden until the footer toggle reveals it. **New folder** opens a nested create dialog targeting the selected folder and selects what it creates; **Open** adopts the selected folder, falling back to the listed level. While an input method is composing text, Enter confirms the candidate without submitting the path or creating a folder. Dismissing the dialog cancels the selection. In narrow dialogs, each folder column spans the list and the child column scrolls into view after selection. In short windows, the folder list scrolls between the heading and the footer. When the footer wraps, Cancel and Open stay together.
 
 -----
 

@@ -691,3 +691,11 @@
     color: var(--dsw-alias-label-secondary);
   }
 }
+
+@media (pointer: coarse) {
+  .head,
+  .panel :where([data-session-panel-row]:has(> button[data-row-part='body'])),
+  .fold:has(> button) {
+    min-height: 44px;
+  }
+}

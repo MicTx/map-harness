@@ -355,8 +355,28 @@ describe('web e2e: a git workspace turn ends with its changed files', () => {
     await review.locator('[data-review-view="unified"]').waitFor({ state: 'visible' })
     const compareTool = review.locator('[data-review-tool="split"]')
     const wrapTool = review.locator('[data-review-tool="wrap"]')
-    expect(await compareTool.evaluate(button => getComputedStyle(button).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
-    expect(await wrapTool.evaluate(button => getComputedStyle(button).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+    try {
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme })
+        await page.locator(colorScheme === 'dark' ? 'body[data-ds-dark-theme]' : 'body:not([data-ds-dark-theme])').waitFor()
+        const colors = await compareTool.evaluate((button) => {
+          const sample = document.createElement('span')
+          sample.hidden = true
+          sample.style.backgroundColor = 'var(--dsw-alias-interactive-bg-active)'
+          button.append(sample)
+          try {
+            return { background: getComputedStyle(button).backgroundColor, active: getComputedStyle(sample).backgroundColor }
+          } finally {
+            sample.remove()
+          }
+        })
+        expect(colors.background).toBe(colors.active)
+        expect(colors.background).not.toBe('rgba(0, 0, 0, 0)')
+        expect(await wrapTool.evaluate(button => getComputedStyle(button).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+      }
+    } finally {
+      await page.emulateMedia({ colorScheme: null })
+    }
     expect(await compareTool.locator('svg').evaluate(icon => getComputedStyle(icon).transform)).toBe('matrix(0, 1, -1, 0, 0, 0)')
     expect(await compareTool.getAttribute('aria-pressed')).toBe('true')
     await expect.poll(() => drawn(review)).toEqual(['context:11 start', 'add:2+done'])
@@ -614,24 +634,22 @@ describe('web e2e: a git workspace turn ends with its changed files', () => {
   })
 
   it('keeps edge gestures inside either diff column and accepts reverse scrolling', async () => {
-    const review = page.locator('[data-changes-review]')
-    await review.getByRole('button', { name: '自动换行' }).click()
+    const reviewPage = await page.context().newPage()
+    onTestFinished(async () => { await reviewPage.close() })
+    await reviewPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await reviewPage.locator('[data-changed-files]').getByRole('button', { name: '查看 intro.md 的改动' }).click()
+    const review = reviewPage.locator('[data-changes-review]')
     const body = review.locator('[data-review-view="split"]:not([data-review-wrap])')
     await body.waitFor({ state: 'visible' })
     // A scrollable parent makes escaped edge gestures observable without native trackpad rebound. The overrides
     // outrank the diff's one-class rules by specificity, not by coming later: under package style isolation a
     // scoped rule beats an unscoped rule of equal specificity regardless of order.
-    const layout = await page.addStyleTag({ content: `
+    await reviewPage.addStyleTag({ content: `
       [data-changes-review] { height: 220px !important; }
       [data-changes-review] [data-review-view="split"] { display: block; max-width: 220px; }
       [data-changes-review] [data-review-view="split"] > div { width: 160px; height: 60px; margin: 160px; }
     ` })
-    onTestFinished(async () => {
-      await layout.evaluate(element => element.parentNode!.removeChild(element))
-      await body.evaluate((element) => { element.scrollTo(0, 0) })
-      await review.getByRole('button', { name: '自动换行' }).click()
-    })
-    const input = await page.context().newCDPSession(page)
+    const input = await reviewPage.context().newCDPSession(reviewPage)
     try {
       for (const side of ['left', 'right']) {
         const column = review.locator(`[data-diff-side="${side}"]`)
@@ -674,6 +692,11 @@ describe('web e2e: a git workspace turn ends with its changed files', () => {
       }
     } finally {
       await input.detach()
+    }
+    await review.getByRole('button', { name: '在侧边栏打开 intro.md' }).focus()
+    for (const name of ['改动前', '改动后']) {
+      await reviewPage.keyboard.press('Tab')
+      expect(await body.getByRole('region', { name }).evaluate(element => element.matches(':focus-visible'))).toBe(true)
     }
   })
 

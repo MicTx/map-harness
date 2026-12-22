@@ -128,6 +128,7 @@ Docs accompany every code change: update affected README and JSDoc contracts tog
 - Root `package.json` versions DSH. `map/release/version.json` supplies `DSH_CLIENT_VERSION` and publishing `--version`. Build `win-x64` on native Windows x64. [Build requirements](map/docs/engineering.md#windows-发布构建)
 - In `map-container`, keep `dsh-attachment`/`dsh-llm` type-only (`node:buffer` blanks Web and runtime `dsh-llm` fails in SEA). Use `brandString<MessageId>()`. Proposals fold without recapture. Camera receipts await per-view writes. Observation capture retries only `updating` changes after two stable frames within its original deadline.
 - Map tests pair `dsh-session-store` with a data provider. Keep recorded JSONL bytes and refresh writer oracles separately. [Upstream integration](map/UPSTREAM.md)
+- LBS catalog activation uses `select(vendorId, 'catalog')`. Recording usage during plugin startup waits on the same Loader reload and can block map startup.
 - Map Web buffers Cordis warnings. Read Wayback sync diagnostics from `stderr`.
 - Run `build-web.mjs` before `build-application.mjs --skip-build`. Rebuilding `map-container` replaces the protected manifest. `pack-runtime.mjs` requires Unicode-enabled Info-ZIP on `PATH`.
 - Derive download filenames from catalog metadata because every artifact storage path ends in `.geojson`.

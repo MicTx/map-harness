@@ -757,6 +757,30 @@ const wbOccurrence = (receipt = null) => {
 }
 const renderedReceipt = revision => ({ status: 'rendered', revision, renderedRevision: revision, viewId: 'v1', failedLayers: [], at: '', generation: 1, attempt: 1, layerVersions: [], reason: null })
 
+test('the Layers tab analyzes one visible layer and releases its selection on switch or collapse', async context => {
+  const dom = installDom(context)
+  const occ = wbOccurrence()
+  occ.stub.annotationDrawingState = () => ({ status: 'idle', kind: null, lastError: null })
+  const layers = ['west', 'east'].map(id => wbLayer(id, [wbFeature(5, undefined, id)]))
+  const { container } = mountPanel(dom, panelProps(wireOf(layers, 7), { surface: 'unified', occurrence: () => occ.stub }))
+  assert.equal(wbRows(container).length, 0)
+  await click(container.querySelector('[data-map-analysis-toggle]'))
+  await click(wbRows(container)[0].querySelector('button'))
+  assert.deepEqual([...occ.calls.highlight.at(-1)[1]], ['west'])
+  const select = container.querySelector('[data-map-analysis] select')
+  act(() => {
+    select.value = 'east'
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+  })
+  assert.ok(occ.calls.highlight.some(([id, ids]) => id === 'west' && ids.size === 0))
+  await click(wbRows(container)[0].querySelector('button'))
+  assert.deepEqual([...occ.calls.highlight.at(-1)[1]], ['east'])
+  await click(container.querySelector('[data-map-panel-collapse]'))
+  assert.equal(wbRows(container).length, 0)
+  assert.deepEqual(occ.calls.highlight.at(-1), ['east', new Set()])
+  assert.equal(occ.calls.timeFrame.at(-1), null)
+})
+
 test('workbench row selection drives the map highlight and survives a same-dataset revision', async tContext => {
   const dom = installDom(tContext)
   const occ = wbOccurrence()
@@ -781,12 +805,18 @@ test('workbench brush and pinned frame filter the shared selection and the table
   const { container } = mountPanel(dom, wbProps(wireOf([wbLayer('zones', features, style)], 7), () => occ.stub), Workbench)
   await flush()
   assert.equal(wbRows(container).length, 3)
-  await click(container.querySelector('[data-workbench-chart] button'))
+  assert.equal(occ.calls.timeFrame.at(-1), null, 'the displayed date does not pin a frame')
+  const slider = container.querySelector('[data-workbench-timeline] input')
+  assert.equal(slider.getAttribute('aria-valuetext'), container.querySelector('[data-workbench-frame]').textContent)
+  const filter = container.querySelector('[data-workbench-chart] button')
+  await click(filter)
   await flush()
+  assert.equal(filter.getAttribute('aria-pressed'), 'true')
   assert.equal(wbRows(container).length, 1, 'the brush leaves only the first class row')
   assert.ok(wbRows(container)[0].textContent.includes('in-a'))
-  await click(container.querySelector(`[aria-label="${t('workbench.chart.clear')}"]`))
+  await click(container.querySelector('[data-workbench-brush-summary] button'))
   await flush()
+  assert.equal(filter.getAttribute('aria-pressed'), 'false')
   assert.equal(wbRows(container).length, 3, 'clearing the brush restores every row')
   await click(container.querySelector(`[aria-label="${t('workbench.timeline.next')}"]`))
   await flush()
@@ -794,6 +824,35 @@ test('workbench brush and pinned frame filter the shared selection and the table
   assert.ok(ids.some(text => text.includes('in-c')) && !ids.some(text => text.includes('in-a')), 'the pinned frame keeps only its rows')
   const anonymous = wbRows(container).map(row => row.querySelector('button')?.getAttribute('aria-label') ?? '')
   assert.ok(anonymous.some(label => label.includes('f-2')), 'the anonymous feature keeps its positional identity')
+})
+
+test('the workbench retains playback focus and can pin the first frame with a clamped step', async tContext => {
+  const dom = installDom(tContext)
+  const savedResizeObserver = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  }
+  tContext.after(() => {
+    if (savedResizeObserver === undefined) delete globalThis.ResizeObserver
+    else globalThis.ResizeObserver = savedResizeObserver
+  })
+  const occ = wbOccurrence()
+  const style = scoreStyle({ timeBinding: { timeField: 'at', timezone: 'UTC', granularity: 'day', window: { from: '2026-01-01T00:00:00Z', to: '2026-01-03T00:00:00Z' } } })
+  const features = [wbFeature(5, '2026-01-01T06:00:00Z', 'first'), wbFeature(15, '2026-01-02T06:00:00Z', 'second')]
+  const { container } = mountPanel(dom, wbProps(wireOf([wbLayer('zones', features, style)], 7), () => occ.stub), Workbench)
+  await click(container.querySelector(`[aria-label="${t('workbench.timeline.prev')}"]`))
+  assert.equal(occ.calls.timeFrame.at(-1)?.index, 0)
+  assert.equal(wbRows(container).length, 1)
+
+  const play = container.querySelector('[data-workbench-play]')
+  act(() => play.focus())
+  await click(play)
+  assert.equal(dom.window.document.activeElement, play)
+  assert.equal(play.getAttribute('aria-label'), t('workbench.timeline.pause'))
+  await click(play)
+  assert.equal(dom.window.document.activeElement, play)
+  assert.equal(play.getAttribute('aria-label'), t('workbench.timeline.play'))
 })
 
 test('a symbol-only map renders no workbench region or legend copy', async tContext => {
@@ -822,8 +881,11 @@ test('the workbench table clamps its page on filter shrink and resets on a new d
   await flush()
   assert.ok(container.querySelector('[data-workbench-table]').textContent.includes(t('workbench.table.page', { page: '1', pages: '1' })), 'the page clamps onto the filtered set')
   assert.equal(wbRows(container).length, 1)
-  assert.equal(prev().disabled, true)
-  assert.equal(next().disabled, true)
+  assert.equal(prev().getAttribute('aria-disabled'), 'true')
+  assert.equal(next().getAttribute('aria-disabled'), 'true')
+  await click(prev())
+  await click(next())
+  assert.ok(container.querySelector('[data-workbench-table-pager]').textContent.includes(t('workbench.table.page', { page: '1', pages: '1' })))
   await click(wbRows(container)[0].querySelector('button'))
   await flush()
   const beforeSwitch = occ.calls.highlight.length
@@ -831,7 +893,7 @@ test('the workbench table clamps its page on filter shrink and resets on a new d
   act(() => { root.render(createElement(Workbench, wbProps(wireOf([other], 8), () => occ.stub))) })
   assert.ok(occ.calls.highlight.slice(beforeSwitch).some(([id, ids]) => id === 'zones' && ids.size === 0), 'teardown clears the previous layer highlight')
   assert.ok(wbRows(container).some(row => row.textContent.includes('fresh')), 'B renders its own row')
-  assert.equal(container.querySelector(`[aria-label="${t('workbench.chart.clear')}"]`), null, 'no stale brush control survives')
+  assert.equal(container.querySelector('[data-workbench-brush-summary] button'), null, 'no stale brush control survives')
   assert.equal(occ.calls.timeFrame.at(-1), null)
   assert.ok(container.querySelector('[data-workbench-table]').textContent.includes(t('workbench.table.page', { page: '1', pages: '1' })))
   assert.equal(wbRows(container).filter(row => row.querySelector('button')?.getAttribute('aria-pressed') === 'true').length, 0, 'no stale checked rows survive the identity switch')
@@ -910,7 +972,7 @@ test('a changed dataset identity resets workbench state for the same layer id', 
   const v2 = wbLayer('zones', features, scoreStyle(), { resourceRef: 'ref-zones-v2' })
   act(() => { root.render(createElement(Workbench, wbProps(wireOf([v2], 8), () => occ.stub))) })
   assert.equal(wbRows(container).length, 2, 'the new dataset shows its own unfiltered rows')
-  assert.equal(container.querySelector(`[aria-label="${t('workbench.chart.clear')}"]`), null, 'no brush survives the identity change')
+  assert.equal(container.querySelector('[data-workbench-brush-summary] button'), null, 'no brush survives the identity change')
   assert.equal(wbRows(container).filter(row => row.querySelector('button')?.getAttribute('aria-pressed') === 'true').length, 0)
   assert.ok(container.querySelector('[data-workbench-table]').textContent.includes(t('workbench.table.page', { page: '1', pages: '1' })))
   await click(container.querySelector('[data-workbench-chart] button'))
@@ -919,7 +981,7 @@ test('a changed dataset identity resets workbench state for the same layer id', 
   const v3 = wbLayer('zones', features, scoreStyle({ styleVersion: 'style-b' }), { resourceRef: 'ref-zones-v2' })
   act(() => { root.render(createElement(Workbench, wbProps(wireOf([v3], 9), () => occ.stub))) })
   assert.equal(wbRows(container).length, 2, 'a classifier version change also resets the constraint')
-  assert.equal(container.querySelector(`[aria-label="${t('workbench.chart.clear')}"]`), null)
+  assert.equal(container.querySelector('[data-workbench-brush-summary] button'), null)
 })
 
 test('unmounting the workbench releases the pinned frame and the selection on the map', async tContext => {
@@ -1252,10 +1314,14 @@ test('Workbench recomputes timeline on feature timestamp change and localizes ti
     wbFeature(null, '2026-01-01T06:00:00Z', 'f-miss'),
   ], timeStyle)
   const { container, root } = mountPanel(dom, wbProps(wireOf([layerA], 7), () => occ.stub), Workbench)
-  const chartLabels = [...container.querySelectorAll('[data-workbench-chart] button')].map(btn => btn.getAttribute('aria-label') ?? '')
+  const chart = container.querySelector('[data-workbench-chart]')
+  const chartLabels = [...chart.querySelectorAll('li')].map(item => item.textContent)
+  assert.equal(chart.querySelectorAll('button').length, 3, 'only class bins are controls')
   assert.ok(chartLabels.some(label => label.includes(t('workbench.chart.binMissing', { count: '1' }))))
   assert.ok(chartLabels.some(label => label.includes(t('workbench.chart.binUnderflow', { count: '1' }))))
   assert.ok(chartLabels.some(label => label.includes(t('workbench.chart.binOverflow', { count: '1' }))))
+  assert.equal(container.querySelector('[data-workbench-frame]').textContent, t('workbench.timeline.all'))
+  await click(container.querySelector(`[aria-label="${t('workbench.timeline.prev')}"]`))
   assert.equal(container.querySelector('[data-workbench-timeline]')?.textContent.includes(t('workbench.timeline.unoccupied')), false,
     'frame 1 is initially occupied')
 

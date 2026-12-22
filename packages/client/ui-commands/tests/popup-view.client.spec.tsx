@@ -72,7 +72,7 @@ async function mountOpen(overrides: Partial<PopupSpec<string>> = {}, consumeResu
     popup.open('theme', spec(overrides), 'ctx-A', SEGMENT)
     await Promise.resolve()
   })
-  return { popup, view, consume, focusComposer, search: screen.getByRole('textbox', { name: '筛选选项' }) }
+  return { popup, view, consume, focusComposer, search: screen.getByRole('combobox', { name: '筛选选项' }) }
 }
 
 function rowLabels(): string[] {
@@ -99,7 +99,10 @@ describe('PopupSelectView', () => {
     expect(screen.queryByRole('group', { name: 'Other provider' })).toBeNull()
     expect(document.activeElement).toBe(search)
     fireEvent.keyDown(search, { key: 'ArrowUp' })
-    expect(screen.getByRole('option', { name: 'Flash Beta' }).getAttribute('aria-selected')).toBe('true')
+    const highlighted = screen.getByRole('option', { name: 'Flash Beta' })
+    expect(highlighted.getAttribute('aria-selected')).toBe('true')
+    expect(search.getAttribute('aria-activedescendant')).toBe(highlighted.id)
+    expect(search.getAttribute('aria-controls')).toBe(screen.getByRole('listbox').id)
     await act(async () => { fireEvent.keyDown(search, { key: 'Enter' }); await Promise.resolve() })
     expect(onSelect).toHaveBeenCalledWith(options[1], 'ctx-A')
   })
@@ -137,7 +140,7 @@ describe('PopupSelectView', () => {
       popup.open('theme', spec(), 'ctx-A', SEGMENT)
       await Promise.resolve()
     })
-    const search = screen.getByRole('textbox', { name: '筛选选项' })
+    const search = screen.getByRole('combobox', { name: '筛选选项' })
     expect(document.activeElement).toBe(search)
     expect(rowLabels()).toEqual(['Dark', 'Light', 'Sepia'])
   })
@@ -173,7 +176,7 @@ describe('PopupSelectView', () => {
       popup.open('theme', spec(), 'ctx-A', SEGMENT)
       await Promise.resolve()
     })
-    expect(document.activeElement === screen.getByRole('textbox', { name: '筛选选项' })).toBe(automatic)
+    expect(document.activeElement === screen.getByRole('combobox', { name: '筛选选项' })).toBe(automatic)
   })
 
   it('renders an optional option badge as a superscript marker', async () => {
@@ -235,7 +238,7 @@ describe('PopupSelectView', () => {
     const popup = new PopupSelectController<string>({ consume: () => true, focusComposer: () => {} })
     render(<PopupSelectView popup={popup} t={t} />)
     await act(async () => { popup.open('theme', spec({ options: () => new Promise(() => {}) }), 'ctx-A', SEGMENT) })
-    const search = screen.getByRole('textbox', { name: '筛选选项' })
+    const search = screen.getByRole('combobox', { name: '筛选选项' })
     // Nothing is settleable yet, so the keystroke is not swallowed.
     expect(fireEvent.keyDown(search, { key: 'Tab' })).toBe(true)
     expect(document.activeElement).toBe(search)
@@ -249,9 +252,17 @@ describe('PopupSelectView', () => {
       popup.open('theme', spec({ options: () => Promise.reject(new Error('directory down')) }), 'ctx-A', SEGMENT)
       await Promise.resolve()
     })
-    const search = screen.getByRole('textbox', { name: '筛选选项' })
+    const search = screen.getByRole('combobox', { name: '筛选选项' })
     expect(fireEvent.keyDown(search, { key: 'Tab' })).toBe(true)
-    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy()
+    const detail = screen.getByText(/directory down/)
+    act(() => { detail.focus() })
+    expect(document.activeElement).toBe(detail)
+    expect(fireEvent.keyDown(detail, { key: 'ArrowDown' })).toBe(true)
+    const retry = screen.getByRole('button', { name: '重试' })
+    act(() => { retry.focus() })
+    expect(fireEvent.keyDown(retry, { key: 'Enter' })).toBe(true)
+    await act(async () => { fireEvent.click(retry, { detail: 0 }); await Promise.resolve() })
+    expect(document.activeElement).toBe(search)
   })
 
   it('scrolls the highlighted row into view when the highlight moves', async () => {
@@ -291,7 +302,7 @@ describe('PopupSelectView', () => {
     const seen: SelectOption[] = []
     const { view } = await mountOpen({ onSelect: (option) => { seen.push(option) } })
     const options = screen.getAllByRole('option')
-    act(() => { fireEvent.mouseEnter(options[2]!) })
+    act(() => { fireEvent.pointerEnter(options[2]!, { pointerType: 'mouse' }) })
     expect(screen.getAllByRole('option')[2]!.getAttribute('aria-selected')).toBe('true')
     await act(async () => { fireEvent.click(options[2]!) })
     expect(seen).toEqual([OPTIONS[2]])
@@ -366,9 +377,15 @@ describe('PopupSelectView', () => {
   })
 
   it('an onSelect failure keeps the shell open with the error strip and no retry button (re-select is the retry)', async () => {
-    const { search, consume } = await mountOpen({ onSelect: () => Promise.reject(new Error('host rejected')) })
+    const onSelect = vi.fn(() => Promise.reject(new Error('host rejected')))
+    const { search, consume } = await mountOpen({ onSelect })
     await act(async () => { fireEvent.keyDown(search, { key: 'Enter' }) })
     expect(screen.getByRole('alert').textContent).toContain('host rejected')
+    expect(fireEvent.keyDown(search, { key: 'Tab' })).toBe(true)
+    const error = screen.getByText('host rejected')
+    expect(fireEvent.keyDown(error, { key: 'Tab' })).toBe(true)
+    expect(fireEvent.keyDown(error, { key: 'Tab', shiftKey: true })).toBe(true)
+    expect(onSelect).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
     expect(consume).not.toHaveBeenCalled()
     expect(screen.getAllByRole('option').length).toBe(3)

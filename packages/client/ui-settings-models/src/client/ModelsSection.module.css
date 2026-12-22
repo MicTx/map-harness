@@ -8,6 +8,8 @@
   flex-direction: column;
   gap: 24px;
   max-width: 720px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -53,8 +55,8 @@
 .rowCard {
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
   background: var(--dsw-alias-settings-card-fill);
-  border-radius: var(--dsw-radius-xl);
-  padding: 12px 14px;
+  border-radius: var(--dsw-radius-lg);
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -66,10 +68,11 @@
 .rowCardOpen {
   border-color: transparent;
   background: var(--dsw-alias-bg-module-platform);
-  padding: 14px 16px;
+  padding-block: 12px 14px;
 }
 
 .rowHead {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -145,6 +148,7 @@
 }
 
 .rowActions {
+  flex-wrap: wrap;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -162,7 +166,7 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 36px;
+  min-height: 36px;
   padding: 0 14px;
   border: none;
   border-radius: var(--dsw-radius-md);
@@ -206,7 +210,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 36px;
+  min-height: 36px;
   padding: 0 14px;
   border: none;
   border-radius: var(--dsw-radius-md);
@@ -227,7 +231,7 @@
 /* Provider-row controls use the compact Button size. */
 .rowActions .secondaryButton,
 .rowActions .dangerButton {
-  height: 28px;
+  min-height: 28px;
   padding: 0 10px;
   border-radius: var(--dsw-radius-sm);
   font-size: 12px;
@@ -252,9 +256,12 @@
 .addModelButton:focus-visible,
 .iconButton:focus-visible,
 .foldToggle:focus-visible,
-.customizedSummary:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+.customizedSummary:focus-visible,
+.guideLink:focus-visible,
+.helpButton:focus-visible,
+.input:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
 }
 
 /* Editing surface: a filled module on the panel, matching the settings
@@ -267,7 +274,7 @@
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 /* Two fields that describe one thing sit side by side while the card has room. */
@@ -289,6 +296,7 @@
 }
 
 .editorHeader {
+  flex-wrap: wrap;
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -400,6 +408,7 @@
 }
 
 .editorActions {
+  flex-wrap: wrap;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -447,7 +456,7 @@
 
 /* A field focused from the keyboard scrolls clear of the stuck row. */
 .editor :is(input, select, button) {
-  scroll-margin-bottom: 84px;
+  scroll-margin-bottom: 96px;
 }
 
 /* The card renders data-footer-note exactly when its footer holds a note. A
@@ -477,9 +486,9 @@
   flex: 1 1 0;
   min-width: 180px;
   gap: 6px;
-  height: 44px;
+  min-height: 44px;
   border: 1px dashed var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-xl);
+  border-radius: var(--dsw-radius-lg);
 }
 
 /* The add card's mode switch with the one-line purpose of the chosen mode
@@ -491,13 +500,27 @@
   gap: 8px;
 }
 
+.addModes [role='tablist'] {
+  box-sizing: border-box;
+  max-width: 100%;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+.addModes [role='tab'] {
+  height: auto;
+  min-height: 28px;
+  padding: 4px 12px;
+  white-space: normal;
+  text-wrap: balance;
+}
+
 /* One panel per mode. Both stay mounted while the card is open; the hidden
    attribute must win over the panel's own display, or the inactive draft
    would show beneath the active one. */
 .addPanel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .addPanel[hidden] {
@@ -506,12 +529,12 @@
 
 .addCard,
 .setupCard {
-  border-radius: var(--dsw-radius-xl);
+  border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-bg-module-platform);
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   list-style: none;
 }
 
@@ -585,6 +608,7 @@
 }
 
 .foldActions {
+  flex-wrap: wrap;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -676,9 +700,10 @@
    card's edge, while its end holds icon buttons whose glyphs sit inside their
    own boxes. */
 .modelEntry {
+  --model-action-size: 28px;
   container: model-row / inline-size;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px 28px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) repeat(2, var(--model-action-size));
   column-gap: 6px;
   position: relative;
   border: 0.5px solid var(--dsw-alias-border-l4);
@@ -797,7 +822,7 @@
 
 @container model-row (max-width: 440px) {
   .modelRow {
-    grid-template-columns: minmax(0, 1fr) 28px 28px;
+    grid-template-columns: minmax(0, 1fr) repeat(2, var(--model-action-size));
   }
 
   .modelSummary {
@@ -941,7 +966,7 @@
 .retryCodeChoices {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 6px 16px;
+  gap: 8px 16px;
 }
 
 /* Custom error-code input beside its Add action. */
@@ -994,7 +1019,7 @@
 }
 
 .modelFieldLabel {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
 }
@@ -1023,7 +1048,7 @@
 /* Level select, API value, and delete action; the column labels share the grid. */
 .modelReasoningRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--model-action-size);
   align-items: center;
   gap: 6px;
 }
@@ -1064,6 +1089,7 @@
 
 .input {
   box-sizing: border-box;
+  min-width: 0;
   width: 100%;
   height: 32px;
   padding: 0 10px;
@@ -1084,7 +1110,6 @@ select.input {
 }
 
 .input:focus {
-  outline: none;
   border-color: var(--dsw-alias-state-business-primary);
 }
 
@@ -1237,8 +1262,7 @@ select.input {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .customizedSummary::before,
-  .switchThumb {
+  .customizedSummary::before {
     transition: none;
   }
 }
@@ -1255,6 +1279,7 @@ select.input {
 }
 
 .candidateToolbar {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1282,6 +1307,7 @@ select.input {
 }
 
 .candidateLabel {
+  color: var(--dsw-alias-label-primary);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1314,6 +1340,68 @@ select.input {
 }
 
 @media (pointer: coarse) {
+  .modelEntry {
+    --model-action-size: 44px;
+  }
+
+  .addModes [role='tab'],
+  .foldActions > button,
+  .candidateToolbar > button,
+  .deleteConfirm,
+  .primaryButton,
+  .secondaryButton,
+  .dangerButton,
+  .rowActions .secondaryButton,
+  .rowActions .dangerButton,
+  .foldToggle,
+  .customizedSummary,
+  .textAction,
+  .keyDisplay,
+  .modelSummary,
+  .retryCodeChoices > label,
+  .modelInputChoices > label,
+  .candidateLabel {
+    box-sizing: border-box;
+    min-height: 44px;
+  }
+
+  .iconButton,
+  .addModelButton,
+  .input {
+    height: 44px;
+  }
+
+  .iconButton,
+  .keyToggle {
+    width: 44px;
+  }
+
+  .keyToggle {
+    inset-block: 0;
+  }
+
+  .keyInputFilled {
+    padding-right: 52px;
+  }
+
+  .helpButton {
+    position: relative;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border: none;
+    font-size: 13px;
+  }
+
+  .helpButton::after {
+    content: '';
+    position: absolute;
+    inset: 12px;
+    border: 0.5px solid currentcolor;
+    border-radius: 50%;
+    corner-shape: round;
+  }
+
   .input {
     font-size: 16px;
   }

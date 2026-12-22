@@ -444,6 +444,13 @@ export function createMapOccurrence(
       }
     },
     setTimeFrame(frame) {
+      const previous = layerRenderer.getTimeFrame()
+      if (previous?.index === frame?.index && previous?.startMs === frame?.startMs && previous?.endMs === frame?.endMs) return
+      // A time filter changes the features under the same screen coordinates.
+      shared.cameraEpoch += 1
+      if (shared.observationAttempt?.frozen !== undefined) observationBridge.invalidateObservationAttempt()
+      interactionBridge.invalidateMapUseAttempt('stale')
+      interactionBridge.dismissInspection()
       layerRenderer.setTimeFrame(frame)
       applyState(getState())
     },

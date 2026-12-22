@@ -62,7 +62,7 @@ function DisableConfirmationForm({ sessionId, cancelDisable, disableTeam, t }: {
       footer={(
         <>
           <Button variant="outline" disabled={saving} data-modal-autofocus onClick={cancel}>{t('disable.cancel')}</Button>
-          <Button variant="primary" disabled={saving} onClick={confirm}>{t('disable.confirm')}</Button>
+          <Button variant="primary" aria-busy={saving} disabled={saving} onClick={confirm}>{t('disable.confirm')}</Button>
         </>
       )}
     >

@@ -99,6 +99,7 @@ export function ProgramCallRow({ t, toolName, block, expanded, collapsible, onTo
     <div className={css.root} data-program-call={toolName} data-state={state}>
       {status !== null && <span className={rowCss.visuallyHidden}>{status}</span>}
       <DisclosureRow
+        rowClassName={rowCss.row}
         titleClassName={subCallCount === 0 ? css.description : undefined}
         icon={icon}
         title={title}

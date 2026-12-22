@@ -360,6 +360,7 @@
 }
 
 .optionLabel {
+  overflow-wrap: anywhere;
   font-size: 14px;
   line-height: 24px;
   font-weight: 500;
@@ -591,6 +592,7 @@
 }
 
 .feedback {
+  overflow-wrap: anywhere;
   flex: 1;
   min-height: 16px;
   color: var(--dsw-alias-state-error-primary);
@@ -638,7 +640,45 @@
 
 @media (prefers-reduced-motion: reduce) {
   .optionRow,
+  .checkbox::before,
   .customRow {
     transition: none;
+  }
+}
+
+.iconButton:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.option:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.iconButton:active:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (pointer: coarse) {
+  .pager .iconButton,
+  .headerActions .iconButton {
+    width: 44px;
+    height: 44px;
+  }
+
+  .option,
+  .customRow,
+  .footerActions > button {
+    min-height: 44px;
+  }
+
+  .footer {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .footerActions {
+    margin-left: auto;
   }
 }

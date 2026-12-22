@@ -34,6 +34,16 @@
   cursor: pointer;
 }
 
+.seat:enabled:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (pointer: coarse) {
+  .seat {
+    min-height: 44px;
+  }
+}
+
 .seat[aria-expanded='true'] {
   background: var(--dsw-alias-interactive-bg-hover);
 }
@@ -44,6 +54,11 @@
   }
 }
 
+.seat:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
 .seat:disabled {
   cursor: default;
   color: var(--dsw-alias-label-quaternary);
@@ -51,7 +66,6 @@
 
 .seatIcon {
   flex: none;
-  color: var(--dsw-alias-label-primary);
 }
 
 .seatLabel {
@@ -118,5 +132,4 @@
 
 .chevron {
   flex: none;
-  color: var(--dsw-alias-label-caption);
 }

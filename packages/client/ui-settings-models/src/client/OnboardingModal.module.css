@@ -11,6 +11,8 @@
   padding: 28px;
   box-sizing: border-box;
   overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
 }
 
 .title {
@@ -28,6 +30,6 @@
 
 @media (max-width: 560px) {
   .content {
-    padding: 24px;
+    padding: 20px;
   }
 }

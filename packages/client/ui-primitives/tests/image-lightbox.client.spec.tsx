@@ -107,3 +107,13 @@ it('leaves Tab and Escape to the search controls in a portaled image menu', () =
   fireEvent.keyDown(image, { key: 'Escape' })
   expect(onClose).toHaveBeenCalledOnce()
 })
+
+it('lets keyboard users reach the image context menu and return to the close button', () => {
+  const view = render(<ImageLightbox src="blob:original" alt="Image" labels={labels} onClose={vi.fn()}
+    contextMenuProps={{ tabIndex: 0 }} />)
+  const close = view.getByRole('button')
+  fireEvent.keyDown(close, { key: 'Tab' })
+  expect(document.activeElement).toBe(view.getByRole('img'))
+  fireEvent.keyDown(view.getByRole('img'), { key: 'Tab', shiftKey: true })
+  expect(document.activeElement).toBe(close)
+})

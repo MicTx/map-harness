@@ -53,6 +53,22 @@ function twoKeys(mode = 'priority') {
   }
 }
 
+test('catalog activation can read a key during a settings write without consuming another slot', { timeout: 2000 }, async () => {
+  const b = bench({
+    vendors: twoKeys('round-robin'),
+    stored: { TIANDITU_API_KEY: 'first', TIANDITU_API_KEY_2: 'second' },
+    beforeWrite: async () => {
+      assert.equal((await b.service.select('tianditu', 'catalog')).slot.id, 't0')
+    },
+  })
+  assert.equal((await b.service.select('tianditu', 'catalog')).slot.id, 't0')
+  assert.equal(b.writes.length, 0)
+  assert.equal((await b.service.select('tianditu')).slot.id, 't0')
+  assert.equal(b.writes.length, 1)
+  assert.equal((await b.service.select('tianditu', 'catalog')).slot.id, 't1')
+  assert.equal(b.writes.length, 1)
+})
+
 test('priority selects the first configured key and resolves its value', async () => {
   const b = bench({
     vendors: twoKeys('priority'),

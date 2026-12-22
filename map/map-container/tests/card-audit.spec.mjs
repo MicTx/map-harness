@@ -6,7 +6,6 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from '../../../apps/web/node_modules/playwright/index.mjs'
-import { freeHmrPort } from './free-hmr-port.mjs'
 
 const webRequire = createRequire(new URL('../../../apps/web/package.json', import.meta.url))
 
@@ -21,7 +20,7 @@ async function serve(t) {
       { find: /^@deepseek-ai\/dsh-client-ui-primitives\/client$/, replacement: new URL('../../../packages/client/ui-primitives/src/client/index.ts', import.meta.url).pathname },
       { find: 'react-dom/client', replacement: webRequire.resolve('react-dom/client') },
     ] },
-    server: { middlewareMode: true, hmr: { port: await freeHmrPort() }, watch: { ignored: ['**/.spec/**', '**/website/.dist/**'] } },
+    server: { middlewareMode: true, hmr: false, watch: null },
   })
   t.after(() => vite.close())
   const server = createHttpServer((request, response) => {
@@ -490,6 +489,7 @@ test('map card audit captures every card across themes and widths', { timeout: 1
     const propSel = page.locator('[data-map-panel-proposal-select]').first()
     if (await propSel.count()) {
       await propSel.click()
+      await inspectMapDialog(page, 'proposal')
       await page.locator('[role="dialog"][aria-modal="true"] button[aria-label*="关闭"]').first().click()
     }
     const changeSel = page.locator('[data-map-panel-change-select]').first()
@@ -498,6 +498,7 @@ test('map card audit captures every card across themes and widths', { timeout: 1
     if (await changeEditor.count()) await changeEditor.scrollIntoViewIfNeeded()
     await page.waitForTimeout(200)
     await assertDesktopInteractive(page)
+    await inspectMapDialog(page, 'change')
     const interactive = `${scheme}-1280-interactive.png`
     await page.screenshot({ path: join(out, interactive), fullPage: true })
     shots.push(interactive)
@@ -550,11 +551,56 @@ test('map card audit captures every card across themes and widths', { timeout: 1
 })
 
 
+async function inspectMapDialog(page, name) {
+  const dialog = page.locator('.map-layer-dialog')
+  const geometry = await dialog.evaluate(node => {
+    const rect = node.getBoundingClientRect()
+    const body = node.querySelector('.map-layer-dialog-content')
+    return {
+      fits: rect.top >= 0 && rect.bottom <= innerHeight + 1 && rect.left >= 0 && rect.right <= innerWidth + 1,
+      overflow: body.scrollWidth - body.clientWidth,
+      theme: document.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light',
+    }
+  })
+  assert.ok(geometry.fits && geometry.overflow <= 1, name + JSON.stringify(geometry))
+  if (process.env.MAP_CARD_EVIDENCE_DIR) {
+    await dialog.screenshot({ animations: 'disabled', path: join(process.env.MAP_CARD_EVIDENCE_DIR, [geometry.theme, page.viewportSize().width, name].join('-') + '.png') })
+  }
+}
+
 async function assertResidentCardGeometry(page, { touch = false } = {}) {
   const panel = page.locator('[data-map-panel][data-map-panel-surface="unified"]').first()
   const tabs = panel.locator('[data-map-panel-tab]')
   assert.equal(await tabs.count(), 3, 'the resident card exposes three tabs')
   await panel.locator('[data-map-panel-tab="ai"]').click()
+
+  const query = panel.locator('[data-map-panel-tab-body="ai"] [data-map-panel-search]')
+  await query.fill('no-such-layer')
+  await query.press('Escape')
+  assert.equal(await query.inputValue(), '')
+  await query.fill('评分')
+  await panel.locator('[data-map-search-clear]:visible').click()
+  assert.equal(await query.evaluate(input => input === document.activeElement && !input.value), true)
+  const analysis = panel.locator('[data-map-analysis-toggle]')
+  await analysis.click()
+  const workbench = panel.locator('[data-map-workbench]')
+  const slider = workbench.locator('input[type="range"]')
+  assert.equal(await slider.getAttribute('aria-valuetext'), '全部时间')
+  await workbench.locator('[data-workbench-play]').click()
+  await workbench.locator('[data-workbench-row-select]').first().click()
+  await workbench.getByText('2026-01-02', { exact: true }).waitFor({ timeout: 5000 })
+  assert.equal(await workbench.locator('[data-workbench-row-select][aria-pressed="true"]').count(), 0)
+  await workbench.locator('[data-workbench-play][aria-label="暂停"]').click()
+  await slider.press('Home')
+  await workbench.locator('[data-workbench-bars] button').first().click()
+  assert.equal(await workbench.locator('[data-workbench-bars] button[aria-pressed="true"]').count(), 1)
+  assert.equal(await workbench.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true)
+  if (process.env.MAP_CARD_EVIDENCE_DIR) {
+    const theme = await page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light')
+    await panel.screenshot({ path: join(process.env.MAP_CARD_EVIDENCE_DIR, theme + (touch ? '-touch' : '-mouse') + '-analysis.png') })
+  }
+  await analysis.click()
+  assert.equal(await workbench.count(), 0)
 
   // The layers section expands by default and hosts the pending candidates.
   const layers = await page.evaluate(() => {
@@ -582,6 +628,9 @@ async function assertResidentCardGeometry(page, { touch = false } = {}) {
   const originalName = await longName.textContent()
   await longName.locator('xpath=ancestor::*[@data-map-panel-row]').locator('[aria-haspopup="dialog"]').last().click()
   assert.equal(await page.locator('[role="dialog"][aria-modal="true"]').getAttribute('aria-label'), originalName)
+  await inspectMapDialog(page, 'layer')
+  const opacity = page.locator('[data-map-panel-opacity] input')
+  assert.equal(await opacity.getAttribute('aria-valuetext'), await page.locator('[data-map-panel-opacity] output').textContent())
   assert.ok(await page.locator('[data-map-panel-legend] li').count() > 0, 'the operation dialog exposes the legend')
   await closeForegroundDialog(page)
   const scroller = panel.locator('[data-map-panel-tab-body="ai"]')
@@ -606,6 +655,7 @@ async function assertResidentCardGeometry(page, { touch = false } = {}) {
     `imagery keeps three flat rows with eye toggles and source dialogs: ${JSON.stringify(imagery)}`)
   await panel.locator('[data-map-panel-tab-body="imagery"] [data-map-imagery-row][data-imagery-kind="recent"] button[aria-haspopup="dialog"]').click()
   const recentDialog = page.locator('[data-map-imagery-dialog]')
+  await inspectMapDialog(page, 'basemap')
   assert.equal(await recentDialog.count(), 1, 'the recent imagery row opens its source dialog')
   assert.equal(await recentDialog.locator('[data-map-panel-source-title]').textContent(), 'World Imagery with a very long source name that must remain visible in its dialog')
   await page.evaluate(() => {
@@ -630,6 +680,12 @@ async function assertResidentCardGeometry(page, { touch = false } = {}) {
   })
   assert.equal(annotation.rows > 0 && annotation.dialogOpen, true,
     `the annotation row opens the shared operation dialog: ${JSON.stringify(annotation)}`)
+  await inspectMapDialog(page, 'annotation')
+  const originalSize = page.viewportSize()
+  await page.setViewportSize({ width: originalSize.width, height: 360 })
+  await inspectMapDialog(page, 'annotation-short')
+  await page.locator('[data-map-annotation-dialog] [data-map-panel-actions] button').scrollIntoViewIfNeeded()
+  await page.setViewportSize(originalSize)
   assert.equal(await page.locator('[data-map-annotation-dialog] input').first().inputValue(), '待核查点位名称很长需要在操作对话框中完整显示')
   await page.evaluate(() => {
     const dialog = document.querySelector('[data-map-annotation-dialog]')?.closest('[role="dialog"]')

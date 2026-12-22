@@ -284,7 +284,12 @@ export function CordisPanel({
   useLayoutEffect(() => {
     if (!open) return
     const rect = rootRef.current?.getBoundingClientRect()
-    if (rect !== undefined) setAnchor({ left: rect.left, bottom: viewport.height - rect.top + 8 })
+    if (rect === undefined) return
+    const inset = 12
+    const width = Math.min(420, viewport.width - 2 * inset)
+    const left = Math.max(inset, Math.min(rect.left, viewport.width - width - inset))
+    const bottom = Math.max(inset, Math.min(viewport.height - rect.top + 8, viewport.height * 0.4 - inset))
+    setAnchor({ left, bottom })
   }, [open, viewport])
 
   useDismissOnOutsidePointer(rootRef, open, setOpen)

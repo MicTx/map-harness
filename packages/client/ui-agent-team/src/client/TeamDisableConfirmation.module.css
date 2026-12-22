@@ -23,9 +23,27 @@
 
 .copy p + p {
   margin-top: 12px;
+  color: var(--dsw-alias-label-primary);
 }
 
 .error {
   color: var(--dsw-alias-state-error-primary);
   overflow-wrap: anywhere;
+}
+
+.dialog > :last-child {
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.dialog > :last-child > button {
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .dialog > :last-child > button { min-height: 44px; }
 }

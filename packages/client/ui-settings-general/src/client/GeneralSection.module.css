@@ -1,16 +1,15 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 24px;
   width: 100%;
   min-width: 0;
   padding: 8px 0;
   color: var(--dsw-alias-label-primary);
 }
 
-/* The page title keeps a 24px gap before the first visible group. */
 .title {
-  margin: 0 0 -4px;
+  margin: 0;
   font-size: 18px;
   line-height: 28px;
   font-weight: 500;
@@ -19,7 +18,7 @@
 .group {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -37,6 +36,7 @@
   line-height: 22px;
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
 }
 
 /* Empty outlets remain mounted so late registrations can reveal the group. */

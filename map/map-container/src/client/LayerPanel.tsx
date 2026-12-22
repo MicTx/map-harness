@@ -23,7 +23,8 @@ import {
 import { VISUAL_CHANGE_LAYER_ID, VISUAL_PROPOSAL_LAYER_ID } from '../comparison-limits.ts'
 import type { WaybackCatalogOwner } from './wayback-catalog.ts'
 import type { ResizeDirection } from './panel-geometry.ts'
-import { Button, SegmentedTabs, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { PanelWorkbench } from './Workbench.tsx'
+import { Button, IconChevronRightOutlineMedium, SegmentedTabs, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { downloadMapArtifact } from './artifact-download.ts'
 import { AnnotationSection } from './panel/AnnotationSection.tsx'
 import { BasemapSection } from './panel/BasemapSection.tsx'
@@ -331,18 +332,21 @@ export function LayerPanel({ surface = 'all', open: openProp, onOpenChange, wire
         {showLayerMeta && <span data-map-panel-meta="">{t('panel.layerCount', { count: String(faces.length) })}</span>}
         <Button
           variant="ghost" size="sm" type="button" data-map-panel-icon="" data-map-panel-collapse=""
-          aria-expanded={open} aria-label={open ? t('panel.collapse') : t('panel.expand')}
+          aria-controls={unifiedSurface ? `${panelId}:content` : undefined} aria-expanded={open} aria-label={open ? t('panel.collapse') : t('panel.expand')}
           title={open ? t('panel.collapse') : t('panel.expand')}
           onClick={() => setOpen(!open)}
         >
-          {open ? '▾' : '▸'}
+          <IconChevronRightOutlineMedium size={16} />
         </Button>
       </header>
 
       {unifiedSurface ? (
-        <div data-map-panel-body="" hidden={!open}>
+        <div id={`${panelId}:content`} data-map-panel-body="" hidden={!open}>
           {tabBody('imagery', imageryContent)}
-          {tabBody('ai', layersContent)}
+          {tabBody('ai', <>
+            {open && activeTab === 'ai' && <PanelWorkbench wire={wire} occurrence={occurrence} t={t} />}
+            {layersContent}
+          </>)}
           {tabBody('annotation', annotationContent)}
         </div>
       ) : open && (

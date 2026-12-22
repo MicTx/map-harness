@@ -61,9 +61,10 @@ export interface LbsKeyringService {
   /**
    * Select one configured key for a vendor under its usage mode.
    * @param vendorId - vendor whose key should serve the next operation.
+   * @param purpose - Catalog reads resolve a key without writing settings during plugin activation.
    * @returns the selected slot and resolved secret, or undefined when none can serve.
    */
-  select(vendorId: LbsVendorId): Promise<LbsKeySelection | undefined>
+  select(vendorId: LbsVendorId, purpose?: 'catalog' | 'request'): Promise<LbsKeySelection | undefined>
   /**
    * Record the classified outcome for one selected slot.
    * @param report - classified outcome for one selected slot.
@@ -106,8 +107,8 @@ export function createLbsKeyring(deps: LbsKeyringDeps): LbsKeyringService {
 
   return {
     document,
-    select(vendorId) {
-      return serialize(vendorId, async () => {
+    select(vendorId, purpose = 'request') {
+      const resolve = async (): Promise<LbsKeySelection | undefined> => {
         let pool = poolOf(document(), vendorId)
         const refs = pool.slots.map(slot => slot.ref)
         const described = refs.length > 0 ? await deps.credentials.describe(refs) : {}
@@ -153,6 +154,8 @@ export function createLbsKeyring(deps: LbsKeyringDeps): LbsKeyringService {
           }
           const latestIndex = latest.slots.indexOf(latestSlot)
           const nextCursor = latest.mode === 'priority' ? 0 : (latestIndex + 1) % Math.max(latest.slots.length, 1)
+          const selection = { vendorId, slot: latestSlot, value, nextCursor }
+          if (purpose === 'catalog') return selection
           const updated: LbsVendorPool = {
             ...latest,
             cursor: nextCursor,
@@ -169,10 +172,12 @@ export function createLbsKeyring(deps: LbsKeyringDeps): LbsKeyringService {
           await writeVendor(vendorId, updated)
           const key = `${vendorId}:${latestSlot.id}`
           pendingSelections.set(key, (pendingSelections.get(key) ?? 0) + 1)
-          return { vendorId, slot: latestSlot, value, nextCursor }
+          return selection
         }
         return undefined
-      })
+      }
+      // Catalog activation can run inside the settings reload of an outstanding request.
+      return purpose === 'catalog' ? resolve() : serialize(vendorId, resolve)
     },
     report(report) {
       return serialize(report.vendorId, async () => {

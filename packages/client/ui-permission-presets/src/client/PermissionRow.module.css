@@ -3,13 +3,15 @@
 .row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 16px 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .rowText {
-  flex: 1;
+  flex: 1 1 112px;
+  overflow-wrap: anywhere;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -43,7 +45,9 @@
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  height: 36px;
+  min-height: 36px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 0 14px;
   border: none;
   border-radius: var(--dsw-radius-md);
@@ -62,9 +66,25 @@
 }
 
 .selector:disabled {
+  color: var(--dsw-alias-label-dimmed);
   cursor: default;
 }
 
 .chevron {
   flex: none;
+}
+
+.selector:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.selector:active:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (pointer: coarse) {
+  .selector {
+    min-height: 44px;
+  }
 }

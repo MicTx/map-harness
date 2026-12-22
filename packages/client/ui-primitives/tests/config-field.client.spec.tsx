@@ -18,6 +18,7 @@ it('shares controlled inputs and reset actions between generated and custom form
   fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
   expect(props.onReset).toHaveBeenCalledOnce()
   view.rerender(<ConfigField {...props} choices={['500', '600']} invalid />)
+  expect(screen.getByRole('combobox').getAttribute('aria-describedby')).toBe(screen.getByRole('status').id)
   expect(screen.getByRole('status').textContent).toBe('Invalid value')
   fireEvent.change(screen.getByRole('combobox'), { target: { value: '' } })
   fireEvent.change(screen.getByRole('combobox'), { target: { value: '600' } })

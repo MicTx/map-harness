@@ -16,6 +16,7 @@ import type { PanelSubmit } from '../gesture-submit.ts'
 import { PANEL_TEXT_VERSION, serializePanelRequestText } from '../panel-request.ts'
 import { panelAnnotationsOf, type PanelAnnotationFace } from '../panel-view.ts'
 import type { MapContainerWire } from '../state.ts'
+import { PanelSearch } from './PanelSearch.tsx'
 import { PanelTableHeader } from './PanelTableHeader.tsx'
 
 const ANNOTATION_TOOLS: readonly AnnotationDrawKind[] = ['point', 'line', 'polygon', 'rectangle']
@@ -363,17 +364,8 @@ export function AnnotationSection({
       </div>
       {drawingStatus !== 'idle' && <small role="status">{t(`panel.annotation.status.${drawingStatus}` as const)}</small>}
       {drawingError !== null && <small role="alert">{t(`panel.annotation.error.${drawingError}` as const)}</small>}
-      {(annotations.length > 4 || annotationSearch !== '') && (
-        <Input
-          type="search"
-          data-map-panel-search=""
-          className="map-panel-search"
-          aria-label={t('panel.annotation.search')}
-          placeholder={t('panel.annotation.search')}
-          value={annotationSearch}
-          onInput={event => setAnnotationSearch(event.currentTarget.value)}
-        />
-      )}
+      <PanelSearch count={annotations.length} label={t('panel.annotation.search')} clearLabel={t('panel.search.clear')}
+        value={annotationSearch} onChange={setAnnotationSearch} />
       <div ref={annotationListRef} data-map-panel-list="" data-overflow={!unifiedSurface && annotationListOverflows ? '' : undefined}>
         {annotations.length === 0 && <p data-map-panel-empty="">{t('panel.annotation.empty')}</p>}
         {annotations.length > 0 && searchedAnnotations.length === 0 && <p data-map-panel-empty="">{t('panel.annotation.noMatches')}</p>}

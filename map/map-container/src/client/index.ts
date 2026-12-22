@@ -7,7 +7,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
-import { createElement, type ReactNode } from 'react'
+import { createElement, useSyncExternalStore, type ReactNode } from 'react'
 import { createMapSessionBinding, useMapTabOwnership, type MapSessionBinding } from './default-open.ts'
 import { MapTabBody, type MapTabBodyProps } from './MapTabBody.tsx'
 import { MapSessionAction, type MapSessionActionProps } from './MapSessionAction.tsx'
@@ -30,6 +30,7 @@ const WAYBACK_CATALOG_TIMEOUT_MS = 15_000
 const WAYBACK_CATALOG_MAX_BODY_BYTES = 1 << 20
 
 interface BoundMapTabSlotProps extends MapTabBodyProps {
+  readonly mounted: ClientContext['sidebarRight']['mounted']
   readonly binding: MapSessionBinding
   readonly panelSubmit: PanelSubmit
   readonly changeSubmit: PanelChangeSubmit
@@ -40,13 +41,15 @@ interface BoundMapTabSlotProps extends MapTabBodyProps {
 }
 
 function BoundMapTab({
-  binding, panelSubmit, changeSubmit, imageUrl, browserStorage, waybackCatalog, layerDataCache, ...props
+  mounted, binding, panelSubmit, changeSubmit, imageUrl, browserStorage, waybackCatalog, layerDataCache, ...props
 }: BoundMapTabSlotProps): ReactNode {
   const { tab } = props.useTabInfo()
   const owns = useMapTabOwnership(binding, props.sessionId, tab.id)
   // Restored duplicates may reach React before their layout can be reconciled.
   // Only the canonical record is allowed to start the asynchronous SDK load.
-  if (!owns) return null
+  const blank = props.useSession(snapshot => snapshot.blank)
+  const current = useSyncExternalStore(listener => mounted.subscribe(listener), () => mounted.getSnapshot() === props.sessionId)
+  if (!owns || (blank && !current)) return null
   return createElement(MapTabBody, {
     ...props,
     key: props.sessionId,
@@ -104,6 +107,7 @@ export function apply(ctx: ClientContext): void {
   const imageUrl: MapImageUrl = (sessionId, attachment) => ctx.uiConversation.imageUrl(sessionId, attachment)
   const renderTab = (props: MapTabBodyProps): ReactNode => createElement(BoundMapTab, {
     ...props,
+    mounted: ctx.sidebarRight.mounted,
     binding,
     panelSubmit,
     changeSubmit,
@@ -122,6 +126,9 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register(
     { name: 'sidebar.right.pane.tab', key: MAP_TAB_ID, locale: NS }, renderTab,
   )), 'map-container: body')
+  ctx.effect(() => ctx.slots.inject('conversation.hero.options', () => ctx.slots.register({
+    name: 'conversation.hero.options', id: 'session-map', order: -10, locale: NS,
+  }, renderAction)), 'map-container: new session action')
   ctx.effect(() => ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
     name: 'conversation.session.header.utilities', id: 'session-map', order: -10, locale: NS,
   }, renderAction)), 'map-container: conversation action')

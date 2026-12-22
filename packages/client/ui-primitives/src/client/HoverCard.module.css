@@ -26,6 +26,15 @@
    A card too tall for that holds the viewport's bottom and end margins.
    Chromium tries five fallbacks, so there the browser's own overflow shift
    keeps such a card inside the viewport instead, against its edges. */
+.compact,
+.compactStart {
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 8px - max(8px, var(--dsh-frame-overlay-top, 8px)));
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
 .compact {
   position-area: inline-end span-block-end;
   inset-block: 0 8px;

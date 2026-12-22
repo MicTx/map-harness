@@ -110,12 +110,6 @@
   color: var(--dsw-alias-state-warn-label);
 }
 
-/* Expanded terminal + Inspect pill wrapper, as in ToolRow's .bodyWrap. */
-.bodyWrap {
-  display: flex;
-  flex-direction: column;
-}
-
 .visuallyHidden {
   position: absolute;
   width: 1px;

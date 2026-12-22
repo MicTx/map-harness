@@ -354,10 +354,10 @@ export function BasemapSection({
             </select>
             {currentBase !== undefined && <small data-map-panel-source-title="">{currentBase.title}</small>}
           </label>
-          <label data-map-panel-field="">
+          <label data-map-panel-field="" data-map-panel-opacity="">
             <span>{t('panel.imagery.opacity')}</span>
             <input
-              type="range"
+              type="range" aria-valuetext={`${Math.round(imageryDisplay.recentOpacity * 100)}%`}
               data-map-imagery-opacity=""
               min="0"
               max="1"

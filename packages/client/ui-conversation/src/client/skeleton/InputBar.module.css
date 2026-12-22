@@ -66,7 +66,7 @@
      drawn as the elevation hairline so it costs no layout; the shadow is the
      soft elevation tier. Fill: the input surface token (elevated in dark). */
   border: 0;
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-panel);
   background: var(--dsw-specific-input-major);
   box-shadow: var(--dsw-elevation-soft);
@@ -89,6 +89,11 @@
   .card {
     font-size: max(16px, var(--dsh-content-font-size, 14px));
   }
+}
+
+.card:has(.input:focus-visible) {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
 }
 
 /* No-workspace trigger state: an inset 1px dashed outline marks the card as a
@@ -228,14 +233,11 @@
   visibility: hidden;
 }
 
-/* figma 34:10434: #ADB2B8 light / #81858C dark — the caption pair exactly.
-   Insets mirror .input's pads (the other right 4px sits on .scroll). One
-   ellipsized line: a wrapped second line would clip against the docked
-   36px floor. */
+/* Insets mirror the editor padding. Docked prompts stay on one line. */
 .placeholder {
   position: absolute;
   inset: 4px 8px auto 14px;
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -275,8 +277,10 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 4px 8px 8px;
+  gap: 8px 12px;
+  margin-inline: 8px;
+  padding: 6px 0 8px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
   min-width: 0;
   /* Size container so the chips inside can collapse to icon-only when the
      card runs out of row width (PermissionSelect @container rule). Anonymous
@@ -337,8 +341,7 @@
   width: 32px;
   height: 32px;
   border: none;
-  border-radius: 999px;
-  corner-shape: round;
+  border-radius: var(--dsw-radius-md);
   background: var(--dsw-specific-selector);
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
@@ -434,12 +437,6 @@
   animation: input-sending 800ms linear infinite;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sendingSpinner {
-    animation-duration: 2400ms;
-  }
-}
-
 @keyframes input-sending {
   to { transform: rotate(360deg); }
 }
@@ -472,13 +469,6 @@
     gap: 8px;
   }
 
-  .add,
-  .primary {
-    width: 40px;
-    height: 40px;
-    min-width: 40px;
-    min-height: 40px;
-  }
 }
 
 :global([data-rightbar-stacked][data-sheet-snap='collapsed']) .dock {
@@ -495,5 +485,43 @@
 }
 
 :global([data-rightbar-stacked][data-sheet-snap='collapsed']) .row {
-  padding: 0 8px 4px;
+  padding-block: 4px;
+}
+
+.add:focus-visible,
+.primary:focus-visible,
+.select:focus-visible,
+.retry:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .add {
+    border-radius: var(--dsw-radius-lg);
+  }
+
+  .add,
+  .primary {
+    width: 44px;
+    height: 44px;
+  }
+
+  .select,
+  .retry {
+    min-height: 44px;
+    border-radius: var(--dsw-radius-lg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cardWorkspaceTrigger::after,
+  .primary {
+    transition: none;
+  }
+
+  .pending,
+  .sendingSpinner {
+    animation: none;
+  }
 }

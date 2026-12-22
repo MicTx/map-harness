@@ -62,7 +62,7 @@
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   box-shadow: var(--dsw-elevation-prominent);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 20px;
   color: var(--dsw-alias-label-secondary);
   cursor: default;
@@ -221,4 +221,16 @@
   margin: 0;
   align-self: safe start;
   justify-self: safe end;
+}
+
+.trigger:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .trigger {
+    min-height: 44px;
+    border-radius: var(--dsw-radius-lg);
+  }
 }

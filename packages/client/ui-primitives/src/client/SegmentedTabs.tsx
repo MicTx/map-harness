@@ -46,7 +46,8 @@ function SegmentedTabButton<Value extends string>({ item, index, value, onSelect
  * Keyboard selection also moves focus; only the selected tab is a tab stop.
  * @param props.label - localized accessible name for the tab list.
  * @param props.className - layout placement; panels remain caller-owned.
- * @param props.size - `sm` draws 30px tabs with a 2px inset (34px tall); the default `md` draws 34px tabs with a 4px inset (42px tall).
+ * @param props.size - `sm` uses a 30px minimum with a 2px inset and `md` uses 34px with a 4px inset.
+ * Both allow wrapping and use a 44px minimum on coarse pointers.
  * @returns the tab list, without its panels.
  */
 export function SegmentedTabs<Value extends string>({ items, value, onChange, label, className, size = 'md' }: {

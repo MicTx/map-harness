@@ -136,12 +136,15 @@ function KeyField(props: {
       <p className={styles['hint']}>{t(vendorHintKey(vendor.id))}</p>
       <KeyBadges row={row} t={t} />
       <div className={styles['rowControls']}>
-        <Switch
-          checked={row.enabled}
-          label={t('enableLabel')}
-          disabled={poolDisabled}
-          onChange={(enabled) => { void actions.edit({ kind: 'enable', vendorId: vendor.id, slotId: row.slot.id, enabled }) }}
-        />
+        <div className={styles['enableRow']}>
+          <span>{t('enableLabel')}</span>
+          <Switch
+            checked={row.enabled}
+            label={t('enableLabel')}
+            disabled={poolDisabled}
+            onChange={(enabled) => { void actions.edit({ kind: 'enable', vendorId: vendor.id, slotId: row.slot.id, enabled }) }}
+          />
+        </div>
         <Button
           variant="outline"
           size="sm"
@@ -240,10 +243,12 @@ function VendorCard(props: EditorProps): ReactNode {
         </span>
       </div>
       <div className={styles['editor']}>
-        <div className={styles['editorHeader']}>
-          <h3 className={styles['editorTitle']}>{setup === true ? t('setupTitle') : t('title')}</h3>
-          <p className={styles['editorRoute']}>{setup === true ? t('setupHint') : t(modeHintKey(mode))}</p>
-        </div>
+        {setup === true && (
+          <div className={styles['editorHeader']}>
+            <h3 className={styles['editorTitle']}>{t('setupTitle')}</h3>
+            <p className={styles['hint']}>{t('setupHint')}</p>
+          </div>
+        )}
         <div className={styles['field']}>
           <span className={styles['fieldLabel']}>{t('mode.label')}</span>
           <SegmentedControl<LbsKeyMode>

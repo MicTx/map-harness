@@ -8,6 +8,8 @@
  */
 import '../../../packages/client/ui-theme/src/styles/base.css'
 import '../../../packages/client/ui-theme/src/styles/design-platform.css'
+import { Context } from '@deepseek-ai/cordis'
+import { installIconSprite } from '../../../packages/client/ui-theme/src/client/icon-sprite.ts'
 import { createRoot } from 'react-dom/client'
 import { createElement, useMemo, useState, type ReactNode } from 'react'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
@@ -148,11 +150,12 @@ const styledLayer = {
     classification: 'equal-interval', breaks: [10, 20], domain: { min: 0, max: 30 },
     palette: ['#f7fbff', '#6baed6', '#08306b'], missingColor: '#bdbdbd', overflowColor: '#616161', missingLabel: 'no data',
     styleVersion: 'style-a',
+    timeBinding: { timeField: 'at', timezone: 'UTC', granularity: 'day', window: { from: '2026-01-01T00:00:00Z', to: '2026-01-03T00:00:00Z' } },
   },
   data: { type: 'FeatureCollection', features: [
-    { type: 'Feature', id: 's1', geometry: { type: 'Point', coordinates: [116.39, 39.9] }, properties: { score: 5 } },
-    { type: 'Feature', id: 's2', geometry: { type: 'Point', coordinates: [116.4, 39.91] }, properties: { score: 15 } },
-    { type: 'Feature', id: 's3', geometry: { type: 'Point', coordinates: [116.41, 39.92] }, properties: { score: 25 } },
+    { type: 'Feature', id: 's1', geometry: { type: 'Point', coordinates: [116.39, 39.9] }, properties: { score: 5, at: '2026-01-01T00:00:00Z' } },
+    { type: 'Feature', id: 's2', geometry: { type: 'Point', coordinates: [116.4, 39.91] }, properties: { score: 15, at: '2026-01-02T00:00:00Z' } },
+    { type: 'Feature', id: 's3', geometry: { type: 'Point', coordinates: [116.41, 39.92] }, properties: { score: 25, at: '2026-01-03T00:00:00Z' } },
   ] },
 }
 
@@ -375,6 +378,7 @@ function ControlsOnlyStage(): ReactNode {
   </div>
 }
 
+installIconSprite(new Context(), undefined)
 installMapTheme()
 const AUDIT_STYLE = document.createElement('style')
 AUDIT_STYLE.textContent = `

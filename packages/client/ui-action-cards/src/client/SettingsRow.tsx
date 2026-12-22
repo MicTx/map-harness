@@ -1,5 +1,5 @@
 /** General settings row for the switch that offers action cards. */
-import { useCallback, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { Button, IconInfoOutlineRegular, Switch, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -29,6 +29,7 @@ export interface SettingsRowInjected {
 export function SettingsRow({ useCardSettings, setEnabled, t }:
   PropsRuntime<'settings.general.group.display.item'> & PropsLocale<'actionCards'> & InjectFace<SettingsRowInjected>) {
   const settings = useCardSettings(value => value)
+  const descriptionId = useId()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const changeEnabled = useCallback((enabled: boolean): void => {
@@ -38,19 +39,19 @@ export function SettingsRow({ useCardSettings, setEnabled, t }:
       .finally(() => { setBusy(false) })
   }, [setEnabled])
   return <div className={css.row}>
-    <div>
+    <div className={css.copy}>
       <div className={css.title}>{t('settings.title')}</div>
       <div className={css.description}>
-        <span>{t('settings.description')}</span>
+        <span id={descriptionId}>{t('settings.description')}</span>
         <Tooltip label={t('settings.details')} side="bottom" delayMs={300} maxWidth={300} portal openOnClick>
           <Button variant="ghost" size="sm" className={css.infoButton} aria-label={t('settings.detailsLabel')}>
             <IconInfoOutlineRegular size={11} aria-hidden="true" />
           </Button>
         </Tooltip>
       </div>
-      {failed && <div role="alert">{t('settings.error')}</div>}
+      {failed && <div className={css.error} role="alert">{t('settings.error')}</div>}
     </div>
-    <Switch checked={settings.value?.enabled === true} label={t('settings.title')}
+    <Switch checked={settings.value?.enabled === true} label={t('settings.title')} describedBy={descriptionId}
       disabled={busy || settings.status !== 'ready' || !settings.writable}
       onChange={changeEnabled} />
   </div>

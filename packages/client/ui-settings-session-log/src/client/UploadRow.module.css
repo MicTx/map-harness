@@ -2,7 +2,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 16px;
+  overflow-wrap: anywhere;
   padding: 16px 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
@@ -17,4 +18,22 @@
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
+}
+
+@media (pointer: coarse) {
+  .row [role='switch'] {
+    margin: 12px 4px;
+  }
+
+  .row [role='switch']::after {
+    content: '';
+    position: absolute;
+    inset: -12px -4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row [role='switch'] > span {
+    transition: none;
+  }
 }

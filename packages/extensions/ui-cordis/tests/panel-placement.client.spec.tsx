@@ -40,4 +40,7 @@ it('places the open panel from the trigger and the application viewport height, 
   expect([panel().style.left, panel().style.bottom]).toEqual(['12px', '76px'])
   ui.rerender(<CordisPanel {...panelProps({ width: 1024, height: 900 })} />)
   expect([panel().style.left, panel().style.bottom]).toEqual(['12px', '208px'])
+  root.getBoundingClientRect = () => new DOMRect(54, 120, 200, 40)
+  ui.rerender(<CordisPanel {...panelProps({ width: 390, height: 400 })} />)
+  expect([panel().style.left, panel().style.bottom]).toEqual(['12px', '148px'])
 })

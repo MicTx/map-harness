@@ -25,7 +25,7 @@ describe('TurnUsagePanel', () => {
     }
     const view = render(<TurnUsagePanel usage={usage} t={t} />)
 
-    const trigger = view.getByRole('button')
+    const trigger = view.getByRole('button', { name: 'Usage 15.8K tok' })
     expect(trigger.textContent).toBe('Usage 15.8K tok')
     expect(trigger.querySelector('svg')).not.toBeNull()
     expect(trigger.getAttribute('aria-haspopup')).toBe('dialog')

@@ -1115,12 +1115,24 @@ describe('CatalogTree', () => {
           label: 'indexer', activity: 'running',
         }],
       }),
+      [GRANDCHILD]: catalog({ entries: [{ id: 'great-grandchild' as SessionId, mode: 'continuable', label: 'deep', activity: 'inactive' }] }),
     })
     render(<HeaderCatalog {...input} />)
     await Promise.resolve()
     const worker = screen.getByRole('treeitem', { name: /worker/ })
     fireEvent.keyDown(worker, { key: 'ArrowRight' })
-    expect(screen.getByRole('treeitem', { name: /indexer/ })).toBeTruthy()
+    const child = screen.getByRole('treeitem', { name: /indexer/ })
+    fireEvent.keyDown(worker, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(child)
+    fireEvent.keyDown(child, { key: 'ArrowRight' })
+    fireEvent.keyDown(child, { key: 'ArrowRight' })
+    const deep = screen.getByRole('treeitem', { name: /deep/ })
+    expect(document.activeElement).toBe(deep)
+    fireEvent.keyDown(deep, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(child)
+    fireEvent.keyDown(child, { key: 'ArrowLeft' })
+    fireEvent.keyDown(child, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(worker)
     fireEvent.keyDown(worker, { key: 'ArrowLeft' })
     expect(screen.queryByRole('treeitem', { name: /indexer/ })).toBeNull()
   })

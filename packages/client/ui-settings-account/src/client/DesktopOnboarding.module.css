@@ -65,6 +65,7 @@
 }
 
 .welcome {
+  overflow: clip;
   max-width: 2200px;
   width: 100%;
   height: 100%;
@@ -151,10 +152,8 @@
   min-height: 222px;
   padding: 48.5px 32.5px 64.5px;
   border: 0;
-  border-radius: 32px;
+  border-radius: var(--dsw-radius-xl);
   background: var(--dsw-alias-onboarding-card-fill);
-  box-shadow: 8px 8px 24px color-mix(in srgb, var(--dsw-alias-onboarding-accent) 8%, transparent),
-    4px 4px 12px color-mix(in srgb, var(--dsw-alias-onboarding-accent) 4%, transparent);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -174,7 +173,7 @@
 .card::before { border: 0.5px solid var(--dsw-alias-border-l2); }
 .card::after {
   padding: 2px;
-  background: conic-gradient(from var(--dsh-onboarding-border-angle), var(--card-border-stops));
+  background: conic-gradient(from 90deg, var(--card-border-stops));
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
   opacity: 0;
@@ -190,21 +189,11 @@
 @media (hover: hover) {
   .selected:hover::after { opacity: 1; }
 }
-.selected::after { animation: borderSweep 14s linear infinite; }
+
 .officeCard, .card[data-process='compact'] { --card-border-stops: var(--dsw-gradient-onboarding-violet-stops); }
 .card[data-process='detailed'] { --card-border-stops: var(--dsw-gradient-onboarding-cyan-stops); }
 
-@property --dsh-onboarding-border-angle {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 90deg;
-}
-
-@keyframes borderSweep {
-  from { --dsh-onboarding-border-angle: 90deg; }
-  to { --dsh-onboarding-border-angle: 450deg; }
-}
-.card:focus-visible, html:not([data-input-modality='pointer']) .card:has(:focus-visible) { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 5px; }
+.card:focus-visible, html:not([data-input-modality='pointer']) .card:has(:focus-visible) { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 5px; }
 .card[aria-disabled='true'] { cursor: wait; }
 .cardTop { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; height: 40px; margin-bottom: 12px; }
 .cardCheckbox { position: static; }
@@ -242,7 +231,7 @@
 
 .navigation button { pointer-events: auto; }
 .navigation button { display: flex; align-items: center; gap: 20px; padding: 0; border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 16px; font-weight: 300; line-height: 32px; cursor: pointer; }
-.navigation button:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 5px; }
+.navigation button:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 5px; }
 @media (hover: hover) {
   .navigation button:hover:not(:disabled) { color: var(--dsw-alias-label-primary); }
 }
@@ -251,13 +240,13 @@
 .confirmation { padding: 22px 24px 0; color: var(--dsw-alias-label-primary); }
 .confirmationHeading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .confirmation h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; }
-.confirmationClose { display: flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border: 0; border-radius: 28px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }
+.confirmationClose { display: flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }
 @media (hover: hover) {
   .confirmationClose:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 .confirmation p { margin: 0; font-size: 14px; line-height: 22px; }
-.confirmationActions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-.dialogButton { border-radius: 12px; font-family: var(--dsw-font-family); font-weight: 500; }
+.confirmationActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.dialogButton { border-radius: var(--dsw-radius-md); font-family: var(--dsw-font-family); font-weight: 500; }
 .dialogButton:first-child { font-weight: 400; }
 
 @media (max-height: 760px) {
@@ -303,12 +292,12 @@
 @media (prefers-reduced-motion: reduce) {
   .page button, .card, .card::before, .card::after { transition: none; }
 
-  .page, .fileIcons > svg, .selected::after { animation: none; }
+  .page, .fileIcons > svg { animation: none; }
 }
 
 .page .action {
   height: 44px;
-  border-radius: 12px;
+  border-radius: var(--dsw-radius-md);
   padding: 0 24px;
   font-family: var(--dsw-font-family);
   font-size: 14px;
@@ -317,7 +306,7 @@
 }
 
 .page .action:focus-visible {
-  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 3px;
 }
 
@@ -335,7 +324,7 @@
   width: 24px;
   height: 24px;
   border: 2px solid var(--dsw-alias-onboarding-checkbox-border);
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: var(--dsw-alias-label-primary-foreground);
   pointer-events: none;
@@ -347,3 +336,51 @@
   background: var(--dsw-alias-brand-primary);
 }
 .cardCheckbox input:checked + .indicator svg { visibility: visible; }
+
+.confirmationClose:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .navigation button, .confirmationActions button, .status button { min-height: 44px; }
+  .confirmationClose { width: 44px; height: 44px; border-radius: var(--dsw-radius-md); }
+}
+
+/* Keep navigation and retry in the scroll flow when centered steps run out of space. */
+@media (max-width: 840px), (max-height: 599px) {
+  .page {
+    --page-padding: 24px;
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    gap: 24px;
+    box-sizing: border-box;
+    padding: 48px var(--page-padding) 24px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .content, .welcome .copy, .navigation, .status, .primaryAction {
+    position: static;
+    transform: none;
+    width: 100%;
+    flex: none;
+  }
+
+  .content { margin: auto; gap: 24px; }
+  .welcome { height: auto; overflow: visible; }
+  .welcomeIllustration { position: static; width: min(100%, 420px); height: auto; margin: 24px auto 0; }
+  .welcomeArtwork { position: static; width: 100%; }
+  .credit { grid-template-columns: minmax(0, 400px); }
+  .creditIllustration { width: min(100%, 32vh); justify-self: center; }
+  .creditActions { gap: 12px; flex-wrap: wrap; }
+  .start, .creditActions { margin-top: 24px; }
+  .primaryAction { margin-top: 0; }
+  .card { min-height: 0; padding: 20px; }
+  .navigation button { gap: 8px; }
+}
+
+@media (max-width: 840px) {
+  .purposeCards, .processCards { grid-template-columns: minmax(0, 1fr); }
+}

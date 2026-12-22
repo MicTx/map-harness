@@ -77,3 +77,20 @@
     margin-left: 0;
   }
 }
+
+.trigger:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .trigger {
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: var(--dsw-radius-lg);
+  }
+
+  .root + .root {
+    margin-inline-start: 0;
+  }
+}

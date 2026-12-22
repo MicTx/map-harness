@@ -1,32 +1,60 @@
-.entryName { display: flex; align-items: center; gap: 8px; }
-.entryTitle { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
-.activeMark { flex: none; margin-left: auto; }
-.entryIcon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; }
-.sidebarEntry { position: relative; }
-.sidebarEntry .entryName { padding-right: 28px; }
-.sidebarEntry .activeMark {
-  position: absolute;
-  right: 9px;
-  top: 50%;
-  transform: translateY(-50%);
-  opacity: 0;
-  pointer-events: none;
+.entries {
+  min-inline-size: min(224px, calc(100vw - 32px));
 }
-.pinAnchor { position: absolute; right: 6px; top: 0; bottom: 0; display: flex; align-items: center; }
-.pinButton { width: 22px; height: 22px; padding: 0; color: var(--dsw-alias-label-tertiary); }
 
-.sidebarEntry .pinButton:active:not(:disabled) { background: transparent; }
+.entryName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 
-@media (hover: hover) {
-  .sidebarEntry:hover > div:first-child > button { background: var(--dsw-alias-interactive-bg-hover); }
-  .sidebarEntry .pinButton:hover:not(:disabled) {
-    color: var(--dsw-alias-label-primary);
-    background: transparent;
-  }
-  .pinAnchor { opacity: 0; }
-  .sidebarEntry .activeMark { opacity: 1; }
-  .sidebarEntry:hover .pinAnchor,
-  :global(html[data-input-modality='keyboard']) .sidebarEntry:focus-within .pinAnchor { opacity: 1; }
-  .sidebarEntry:hover .activeMark,
-  :global(html[data-input-modality='keyboard']) .sidebarEntry:focus-within .activeMark { opacity: 0; }
+.entryTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.activeMark {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.entryIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.sidebarEntry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.pinAnchor { display: inline-flex; }
+
+.sidebarEntry .pinButton {
+  width: 28px;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.pinButton:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.separator {
+  height: 0.5px;
+  margin: 3px 8px;
+  background: var(--dsw-alias-border-l2);
+}
+
+@media (pointer: coarse) {
+  .entries { --dsh-menu-row-height: 44px; }
+  .sidebarEntry .pinButton { width: 44px; height: 44px; }
 }

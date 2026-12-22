@@ -221,6 +221,11 @@
 }
 
 @media (pointer: coarse) {
+  .iconButton {
+    width: 44px;
+    height: 44px;
+  }
+
   /* Retain the footprint so hiding the control cannot change its room measurement. */
   .panelBody :global([data-dockkit-split-control]:has(> [data-dockkit-split-blocked])) {
     visibility: hidden;
@@ -334,4 +339,13 @@
   .panel :global([data-dockkit-float][data-sidebar-right-flash]) {
     animation-timing-function: step-end;
   }
+}
+
+.iconButton:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.iconButton:active {
+  background: var(--dsw-alias-interactive-bg-active);
 }

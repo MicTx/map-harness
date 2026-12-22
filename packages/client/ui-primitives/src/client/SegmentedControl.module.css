@@ -12,7 +12,9 @@
   position: relative;
   display: inline-grid;
   grid-auto-flow: column;
-  grid-auto-columns: 1fr;
+  grid-auto-columns: minmax(0, 1fr);
+  box-sizing: border-box;
+  max-width: 100%;
   gap: 2px;
   padding: 4px;
   border-radius: var(--dsw-radius-md);
@@ -38,8 +40,8 @@
   box-sizing: border-box;
   position: relative;
   z-index: 1;
-  height: 28px;
-  padding: 0 16px;
+  min-height: 28px;
+  padding: 4px 12px;
   border: 0;
   border-radius: var(--dsw-radius-sm);
   background: transparent;
@@ -48,7 +50,7 @@
   font-size: 13px;
   line-height: 20px;
   font-weight: 500;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: color 120ms ease;
 }
@@ -78,4 +80,8 @@
   .tab {
     transition: none;
   }
+}
+
+@media (pointer: coarse) {
+  .tab { min-height: 44px; }
 }

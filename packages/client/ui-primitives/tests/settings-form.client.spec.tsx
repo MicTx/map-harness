@@ -61,7 +61,11 @@ it('blocks the save while a draft is invalid or one is in flight, and reports a 
 })
 
 it('says the document is read-only over the controls', () => {
-  renderForm({ writable: false })
+  const { onSave } = renderForm({ writable: false, dirty: true })
+  const save = screen.getByRole('button', { name: labels.save })
+  expect(save).toHaveProperty('disabled', true)
+  fireEvent.click(save)
+  expect(onSave).not.toHaveBeenCalled()
 
   expect(screen.getByRole('status').textContent).toBe(labels.readOnly)
   expect(screen.getByLabelText('Field')).toBeTruthy()

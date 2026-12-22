@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Users see one plugin recommendation below the completed answer, with the plugin's current title and description in the interface language. The title and description form one target that highlights on hover; clicking it opens the plugin's details in Plugins without enabling it or changing the Session. Enable and Not now remain separate choices. A connector the profile lacks shows its own title and description as plain text, offers Install and enable, and lists install scripts pnpm blocked for approval. An enabled connector's card offers Connect account beside its status unless dismissed or failed. Decisions and the details link survive reconnecting.
+Each completed answer can show one plugin recommendation. Its localized title and description highlight together on hover or press and show a keyboard focus ring. Selecting them opens plugin details without enabling the plugin or changing the Session. Enable and Not now remain separate. Missing connectors show plain text, Install and enable, and any installation scripts pnpm blocked for approval. Enabled connectors offer Connect account beside their status unless dismissed or failed. Decisions and details links survive reconnection.
 
 ## Table of Contents
 

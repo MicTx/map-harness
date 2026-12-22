@@ -29,3 +29,7 @@
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }
+
+.iconButton:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}

@@ -23,9 +23,10 @@
 
 .notice {
   margin: 0 8px 6px;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 11px;
-  line-height: 16px;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .noticeError {

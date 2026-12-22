@@ -54,7 +54,7 @@ dsh-device-pairing {
   grid-column: 1 / -1;
   padding: 12px;
   border: 0.5px solid color-mix(in srgb, var(--dsh-pairing-banner-color) 40%, transparent);
-  border-radius: var(--dsw-radius-lg, 12px);
+  border-radius: var(--dsw-radius-md, 12px);
   color: var(--dsw-alias-label-primary, light-dark(#222, #eee));
   line-height: 20px;
 }
@@ -99,7 +99,7 @@ dsh-device-pairing {
   font: inherit;
   font-weight: 500;
   border: 0.5px solid var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 16%, transparent));
-  border-radius: var(--dsw-radius-sm, 8px);
+  border-radius: var(--dsw-radius-md, 12px);
   color: var(--dsw-alias-label-primary, light-dark(#222, #eee));
   background: var(--dsw-alias-bg-layer-1, light-dark(#fff, #232324));
   cursor: pointer;
@@ -114,7 +114,7 @@ dsh-device-pairing {
 }
 
 .dsh-device-pairing-button:focus-visible {
-  outline-style: solid;
+  outline: 2px solid var(--dsw-alias-state-business-primary, light-dark(#2856ad, #91b7ff));
   outline-offset: 2px;
 }
 

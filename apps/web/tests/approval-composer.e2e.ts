@@ -122,7 +122,7 @@ describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard'] a
         }
       } finally { root.style.textAlign = before }
     })
-    expect(defaults).toEqual({ alignment: 'center', wrapping: 'nowrap' })
+    expect(defaults).toEqual({ alignment: 'center', wrapping: 'wrap' })
 
     if (MODE !== 'record') {
       const snapshot = await captureStableAria(page, '[data-approval-key]', scaffold.workspaceCwd)

@@ -3,6 +3,9 @@ import type { CSSProperties, ReactNode, RefObject, SyntheticEvent } from 'react'
 import clsx from 'clsx'
 import { createPortal } from 'react-dom'
 import { writeClipboard } from './clipboard.ts'
+import { useDismissOnOutsidePointer } from './useDismissOnOutsidePointer.ts'
+import { isBehindModal, menuPopupSelector } from './useModalLayer.ts'
+import { observeComposition } from './keyboard-composition.ts'
 import { usePointerGrace } from './pointer-grace.ts'
 import { overlayTopMargin } from './overlay-top-margin.ts'
 import { HoverCardGroupContext } from './HoverCardGroup.tsx'
@@ -34,7 +37,7 @@ const ANCHORED: CardPosition = {}
  * Touch entry does not open a preview or intercept the anchor's action.
  * @param props.anchor - the hover target (rendered in place inside a wrapper span).
  * @param props.content - card content; the pointer may rest on it, so it is
- * readable and selectable, but it carries no dismissal affordance of its own.
+ * readable and selectable. Escape and outside presses dismiss the card.
  * @param props.openDelayMs - hover dwell before the card shows (default 500).
  * @param props.variant - compact card beside the anchor's end edge, or its start edge when only that side fits, or
  * below the anchor, else above it, when neither side fits, or in the viewport's bottom end corner when it is too
@@ -185,18 +188,25 @@ export function HoverCard({
     }
   }, [])
 
+  useDismissOnOutsidePointer(rootRef, open && !closing, dismissImmediately, portalRef)
+
   useEffect(() => {
-    if (!open || (variant !== 'preview' && !inline)) return
+    if (!open || closing) return
+    const composition = observeComposition(document)
     const dismiss = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      if (inline) event.stopPropagation()
+      if (composition.guards(event) || event.key !== 'Escape' || event.defaultPrevented) return
+      if (isBehindModal(rootRef.current) || document.querySelector(menuPopupSelector)) return
+      event.stopPropagation()
       clearTimer()
       cancelClose()
       close()
     }
-    window.addEventListener('keydown', dismiss, inline)
-    return () => { window.removeEventListener('keydown', dismiss, inline) }
-  }, [open, variant, inline, cancelClose, close])
+    window.addEventListener('keydown', dismiss, true)
+    return () => {
+      composition.dispose()
+      window.removeEventListener('keydown', dismiss, true)
+    }
+  }, [open, closing, cancelClose, close, clearTimer])
 
   // Fixed-position from the anchor rect before paint; track the anchor while
   // open (capture-phase scroll catches nested panes), as in Menu portal mode.

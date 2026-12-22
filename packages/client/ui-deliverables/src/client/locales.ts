@@ -52,6 +52,9 @@ export const zh = {
   'review.wrapAria': '自动换行',
   'review.openFile': '在侧边栏打开整个文件',
   'review.openFileAria': '在侧边栏打开 {name}',
+  'diff.before': '改动前',
+  'diff.after': '改动后',
+  'diff.changes': '文件改动',
   'diff.loading': '正在读取改动…',
   'diff.missing': '这轮改动的内容已不可用',
   'diff.error': '无法读取改动',
@@ -113,6 +116,9 @@ export const en: Record<DeliverablesKey, string> = {
   'review.wrapAria': 'Line wrap',
   'review.openFile': 'Open the whole file in the sidebar',
   'review.openFileAria': 'Open {name} in sidebar',
+  'diff.before': 'Before changes',
+  'diff.after': 'After changes',
+  'diff.changes': 'File changes',
   'diff.loading': 'Reading changes…',
   'diff.missing': 'The contents of this turn’s changes are no longer available',
   'diff.error': 'Could not read the changes',
@@ -186,6 +192,9 @@ export const ja = {
   'diff.deleted': 'このターンで削除',
   'diff.unchanged': '両方の行内容が同一です',
   'diff.coarse': '行比較がタイムアウトしたため、ファイル全体の置換として表示しています',
+  'diff.before': '変更前',
+  'diff.after': '変更後',
+  'diff.changes': 'ファイルの変更',
   'diff.truncated': '最初の{count}行を表示',
 } satisfies Record<keyof typeof en, string>
 
@@ -247,6 +256,9 @@ export const es = {
   'diff.deleted': 'Eliminado en este turno',
   'diff.unchanged': 'Ambos lados mantienen las mismas líneas.',
   'diff.coarse': 'Se agotó el tiempo de espera para la comparación de líneas; se muestra como un reemplazo de archivo completo',
+  'diff.before': 'Antes de los cambios',
+  'diff.after': 'Después de los cambios',
+  'diff.changes': 'Cambios en el archivo',
   'diff.truncated': 'Mostrando las primeras líneas {count}',
 } satisfies Record<keyof typeof en, string>
 
@@ -308,6 +320,9 @@ export const fr = {
   'diff.deleted': 'Supprimé à ce tour',
   'diff.unchanged': 'Les deux côtés tiennent les mêmes lignes',
   'diff.coarse': "La comparaison de lignes a expiré ; affiché en remplacement de l'ensemble du fichier",
+  'diff.before': 'Avant les modifications',
+  'diff.after': 'Après les modifications',
+  'diff.changes': 'Modifications du fichier',
   'diff.truncated': 'Affichage des premières lignes {count}',
 } satisfies Record<keyof typeof en, string>
 
@@ -369,6 +384,9 @@ export const de = {
   'diff.deleted': 'In dieser Runde gelöscht',
   'diff.unchanged': 'Beide Seiten vertreten die gleichen Linien',
   'diff.coarse': 'Zeitüberschreitung beim Leitungsvergleich; wird als vollständige Dateiersetzung angezeigt',
+  'diff.before': 'Vor den Änderungen',
+  'diff.after': 'Nach den Änderungen',
+  'diff.changes': 'Dateiänderungen',
   'diff.truncated': 'Zeigt die ersten {count}-Zeilen',
 } satisfies Record<keyof typeof en, string>
 
@@ -430,6 +448,9 @@ export const ru = {
   'diff.deleted': 'Удален на этом ходу',
   'diff.unchanged': 'Обе стороны держат одни и те же линии',
   'diff.coarse': 'Время сравнения строк истекло; отображается как замена всего файла',
+  'diff.before': 'До изменений',
+  'diff.after': 'После изменений',
+  'diff.changes': 'Изменения файла',
   'diff.truncated': 'Показаны первые строки {count}',
 } satisfies Record<keyof typeof en, string>
 
@@ -491,5 +512,8 @@ export const pt = {
   'diff.deleted': 'Excluído neste turno',
   'diff.unchanged': 'Ambos os lados mantêm as mesmas linhas',
   'diff.coarse': 'A comparação de linha expirou; mostrado como uma substituição de arquivo inteiro',
+  'diff.before': 'Antes das alterações',
+  'diff.after': 'Após as alterações',
+  'diff.changes': 'Alterações no arquivo',
   'diff.truncated': 'Mostrando as primeiras {count} linhas',
 } satisfies Record<keyof typeof en, string>

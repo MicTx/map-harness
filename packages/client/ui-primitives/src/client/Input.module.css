@@ -1,5 +1,8 @@
 .wrap {
   display: inline-flex;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: 6px;
   height: 32px;
@@ -11,6 +14,17 @@
 
 .wrap:focus-within {
   border-color: var(--dsw-alias-state-business-primary);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+.wrap:has(.input[aria-invalid='true']) {
+  border-color: var(--dsw-alias-state-error-primary);
+  outline-offset: 1px;
+}
+
+.wrap:has(.input:disabled) {
+  opacity: 0.5;
 }
 
 .icon {
@@ -38,6 +52,8 @@
 }
 
 @media (pointer: coarse) {
+  .wrap { min-height: 44px; }
+
   .input {
     font-size: 16px;
   }

@@ -34,6 +34,7 @@ export function ImageLightbox({ src, alt, labels, onClose, contextMenuProps }: {
   onClose: () => void
   contextMenuProps?: Pick<HTMLAttributes<HTMLElement>, 'onContextMenu' | 'onKeyDown' | 'tabIndex'> | undefined
 }) {
+  const imageRef = useRef<HTMLImageElement>(null)
   const closeRef = useRef<HTMLButtonElement | null>(null)
   const restoreRef = useRef<HTMLElement | null>(null)
 
@@ -44,7 +45,12 @@ export function ImageLightbox({ src, alt, labels, onClose, contextMenuProps }: {
       // A portaled image menu owns Escape and Tab until it returns focus.
       if (event.defaultPrevented || document.activeElement?.closest(menuPopupSelector)) return
       if (event.key === 'Escape') { event.stopPropagation(); onClose() }
-      if (event.key === 'Tab') { event.preventDefault(); closeRef.current?.focus() }
+      if (event.key === 'Tab') {
+        event.preventDefault()
+        const image = imageRef.current
+        if (document.activeElement === closeRef.current && image !== null && image.tabIndex >= 0) image.focus()
+        else closeRef.current?.focus()
+      }
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => {
@@ -62,7 +68,7 @@ export function ImageLightbox({ src, alt, labels, onClose, contextMenuProps }: {
     >
       <div className={css.stage}>
         <div className={css.mask} aria-hidden="true" onMouseDown={onClose} />
-        <img className={css.image} src={src} alt={alt} {...contextMenuProps} />
+        <img ref={imageRef} className={css.image} src={src} alt={alt} {...contextMenuProps} />
         <button ref={closeRef} type="button" className={css.close} aria-label={labels.close} onClick={onClose}>
           <IconCloseOutlineRegular size={16} />
         </button>

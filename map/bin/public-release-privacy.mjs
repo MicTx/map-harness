@@ -78,6 +78,7 @@ export function isPrivate(file) {
   return parts.some((part, at) => PRIVATE_STATE_SEGMENTS.has(part) || (part === '.github' && parts[at + 1] === 'workflows'))
     || PRIVATE_TREE_PREFIXES.some(prefix => file.startsWith(prefix))
     || (file.startsWith('snapshots/') && !PUBLIC_SNAPSHOT_FIXTURES.has(file))
+    || file === 'map/spatial-context/tests/flagship-runner.mjs'
     || file === 'map/docs/github-release.md'
     || file === '.github/dependabot.yml'
     || name === 'replay.override.json'

@@ -352,6 +352,7 @@ describe('Menu', () => {
     const menu = screen.getByRole('menu')
     expect(menu.className).toMatch(/sideTop|alignEnd/)
     const selected = screen.getByRole('menuitem', { name: 'Alpha' })
+    expect(selected.getAttribute('aria-current')).toBe('true')
     expect(selected.querySelector('svg')).not.toBeNull()
     const other = screen.getByRole('menuitem', { name: 'Beta' })
     expect(other.querySelector('svg')).toBeNull()
@@ -370,6 +371,7 @@ describe('Menu', () => {
         onClose={() => {}}
       />)
     const selected = screen.getByRole('menuitem', { name: 'Alpha' })
+    expect(selected.getAttribute('aria-current')).toBe('true')
     expect(selected.querySelector('svg')).toBeNull()
     expect(selected.className).toMatch(/selectedFill/)
     const other = screen.getByRole('menuitem', { name: 'Beta' })
@@ -392,6 +394,17 @@ describe('Menu', () => {
       />)
     expect(screen.getByTestId('ic')).toBeDefined()
     expect(screen.getByRole('separator')).toBeDefined()
+  })
+
+  it('Tab leaves a destructive row without executing it', () => {
+    const onSelect = vi.fn()
+    const onClose = vi.fn()
+    render(<Menu open autoFocus anchor={<button type="button">trigger</button>}
+      items={[{ id: 'remove', label: 'Remove', danger: true }]} onSelect={onSelect} onClose={onClose} />)
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Remove' }), { key: 'Tab' })
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'trigger' }))
   })
 
   it('Tab settles the focused row; Shift+Tab closes back to the anchor', () => {

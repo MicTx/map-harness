@@ -725,9 +725,17 @@ describe('tab switching in ConversationRoot', () => {
       x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 72, width: 100, height: 72,
       toJSON: () => ({}),
     })
-    fireEvent.pointerDown(plot, { button: 0, clientX: 55, pointerId: 1 })
-    fireEvent.pointerMove(plot, { clientX: 95, pointerId: 1 })
-    fireEvent.pointerUp(plot, { clientX: 95, pointerId: 1 })
+    const scroll = vi.fn()
+    for (const row of screen.getAllByRole('row')) row.scrollIntoView = scroll
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }))
+    try {
+      fireEvent.pointerDown(plot, { button: 0, clientX: 55, pointerId: 1 })
+      fireEvent.pointerMove(plot, { clientX: 95, pointerId: 1 })
+      fireEvent.pointerUp(plot, { clientX: 95, pointerId: 1 })
+      expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'auto' }))
+    } finally {
+      vi.unstubAllGlobals()
+    }
 
     expect(screen.getByRole('row', { name: /用户/ }).getAttribute('data-timeline-focus'))
       .toBe('outside')

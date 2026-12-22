@@ -37,7 +37,7 @@ it('shows a saved preference and keeps its notice after the row unmounts', async
   const { props, set } = fixture()
   const row = render(<UploadRow {...props} />)
   render(<UploadToast {...props} />)
-  fireEvent.click(screen.getByRole('switch', { name: en.title }))
+  fireEvent.click(screen.getByRole('switch', { name: en.title, description: en.description }))
   await waitFor(() => { expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false') })
   expect(set).toHaveBeenCalledWith('enabled', false)
   row.unmount()

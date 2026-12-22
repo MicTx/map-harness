@@ -11,6 +11,8 @@
   box-sizing: border-box;
   max-width: min(50vw, calc(100vw - 24px));
   max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  overscroll-behavior: contain;
   overflow: auto;
   padding: 3px 7px;
   border-radius: var(--dsw-radius-sm);

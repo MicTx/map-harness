@@ -74,7 +74,7 @@ Disabled, unconfigured and cooling slots are skipped. A classified `rate-limited
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-`createLbsKeyring(deps)` builds the service over injected settings, credentials and clock faces. `select(vendorId)` resolves one value and persists the new cursor and usage count. `report({ vendorId, slotId, outcome })` updates cooldown health. `document()` validates the durable document on every read. The pure `contract.ts` and `policy.ts` modules carry no I/O and can be imported by the browser half.
+`createLbsKeyring(deps)` builds the service over injected settings, credentials and clock faces. `select(vendorId)` resolves one value and persists the new cursor and usage count. Catalog activation uses `select(vendorId, 'catalog')` to resolve a configured key without waiting for a pending settings write, advancing the cursor or recording usage. `report({ vendorId, slotId, outcome })` updates cooldown health. `document()` validates the durable document on every read. The pure `contract.ts` and `policy.ts` modules carry no I/O and can be imported by the browser half.
 
 | Source | Responsibility |
 |---|---|

@@ -476,6 +476,11 @@
   overflow: hidden;
 }
 
+.newSession:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
 @media (hover: hover) {
   .newSession:hover {
     background: var(--dsw-alias-button-floating-hover);
@@ -691,9 +696,8 @@
   background: transparent;
 }
 
-.panelEntryActive,
-.panelEntry:has(:focus-visible) {
-  background-color: var(--dsw-alias-interactive-bg-hover);
+.panelEntryActive {
+  background-color: var(--dsw-alias-interactive-bg-active);
 }
 
 .panelUnpin {
@@ -741,7 +745,7 @@
 
 @media (hover: hover) {
   .panelUnpin { opacity: 0; }
-  .panelEntry:hover { background-color: var(--dsw-alias-interactive-bg-hover); }
+  .panelEntry:not(.panelEntryActive):hover { background-color: var(--dsw-alias-interactive-bg-hover); }
   .panelEntry .panelRow:hover { background: transparent; }
   .panelUnpin:hover { color: var(--dsw-alias-label-primary); }
   .panelEntry:hover .panelUnpin,
@@ -916,5 +920,26 @@
   /* The delay is not motion: keep it and drop only the fade. */
   .root.quietBars {
     transition-duration: 0s;
+  }
+}
+
+@media (pointer: coarse) {
+  .root[role='dialog'] .newSession,
+  .root[role='dialog'] .panelRow {
+    min-height: 44px;
+  }
+
+  .root[role='dialog'] .panelEntryWide:has(.panelUnpin) {
+    --dsh-sidebar-entry-end-padding: 48px;
+  }
+
+  .root[role='dialog'] .panelEntryWide .panelRow {
+    padding-inline-end: var(--dsh-sidebar-entry-end-padding, 7px);
+  }
+
+  .root[role='dialog'] .panelUnpin {
+    top: 0;
+    width: 44px;
+    height: 44px;
   }
 }
