@@ -43,7 +43,7 @@
 - `SPATIAL_STORE_SCHEMA_VERSION` 单调递增，存于 `PRAGMA user_version`；迁移清单 forward-only，禁止降级，**逐库独立执行**（每会话库各自持有版本号、journal 与备份，一个库的升级不触碰邻居库）。当前版本为 **6**，步骤依次为：`baseline`（v1）；`p0b-catalog-chain`（v2）加入目录链 schema（`catalog_resources` 的逻辑资源/摘要/CRS/授权列、`feature_refs`、`semantic_bindings`、`artifacts` 的产物身份列、`intents` 的发布结果列）；`spatial-governance`（v3）加入治理 ACL/审计表并为既有对象回填 `granted` grant；`semantic-index`（v4）加入 `semantic_definitions` 与 `semantic_aliases`，定义版本和别名索引由 `spatial-catalog` 在 ACL 同事务中发布；`published-version-gc`（v5）加入 `reader_pins` 与 `released_versions`；`governance-tenant-recall`（v6）把 ACL 主键升为 `(tenant, object_kind, ref, domain)`、按本部署租户回填既有行，并加入只追加的 `governance_copies` 与 `governance_recall`。全部为带默认值的附加列/新表，v1 行保持有效。目录 repository/API 与其事务归 `map/spatial-catalog`（见 [spatial-catalog.md](spatial-catalog.md)），schema 版本本身仍由本包的单一迁移阶梯拥有。打开时发现比当前构建更新的版本：显式拒绝（`future-schema-version`），不猜测、不降级、不静默只读。
 - 迁移前先 dry-run（只读连接列出待执行步骤，不写任何字节）；写路径执行 backup-before-write（`VACUUM INTO` 一致性快照 + sha256）。
 - 每个迁移步骤一个事务：DDL、`migration_journal` 行、版本号更新同事务提交；进程在任意点崩溃（含 SIGKILL），SQLite 回滚日志保证该步骤整体生效或整体消失，重跑从已提交版本继续。
-- 幂等：已在目标版本时迁移是空操作。checksum：迁移报告记录前后整库文件 sha256；备份 manifest 记录逐条目 sha256。
+- 已在目标版本时不写数据库。可写打开仍会检查上次清理中断留下的文件。迁移报告记录前后整库文件的 SHA-256，备份清单另记每个条目的摘要。
 
 ## 备份与恢复顺序
 
@@ -63,23 +63,44 @@
 
 | 目标 | 删除前提 |
 |---|---|
-| 已发布 resource/artifact（字节版本） | 默认保留；经显式 `releaseVersion` 终结且无任何保护边（session/map/report/export/job/backup pin、reader pin）后成为清理候选，由 `cleanup` lease 协议按既有 plan→execute 逐候选复核回收（字节先原子 rename 入 `trash/`，行与标记随后删除）；被回收版本的读取返回既有显式 missing/unavailable 语义，不回退旧版本、不由空数据替代 |
-| staging 暂存 | 状态为 `released`（写入方已结束）且无 backup pin、无活动写入标记、清理执行时复核仍满足；先原子 rename 入 `trash/` 再删除 |
-| 孤儿文件（`files/` 下无目录行、无 staging 行） | 同上；目录行在文件成功入 `trash/` 之后才删除 |
+| 已发布资源或产物 | 只有显式调用 `releaseVersion` 且没有会话、图层、报告、导出、任务、备份或读者保护时才能回收。版本行和释放标记一起提交删除。回收后读取该版本返回缺失或不可用。 |
+| 暂存文件 | 暂存记录仍对应原路径，状态为 `released`，且没有备份保护。 |
+| 孤儿文件 | `files/` 或 `staging/` 下没有任何目录行或暂存记录占用的文件。 |
 | 清理自身 | 必须持有 `cleanup` lease（过期视为无主）；两个清理者并发时后者拒绝（`lease-held`） |
 | 整个会话库（`sessions/<sessionId>/`） | 只经显式 `dropSessionStore(root, sessionId)`：会话结束不触发、无任何自动路径；先原子 rename 入根级 `trash/` 再删除（link 形态只 unlink 不跟随）；库不存在时 `missing-session-store` 拒绝 |
 
 并发约定：活动写入以 staging 行 `active` 状态与 pin/lease 表达；清理执行阶段对每个候选重新核对（plan 与 execute 之间加入的 pin/活动写入会让该候选跳过），防止以过期计划删除新受保护对象。已发布版本同一复核覆盖 reader pin：读者先 `acquireReaderPin` 后使用、用毕 `releaseReaderPin`；所有者以 `releaseVersion` 显式终结（先 pin 后使用、终结后释放）。会话关闭不触发任何回收，也不等于释放引用——保护边存于库内，只有显式 drop 或释放才消失。schema v5 新增 `reader_pins`/`released_versions` 两表（monotonic 迁移，backup-before-write 前置）。
 
+## 清理中断后的自动恢复
+
+打开可写的会话库时，先由 SQLite 完成日志回滚，再按已提交记录核对该库的回收区。普通启动和迁移到当前版本都会经过这一步。仍持有旧连接的清理任务也会先恢复，并将本轮刚归位的候选标为 `kept/recovered`。只读校验、迁移预演和被拒绝的降级不会移动文件。
+
+首次清理普通文件时，库在写锁内生成仅本库使用的随机标识 `.cleanup-id`。回收区的 `gc-v1.` 文件名同时校验库标识、库创建记录、对象身份、相对路径和内容。整个库搬迁时保留该标识和 `trash/`。正常备份不包含二者，新位置恢复的库会在首次清理时生成自己的标识。数据库格式仍为 v6。
+
+| 中断位置 | 下次可写打开时的处理 |
+|---|---|
+| 文件已移动，删除事务未提交 | 用库内记录确定原路径。核验通过后恢复资源、产物或暂存文件，保留原有记录和释放标记。 |
+| 删除已提交，回收区仍有文件 | 仅当新格式校验通过且对象和路径都没有被占用时，删除本次清理的残留文件。 |
+| 恢复时已建立原文件名，尚未移除回收区名称 | 核对两个名称指向同一文件，再完成回收区清理。 |
+| 原路径被替换、校验失败、出现链接重定向或归属不唯一 | 保留现有文件，报告 `cleanup-recovery-required`。排除冲突后重新打开即可重试。 |
+
+旧版回收区名称只保留原路径清理后的末尾 80 个字符。仅在该后缀、文件大小和 SHA-256 能唯一匹配资源或产物记录时自动恢复。缺少独立摘要的旧暂存文件和无法匹配的旧文件保持原样。
+
+自动归位依赖同一文件系统上的硬链接，创建原文件名时不会覆盖已有文件。支持目录同步的系统会在提交前同步移动涉及的目录，恢复时先同步原路径再删除回收区名称。介质损坏、文件系统不支持所需操作或磁盘丢失时，应保留现场并核对备份。
+
 ## 诊断与失败语义
 
 | 状态 | 含义 | 后续 |
 |---|---|---|
-| `missing-file` | 目录行引用的文件不存在 | 该条目 unavailable；恢复时逐层报告 |
+| `missing-file` | 检查文件或读取摘要时，目录记录指向的文件已不在原路径 | 仅标记该条目不可用，继续巡检。若清理中断，可写重开后再次核验。 |
 | `digest-mismatch` | 字节与登记摘要不符 | 拒绝按该版本读取；不静默替换 |
 | `permission-denied` | 文件/目录模式变化导致不可读 | 报告条目与 errno；不重试绕过 |
 | `future-schema-version` | 存储版本比构建新 | 打开即拒绝，指向可迁移的构建 |
+| `pending-rollback` | SQLite 需要回滚中断的事务。即使在巡检中途遇到，`verifyStore` 也会丢弃该库的部分结果，版本为 `null`，条目为空。只读打开、迁移预演和备份恢复时的目标库版本检查抛出同码的 `StorageError`。 | 保留 `store.db-journal`、回收区及备份恢复已复制的文件。可写打开该库完成恢复后重试。巡检可继续检查其他库。 |
 | `lease-held` | 清理/写租约被他人持有 | 调用方稍后重试或接管（租约过期后） |
+| `cleanup-failed` | 当前候选未完成清理，已提交的其他候选不受影响 | 排除锁或文件错误后重新生成计划 |
+| `cleanup-recovery-required` | 无法确认回滚、身份或文件归属 | 关闭原连接，保留冲突副本，核对目录行、原路径、`.cleanup-id` 和回收区后重新打开 |
+| `cleanup-trash-pending` | 目录变更已提交，回收区文件删除失败 | 排除文件占用或权限问题后重新打开可写库，自动完成残留清理 |
 | `restore-conflict` | 恢复目标已有不同字节/活库 | 保留现状，要求显式清理后重试 |
 
 ## 运维 runbook
@@ -98,6 +119,12 @@
 **恢复演练**：`verifyBackup(bundlePath, { authorization? })` 全绿后 `restoreBackup(bundlePath, targetRoot, { authorization? })`。报告逐层核对：files（restored/kept-identical/conflict-kept-existing）→ database（schema 版本回读）→ sessions（字节副本 digest 相等，绝不覆盖既有世代）→ projection-cache（discarded-derived，从日志重建）→ external-jobs（not-covered-external，作业 owner 另行核对）。恢复到全新位置后跑 `verifyStore(newRoot)` 应全部 ok——引用是相对路径，位置变化不破坏可解析性。
 
 **清理周期**：`acquireLease(db, { scope: 'cleanup', owner, ttlMs })` → `planCleanup(root, db)` 审阅 dry-run → `executeCleanup(root, db, plan, { leaseId })`。执行对每个候选重新核对 pin/active-write/claim 变化；`releaseLease` 收尾。两个清理者并发时后者 `lease-held` 拒绝，过期租约可接管。
+
+发布中的文件可能已移入正式目录，其他连接要等到提交后才能看到目录行。清理孤儿文件用 `BEGIN IMMEDIATE` 取得写锁后复核归属。清理有记录的文件用 `BEGIN EXCLUSIVE` 排除尚未结束的读写事务，再核对租约、路径和保护记录。无法取得锁时保留候选，分别报告 `active-write` 或 `database-busy`。连接已有事务时保留文件及调用方的事务。原路径变成目录时报告 `path-changed`，保留目录及其内容。
+
+每个候选独立提交。清理器在事务内更新记录，把文件原子移入 `trash/`，提交成功后才删除回收区文件。提交失败且仍持有锁时，清理器把文件移回空出的原路径再回滚。进程中断时按[自动恢复规则](#清理中断后的自动恢复)处理。
+
+登记读者或释放版本时，目标查询与记录写入共用一条 SQL 语句。若版本已被回收，两种操作都返回 `unknown-target`，不会留下失效的读者记录或释放标记。
 
 **已发布版本回收**：`releaseVersion(db, { kind, id })` 显式终结（仅 resource/artifact 字节版本；`unsupported-gc-target`/`unknown-target` 具名拒绝）→ 读者侧 `acquireReaderPin`/`releaseReaderPin`（先 pin 后使用）→ `collectGarbage(root, db, owner, ttlMs)` 一次完成 lease→plan→execute→release；`planCleanup` 的 dry-run 同样列出 released 候选（`published-version` 条目，保留原因 `pinned`）。`doc-sync` 门禁约束文档与实现一致：回收候选类、拒绝码与测试断言同源（`map/spatial-storage/tests/gc.spec.mjs`）。
 

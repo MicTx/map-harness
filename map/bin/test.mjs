@@ -32,13 +32,13 @@ function specFiles(cwd) {
   return files
 }
 
-function packageSuite(label, dir, preload) {
+function packageSuite(label, dir, ...testOptions) {
   const cwd = resolve(mapRoot, dir)
   return {
     label,
     command: [
       '--test', '--experimental-strip-types',
-      ...(preload === undefined ? [] : ['--import', preload]),
+      ...testOptions,
       ...specFiles(cwd),
     ],
     cwd,
@@ -46,7 +46,7 @@ function packageSuite(label, dir, preload) {
 }
 
 const suites = [
-  packageSuite('map-container package tests (incl. plugin lifecycle)', 'map-container', './tests/register-css.mjs'),
+  packageSuite('map-container package tests (incl. plugin lifecycle)', 'map-container', '--import', './tests/register-css.mjs'),
   packageSuite('spatial-storage package tests (migrations/backup/lifecycle)', 'spatial-storage'),
   packageSuite('spatial-catalog package tests (register/resolve/artifacts)', 'spatial-catalog'),
   packageSuite('spatial-context package tests (frame/injection/budget)', 'spatial-context'),
@@ -59,7 +59,8 @@ const suites = [
   packageSuite('spatial-terrain package tests (contract/surface/los)', 'spatial-terrain'),
   packageSuite('spatial-realtime package tests (contract/runtime/checkpoint)', 'spatial-realtime'),
   packageSuite('spatial-scale package tests (contract/store/worker/record)', 'spatial-scale'),
-  packageSuite('spatial-perf package tests (workload/instrument/budgets/benchmark)', 'spatial-perf'),
+  // The diagnostic CLI and the gate both measure the same CPU and storage workloads.
+  packageSuite('spatial-perf package tests (workload/instrument/budgets/benchmark)', 'spatial-perf', '--test-concurrency=1'),
   packageSuite('spatial-observability package tests (contract/sanitize/instrument/health/faults/correlation)', 'spatial-observability'),
   packageSuite('spatial-connect package tests (contract/postgres/objectstore/cog/service/live)', 'spatial-connect'),
   packageSuite('spatial-python package tests (worker/isolation/degradation)', 'spatial-python'),

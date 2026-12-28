@@ -29,7 +29,7 @@ import { DEFAULT_TIANDITU_SDK_KEY_ENV, TIANDITU_SDK_NETWORK_ID, closeDefaultSdkS
 import { DEFAULT_MAPBOX_ACCESS_TOKEN_ENV, MAPBOX_NETWORK_ID, createMapboxNetworkProvider } from './mapbox.ts'
 import { BAIDU_NETWORK_ID, DEFAULT_BAIDU_API_KEY_ENV, createBaiduNetworkProvider } from './baidu.ts'
 import { DEFAULT_TENCENT_API_KEY_ENV, TENCENT_NETWORK_ID, createTencentNetworkProvider } from './tencent.ts'
-import { evaluateComparison } from './compare.ts'
+import { computeComparison } from './compare.ts'
 import { computeCoverage } from './metrics.ts'
 import { spatialAccessibilityProjectionDefinition } from './projection.ts'
 import { AccessibilityRunService, openRunStore, type RunCompute } from './runs.ts'
@@ -540,26 +540,13 @@ export async function apply(ctx: Context, config: AccessibilityPluginConfig): Pr
   /** Bind the coverage computation (plus the candidate comparison inside the run) to one submit's data. */
   function buildCompute(spec: AccessibilitySpec, data: RunInputData, source: NetworkSourcePlan): RunCompute {
     return async (checkpoints) => {
-      const provider = providerFor(spec, source)
-      const result = await computeCoverage(checkpoints, {
-        spec,
-        provider,
-        population: data.population,
-        facilities: data.facilities,
-      })
+      const input = { spec, provider: providerFor(spec, source), population: data.population, facilities: data.facilities }
       if ((spec.candidates?.length ?? 0) === 0) {
-        return { outcome: result.outcome, result: { kind: 'coverage', evidence: result.evidence } }
+        const { outcome, evidence } = await computeCoverage(checkpoints, input)
+        return { outcome, result: { kind: 'coverage', evidence } }
       }
-      const comparison = await evaluateComparison(checkpoints, {
-        spec,
-        population: data.population,
-        facilities: data.facilities,
-        provider,
-      })
-      return {
-        outcome: result.outcome,
-        result: { kind: 'coverage+comparison', evidence: result.evidence, comparison },
-      }
+      const { outcome, evidence, comparison } = await computeComparison(checkpoints, input)
+      return { outcome, result: { kind: 'coverage+comparison', evidence, comparison } }
     }
   }
 }

@@ -84,6 +84,7 @@ test('filterPublicSources keeps nested public paths and rejects unlisted root en
     'README.md', 'apps/desktop/.env.macos.example', 'docs/user/guide/index.md', 'packages/app/user/guide.md',
     'packages/app/workflows/build.yml', 'map/tools/lib/index.js',
     '.spec/specs/demo/spec.md', 'packages/app/.spec/state.json', '.agents/notes/a.md',
+    '.gitea/workflows/ci.yml', '.gitea/setup-node.sh',
     'packages/deep/.github/workflows/ci.yml', '.env', 'packages/app/.env.production',
     'user/sessions/1.jsonl', 'logs/run.log', 'map/docs/github-release.md',
   ]
@@ -97,6 +98,7 @@ test('filterPublicSources keeps nested public paths and rejects unlisted root en
       ].sort(),
       excluded: [
         '.agents/notes/a.md', '.env', 'apps/desktop/.env.macos.example', '.spec/specs/demo/spec.md', 'logs/run.log',
+        '.gitea/workflows/ci.yml', '.gitea/setup-node.sh',
         'map/docs/github-release.md', 'packages/app/.env.production', 'packages/app/.spec/state.json',
         'packages/deep/.github/workflows/ci.yml', 'user/sessions/1.jsonl',
       ].sort(),
@@ -173,6 +175,7 @@ const PRIVATE_FIXTURES = [
   '.agents/notes/design.md',
   '.github/dependabot.yml',
   '.github/workflows/ci.yml',
+  '.gitea/workflows/ci.yml',
   '.spec/specs/demo/spec.md',
   'logs/run.log',
   'map/docs/github-release.md',

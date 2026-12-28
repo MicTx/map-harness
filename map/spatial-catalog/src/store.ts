@@ -10,6 +10,8 @@
  *
  * @module @map-harness/spatial-catalog/store
  */
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import {
   type StorageError,
@@ -17,9 +19,13 @@ import {
   createStoreRoot,
   migrateStore,
   openStoreDatabase,
+  registerStaging,
+  releaseStaging,
+  sha256File,
   storeDbPath,
 } from '@map-harness/spatial-storage'
 import { CatalogError } from './errors.ts'
+import type { OperationRef } from './refs.ts'
 
 /** One open, migrated catalog store handle; the owner closes it. */
 export interface CatalogStore {
@@ -103,6 +109,45 @@ export function withTransaction<T>(db: DatabaseSync, body: () => T): T {
     }
     throw error
   }
+}
+
+/**
+ * Hold the SQLite writer lock from the staging claim through publication.
+ * Cleanup takes the same lock before removing unclaimed bytes. A rollback
+ * leaves any staged or promoted file eligible for a later sweep.
+ * @param db - Open catalog database.
+ * @param root - Directory containing the staging and published file areas.
+ * @param publication - Validated bytes, their digest and the owning operation.
+ * @param promote - Move the verified file and insert all publication rows synchronously.
+ * @returns The promotion result after commit.
+ */
+export function withStagedPublication<T>(
+  db: DatabaseSync,
+  root: string,
+  publication: {
+    readonly operationRef: OperationRef
+    readonly contentDigest: string
+    readonly input: { readonly bytes: Uint8Array; readonly sessionId: string }
+  },
+  promote: (stagedFile: string) => T,
+): T {
+  const { operationRef, contentDigest, input } = publication
+  const relativePath = `staging/${operationRef}-${contentDigest.slice(0, 12)}.geojson`
+  const stagedFile = join(root, relativePath)
+  return withTransaction(db, () => {
+    const stagingId = registerStaging(db, { relativePath, ownerSessionId: input.sessionId })
+    try {
+      writeFileSync(stagedFile, input.bytes, { flag: 'wx', mode: 0o600 })
+    } catch (error: unknown) {
+      throw new CatalogError('CATALOG_IO', `staging write failed: ${String((error as NodeJS.ErrnoException).code ?? error)}`)
+    }
+    if (sha256File(stagedFile) !== contentDigest) {
+      throw new CatalogError('CATALOG_DIGEST_MISMATCH', 'staged bytes no longer match the publication digest')
+    }
+    const result = promote(stagedFile)
+    releaseStaging(db, stagingId)
+    return result
+  })
 }
 
 /** Extract the stable detail from a storage-package error. */

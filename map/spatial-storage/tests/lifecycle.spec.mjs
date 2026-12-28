@@ -15,6 +15,7 @@ import { StorageError } from '../src/errors.ts'
 import { executeCleanup, planCleanup, registerStaging, releaseStaging } from '../src/cleanup.ts'
 import { listPins, pinTarget, unpinTarget } from '../src/pins.ts'
 import { isTargetProtected, parentSessionOf, protectorsOf } from '../src/refs.ts'
+import { openStoreDatabase, storeDbPath } from '../src/schema.ts'
 import { freshStore, seedPublishedResource, trackedTmpDir } from './support.mjs'
 
 test('every protector kind resolves against one target', () => {
@@ -241,6 +242,39 @@ test('an orphan claimed by a row between plan and execute is kept', () => {
     }
   } finally {
     dir.dispose()
+  }
+})
+
+test('orphan cleanup defers an uncommitted staging file and collects it after rollback', t => {
+  const dir = trackedTmpDir('lifecycle-staging-rollback')
+  t.after(() => dir.dispose())
+  const cleaner = freshStore(dir.path)
+  const writer = openStoreDatabase(storeDbPath(dir.path))
+  const target = 'staging/in-flight.geojson'
+  try {
+    const lease = acquireLease(cleaner, { scope: 'cleanup', owner: 'cleaner', ttlMs: 60_000 })
+    writer.exec('BEGIN IMMEDIATE')
+    registerStaging(writer, { relativePath: target })
+    writeFileSync(join(dir.path, target), 'in flight')
+    const plan = planCleanup(dir.path, cleaner)
+    assert.equal(plan.entries[0].kind, 'orphan-file')
+    for (const connection of [cleaner, writer]) {
+      assert.deepEqual(executeCleanup(dir.path, connection, plan, lease), [
+        { kind: 'orphan-file', target, action: 'kept', reason: 'active-write' },
+      ])
+      assert.equal(writer.isTransaction, true)
+      assert.equal(cleaner.isTransaction, false)
+      assert.ok(existsSync(join(dir.path, target)))
+    }
+    writer.exec('ROLLBACK')
+    assert.deepEqual(executeCleanup(dir.path, cleaner, plan, lease), [
+      { kind: 'orphan-file', target, action: 'deleted', reason: 'orphan' },
+    ])
+    assert.equal(existsSync(join(dir.path, target)), false)
+    releaseLease(cleaner, lease.leaseId)
+  } finally {
+    writer.close()
+    cleaner.close()
   }
 })
 

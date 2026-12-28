@@ -350,6 +350,33 @@ describe('repository scan', () => {
     expect(scanRepository(root, files)).toEqual([])
   })
 
+  it.each(['yml', 'yaml'])('checks compiler commands in Gitea workflows with the .%s extension', (extension) => {
+    const file = `.gitea/workflows/ci.${extension}`
+    const { root, files } = fixture({
+      [file]: 'jobs:\n  build:\n    steps:\n      - run: pnpm exec tsc-compat -b\n      - run: pnpm exec tsc -b\n',
+    })
+    expect(scanRepository(root, files)).toEqual([{ file, where: 'jobs.build.steps[1].run', text: 'tsc' }])
+  })
+
+  it('distinguishes archived UI review descriptions from executable commands', () => {
+    const descriptions = "const flow = { action: 'pnpm run test && tsc -b', target: 'tsc -b' }\n"
+    const archived = '.spec/specs/archive/example'
+    const { root, files } = fixture({
+      [`${archived}/ui-review.mjs`]: descriptions + "spawn('tsc', ['-b'])\n",
+      [`${archived}/evidence/ui-review-flow.mjs`]: descriptions + "const cmd = 'tsc -b'\n",
+      [`${archived}/build.mjs`]: descriptions,
+      '.spec/specs/active/example/ui-review.mjs': descriptions,
+    })
+    expect(scanRepository(root, files).map(({ file, where }) => [file, where])).toEqual([
+      [`${archived}/ui-review.mjs`, '2'],
+      [`${archived}/evidence/ui-review-flow.mjs`, '2'],
+      [`${archived}/build.mjs`, '1'],
+      [`${archived}/build.mjs`, '1'],
+      ['.spec/specs/active/example/ui-review.mjs', '1'],
+      ['.spec/specs/active/example/ui-review.mjs', '1'],
+    ])
+  })
+
   it('reports a bypass in every scanned file kind', () => {
     const { root, files } = fixture({
       'packages/util/brand/package.json': JSON.stringify({ scripts: { build: 'tsc -b' } }),

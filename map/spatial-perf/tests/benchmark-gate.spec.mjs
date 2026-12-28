@@ -11,28 +11,32 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { PERF_CALIBRATION_PAIRS, PERF_CALIBRATION_WORK_DIGEST, PERF_DEPLOYMENT_BUDGETS, PERF_METHOD_VERSION, PERF_RECORDED_THRESHOLDS, PERF_WORKLOAD_FIXTURE } from '../src/contract.ts'
-import { compareWithBaseline, medianOf, renderTrendReport } from '../src/report.ts'
+import { compareWithBaseline, evaluateGate, evaluateRatioGate, medianOf, renderTrendReport } from '../src/report.ts'
 import { runPerfCalibrationProbe } from '../src/calibration.ts'
 import { runPerfBenchmark } from '../src/run-benchmark.ts'
-import { perfPortsOf } from './perf-rig.mjs'
-
-const root = mkdtempSync(join(tmpdir(), 'perf-gate-'))
-const wired = await perfPortsOf(root)
+import { createPerfRig } from '../bin/perf-rig.mjs'
 
 /** The two gate runs, produced once and judged by the tests below in order. */
 const runs = []
 
-test.after(async () => {
-  await wired.dispose()
-  rmSync(root, { recursive: true, force: true })
-})
+/** Record each repetition before a failed gate can stop the test. */
+async function measure(t, options) {
+  await using wired = await createPerfRig()
+  const report = await runPerfBenchmark(wired.ports, options)
+  const spreads = PERF_CALIBRATION_PAIRS.map(({ workload }) => {
+    const { values, unit, paired, spreadRatio } = report.workloads[workload]
+    t.diagnostic(`${workload}: [${values.join(', ')}] ${unit}, spread ${spreadRatio}×, probe [${paired.map(pair => pair.probe).join(', ')}] units/s`)
+    assert.equal(values.length, PERF_WORKLOAD_FIXTURE.repetitions)
+    return Math.max(...values) / Math.min(...values)
+  })
+  const worst = Math.round(Math.max(...spreads) * 1000) / 1000
+  assert.equal(report.gates.find(gate => gate.gate === 'repetition spread')?.measured, worst)
+  return report
+}
 
 test('first gate run: every recorded threshold passes and every plane is observed', async (t) => {
-  const report = await runPerfBenchmark(wired.ports, {
+  const report = await measure(t, {
     workload: PERF_WORKLOAD_FIXTURE,
     thresholds: PERF_RECORDED_THRESHOLDS,
     budgets: PERF_DEPLOYMENT_BUDGETS,
@@ -49,6 +53,7 @@ test('first gate run: every recorded threshold passes and every plane is observe
     const gate = report.gates.find(candidate => candidate.gate === pair.gate)
     assert.ok(gate)
     assert.equal(gate.kind, 'calibrated-ratio')
+    assert.equal(gate.threshold, PERF_RECORDED_THRESHOLDS[pair.floorField])
     assert.equal(gate.measured, outcome.calibratedMedian)
     assert.equal(gate.numerator, outcome.median)
     assert.equal(gate.denominator, medianOf([...outcome.paired].map(value => value.probe).sort((a, b) => a - b)))
@@ -75,16 +80,17 @@ test('first gate run: every recorded threshold passes and every plane is observe
   }
 })
 
-test('second gate run: the same gates pass and the workload aggregates repeat identically', async () => {
+test('second gate run: the same gates pass and the workload aggregates repeat identically', async t => {
   assert.equal(runs.length, 1, 'the runs execute in declaration order')
   const first = runs[0]
-  const second = await runPerfBenchmark(wired.ports, {
+  const second = await measure(t, {
     workload: PERF_WORKLOAD_FIXTURE,
     thresholds: PERF_RECORDED_THRESHOLDS,
     budgets: PERF_DEPLOYMENT_BUDGETS,
   })
   runs.push(second)
-  assert.equal(second.passed, true, 'the second run must pass every gate too')
+  assert.deepEqual(second.gates.filter(gate => !gate.passed), [], 'the second run must pass every gate too')
+  assert.equal(second.passed, true)
   assert.ok(second.workloads['locate-visibility'].paired.length === PERF_WORKLOAD_FIXTURE.repetitions)
   assert.ok(second.workloads['parse-register'].paired.length === PERF_WORKLOAD_FIXTURE.repetitions)
   assert.ok(second.workloads['spatial-op'].paired.length === PERF_WORKLOAD_FIXTURE.repetitions)
@@ -97,17 +103,29 @@ test('second gate run: the same gates pass and the workload aggregates repeat id
   }
 })
 
-test('probe scaling is compensated, while a fixed extreme probe and a tenfold floor expose regressions', async () => {
-  const scaled = factor => spec => runPerfCalibrationProbe(spec).map(reading => ({
-    ...reading,
-    unitsPerSecond: reading.unitsPerSecond / factor,
-    batchRates: reading.batchRates.map(rate => rate / factor),
-  }))
-  const compensated = await runPerfBenchmark(wired.ports, { calibration: scaled(4) })
+test('probe scaling is compensated, while a fixed extreme probe exposes regressions', async t => {
+  const probes = []
+  const scaled = spec => runPerfCalibrationProbe(spec).map(reading => {
+    probes.push(reading.unitsPerSecond)
+    return {
+      ...reading,
+      unitsPerSecond: reading.unitsPerSecond / 4,
+      batchRates: reading.batchRates.map(rate => rate / 4),
+    }
+  })
+  const compensated = await measure(t, { calibration: scaled })
   assert.equal(compensated.gates.slice(0, 3).every(gate => gate.passed), true)
-  for (const [index, reading] of compensated.advisory.entries()) {
-    const reference = runs[1].advisory[index].measured
-    assert.ok(reading.measured >= reference / 2 && reading.measured <= reference * 2, `${reading.gate}: probe scaling must not alter the absolute target materially`)
+  // The initial calibration validates the probe before any workload is measured.
+  assert.deepEqual(compensated.calibration.readings.map(reading => reading.unitsPerSecond), probes.slice(1).map(rate => rate / 4))
+  for (const pair of PERF_CALIBRATION_PAIRS) {
+    const reading = compensated.advisory.find(item => item.gate === pair.gate)
+    const workload = compensated.workloads[pair.workload]
+    const absolute = medianOf([...workload.values].sort((a, b) => a - b))
+    assert.equal(reading.measured, absolute, pair.gate + ' reports the unscaled target')
+    for (const [index, sample] of workload.paired.entries()) {
+      assert.equal(sample.target, workload.values[index])
+      assert.equal(sample.ratio, sample.target / sample.probe)
+    }
   }
 
   const fixed = spec => runPerfCalibrationProbe(spec).map(reading => ({
@@ -116,19 +134,33 @@ test('probe scaling is compensated, while a fixed extreme probe and a tenfold fl
     batchRates: reading.batchRates.map(() => 1e9),
     workDigest: PERF_CALIBRATION_WORK_DIGEST,
   }))
-  const fixedProbe = await runPerfBenchmark(wired.ports, { calibration: fixed })
-  assert.equal(fixedProbe.gates.slice(0, 3).every(gate => !gate.passed), true)
-  assert.equal(fixedProbe.gates.slice(3).every(gate => gate.passed), true)
-
-  const tenfold = {
-    ...PERF_RECORDED_THRESHOLDS,
-    minLocateFoldsPerProbeUnit: PERF_RECORDED_THRESHOLDS.minLocateFoldsPerProbeUnit * 10,
-    minParseFeaturesPerProbeUnit: PERF_RECORDED_THRESHOLDS.minParseFeaturesPerProbeUnit * 10,
-    minSpatialOpsPerProbeUnit: PERF_RECORDED_THRESHOLDS.minSpatialOpsPerProbeUnit * 10,
+  const thresholds = { ...PERF_RECORDED_THRESHOLDS }
+  for (const { floorField } of PERF_CALIBRATION_PAIRS) thresholds[floorField] *= 10
+  const fixedProbe = await measure(t, { calibration: fixed, thresholds })
+  for (const pair of PERF_CALIBRATION_PAIRS) {
+    const gate = fixedProbe.gates.find(item => item.gate === pair.gate)
+    assert.equal(gate.threshold, thresholds[pair.floorField])
+    assert.ok(gate.measured < PERF_RECORDED_THRESHOLDS[pair.floorField], pair.gate)
+    assert.equal(gate.passed, false, pair.gate)
   }
-  const thresholdRegression = await runPerfBenchmark(wired.ports, { thresholds: tenfold })
-  assert.equal(thresholdRegression.gates.slice(0, 3).every(gate => !gate.passed), true)
-  assert.equal(thresholdRegression.gates.slice(3).every(gate => gate.passed), true)
+  assert.deepEqual(fixedProbe.gates.filter(gate => !gate.passed).map(gate => gate.gate), PERF_CALIBRATION_PAIRS.map(pair => pair.gate))
+  assert.equal(fixedProbe.passed, false)
+})
+
+test('the repetition gate accepts the recorded ceiling and rejects wider samples', () => {
+  const check = spread => evaluateGate('repetition spread', spread, PERF_RECORDED_THRESHOLDS.maxRepetitionSpreadRatio, '<=', '× min')
+  assert.equal(check(8).passed, true)
+  assert.equal(check(8.001).passed, false)
+})
+
+test('each throughput gate accepts its recorded floor and rejects the same reading at a tenfold floor', () => {
+  for (const pair of PERF_CALIBRATION_PAIRS) {
+    const floor = PERF_RECORDED_THRESHOLDS[pair.floorField]
+    // Both verdicts use the same paired sample. A fast host can exceed even ten times a recorded minimum.
+    const sample = limit => evaluateRatioGate(pair.gate, floor, floor * 1000, 1000, limit, pair.metric.replace('/s', '/unit'), pair.section)
+    assert.equal(sample(floor).passed, true, pair.gate)
+    assert.equal(sample(floor * 10).passed, false, pair.gate)
+  }
 })
 
 test('the trend renderer and baseline comparator report stability honestly', () => {

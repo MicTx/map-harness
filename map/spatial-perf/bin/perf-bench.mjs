@@ -14,10 +14,8 @@
  *   pnpm --filter @map-harness/spatial-perf run bench [--json <out.json>]
  *       [--baseline <report.json> ...]
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { perfPortsOf } from '../tests/perf-rig.mjs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { createPerfRig } from './perf-rig.mjs'
 import { PERF_DEPLOYMENT_BUDGETS, PERF_RECORDED_THRESHOLDS, PERF_WORKLOAD_FIXTURE, renderPerfIssues, validatePerfBudgets } from '../src/contract.ts'
 import { compareWithBaseline, renderTrendReport } from '../src/report.ts'
 import { runPerfBenchmark } from '../src/run-benchmark.ts'
@@ -68,11 +66,9 @@ try {
   process.stderr.write(`baseline error: ${message}\n`)
   process.exit(2)
 }
-const scratch = mkdtempSync(join(tmpdir(), 'map-perf-bench-'))
-// The port wiring below can throw before the try block owns the directory.
-process.once('exit', () => rmSync(scratch, { recursive: true, force: true }))
-const wired = await perfPortsOf(scratch)
-try {
+
+async function benchmark() {
+  await using wired = await createPerfRig()
   const budgets = { ...PERF_DEPLOYMENT_BUDGETS }
   const budgetIssues = validatePerfBudgets(budgets)
   if (budgetIssues.length > 0) throw new Error(`deployment budgets invalid: ${renderPerfIssues(budgetIssues)}`)
@@ -134,7 +130,6 @@ try {
     process.stdout.write(`\nreport written to ${options.json}\n`)
   }
   process.exitCode = report.passed ? 0 : 1
-} finally {
-  await wired.dispose()
-  rmSync(scratch, { recursive: true, force: true })
 }
+
+await benchmark()

@@ -14,7 +14,7 @@
  * returning, so the model receives a loadable `artifactRef` instead of a
  * bare number.
  */
-import { buffer, area as turfArea, intersect, distance as turfDistance, featureCollection, union, difference, length as turfLength, lineString, nearestPointOnLine, interpolate, isolines } from '@turf/turf'
+import { buffer, area as turfArea, intersect, distance as turfDistance, featureCollection, union, difference, length as turfLength, lineString, nearestPointOnLine, interpolate, isolines, truncate } from '@turf/turf'
 import type { Feature, Geometry, GeoJsonProperties, MultiPolygon, Point, Polygon } from 'geojson'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
@@ -113,6 +113,9 @@ function geoPresentationMeta(value: JsonValue): JsonValue | null {
   return (value as { meta?: JsonValue }).meta ?? null
 }
 
+/** New buffer artifacts use the finest decimal grid whose scaled longitudes all fit safe integers. */
+const BUFFER_ARTIFACT_DECIMALS = 13
+
 /** `geo_buffer`: buffer a feature by a fixed distance (meters) and report the result footprint. */
 export const geoBuffer = defineTool({
   name: 'geo_buffer',
@@ -200,6 +203,9 @@ export const geoBuffer = defineTool({
       : end.consumed.feature
     const buffered = buffer(source, meters / 1000, { units: 'kilometers', steps: stepCount })
     if (buffered === undefined || buffered === null) throw new SpatialError('GEOMETRY_UNSUPPORTED', 'buffer produced no geometry for this feature')
+    // Inverse projection can vary by one floating-point step across CPUs.
+    // Compute the receipt from the same coordinates a retry reads from storage.
+    if (end.kind === 'ref') truncate(buffered, { precision: BUFFER_ARTIFACT_DECIMALS, mutate: true })
     const areaM2 = turfArea(featureCollection([buffered]))
     const box = bboxOf({ features: [buffered] })
 

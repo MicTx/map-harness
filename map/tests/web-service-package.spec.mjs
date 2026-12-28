@@ -1,7 +1,7 @@
 import runtimeLock from '../../scripts/primary-runtime/lock.json' with { type: 'json' }
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -122,17 +122,16 @@ test('macOS tar preserves launchers, service and helper execution bits', async t
   const result = await pack(item)
   const extracted = join(item.root, 'extracted')
   mkdirSync(extracted)
-  const extractedRun = spawnSync('tar', ['-xzf', result.archive, '-C', extracted], { encoding: 'utf8' })
+  // Check the archived modes even when the test process has a restrictive umask.
+  const extractedRun = spawnSync('tar', ['-xzpf', result.archive, '-C', extracted], { encoding: 'utf8' })
   assert.equal(extractedRun.status, 0, extractedRun.stderr)
   const root = join(extracted, 'map-harness-v0.1.13-web-mac-arm64')
   for (const file of ['start-web.sh', 'mac-arm64/map-harness-v0.1.13-mac-arm64', 'mac-arm64/map-harness-v0.1.13-mac-arm64-rg']) {
-    assert.equal((readFileSync(join(root, file)) && statMode(join(root, file))) & 0o111, 0o111, file)
+    const path = join(root, file)
+    assert.ok(readFileSync(path).length > 0, file)
+    assert.equal(statSync(path).mode & 0o111, 0o111, file)
   }
 })
-
-function statMode(path) {
-  return parseInt(spawnSync('/usr/bin/stat', ['-f', '%p', path], { encoding: 'utf8' }).stdout.trim(), 8)
-}
 
 test('repeated packing produces identical archive and manifest bytes', async t => {
   const item = fixture(t)

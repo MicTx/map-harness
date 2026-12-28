@@ -122,16 +122,21 @@ Docs accompany every code change: update affected README and JSDoc contracts tog
 
 ## Project-specific engineering facts
 
+- Gitea CI runs from `.gitea/workflows/` on Ubuntu 24.04. Keep upstream GitHub workflows separate and exclude `.gitea/` from public snapshots.
 - **Imagery authorization:** Owner-approved imagery, labels, and model recipients. Respect model capabilities and separate AOI confirmation; don't re-ask.
 - MCP SDK 2.0.0: import `WebStandardStreamableHTTPServerTransport` from `@modelcontextprotocol/server`; loopback fixtures close transports and await bounded child exit.
 - Environment-only branding excludes organization identities and reversible encodings. Public staging excludes private history, Session recordings, replays, and Dependabot configuration. Release rules
 - Root `package.json` versions DSH. `map/release/version.json` supplies `DSH_CLIENT_VERSION` and publishing `--version`. Build `win-x64` on native Windows x64. [Build requirements](map/docs/engineering.md#windows-发布构建)
 - In `map-container`, keep `dsh-attachment`/`dsh-llm` type-only (`node:buffer` blanks Web and runtime `dsh-llm` fails in SEA). Use `brandString<MessageId>()`. Proposals fold without recapture. Camera receipts await per-view writes. Observation capture retries only `updating` changes after two stable frames within its original deadline.
+- Rebuild with `node map/bin/build.mjs` before map Session replay. Both `map/tools` and `map/arcgis-mcp` bundle the spatial tools.
 - Map tests pair `dsh-session-store` with a data provider. Keep recorded JSONL bytes and refresh writer oracles separately. [Upstream integration](map/UPSTREAM.md)
+- [Map benchmarks](map/docs/spatial-perf.md) need fresh catalogs for fixed operation IDs and an open JSONL writer per Session. A flush listener alone can report success without writing events.
 - LBS catalog activation uses `select(vendorId, 'catalog')`. Recording usage during plugin startup waits on the same Loader reload and can block map startup.
 - Map Web buffers Cordis warnings. Read Wayback sync diagnostics from `stderr`.
 - Run `build-web.mjs` before `build-application.mjs --skip-build`. Rebuilding `map-container` replaces the protected manifest. `pack-runtime.mjs` requires Unicode-enabled Info-ZIP on `PATH`.
 - Derive download filenames from catalog metadata because every artifact storage path ends in `.geojson`.
+- [Catalog cleanup](map/docs/storage-lifecycle.md) rechecks orphan paths under SQLite's writer lock. For tracked files, take an exclusive lock before moving bytes and unlink trash only after commit.
+- Move `.cleanup-id` with its session's `trash/`. Writable opens use committed SQLite paths for [cleanup recovery](map/docs/storage-lifecycle.md#清理中断后的自动恢复). During verification, `ENOENT` while hashing affects one entry. On `pending-rollback` between queries, discard that store's partial results and preserve `store.db-journal`.
 - For V7 `/files` failures, check stale map `lib/` or two-field `ImageAttachmentRef`. Retain evidence and test `DeepSeekAdapter` with `LocalAttachmentStore`.
 - Register model-visible operations in `SPATIAL_TOOL_CATALOG` using its [checklist](map/docs/capability-index.md).
 - Spatial snapshot replacements can reorder event sequences. Choose latest tracked lines by seq. [Index rules](map/docs/spatial-context.md#注入算法)

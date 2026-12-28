@@ -5,48 +5,18 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createServer as createHttpServer } from 'node:http'
-import { createRequire } from 'node:module'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from '../../../apps/web/node_modules/playwright/index.mjs'
-import { freeHmrPort } from './free-hmr-port.mjs'
-
-const webRequire = createRequire(new URL('../../../apps/web/package.json', import.meta.url))
-
-async function serve(t) {
-  const vite = await webRequire('vite').createServer({
-    configFile: false,
-    root: new URL('../../..', import.meta.url).pathname,
-    appType: 'custom',
-    resolve: { alias: [
-      { find: '@deepseek-ai/dsh-client-ui-primitives/client', replacement: new URL('../../../packages/client/ui-primitives/src/client/index.ts', import.meta.url).pathname },
-      { find: 'react-dom/client', replacement: webRequire.resolve('react-dom/client') },
-    ] },
-    server: { middlewareMode: true, hmr: { port: await freeHmrPort() }, watch: { ignored: ['**/.spec/**', '**/website/.dist/**'] } },
-  })
-  t.after(() => vite.close())
-  const server = createHttpServer((request, response) => {
-    if (new URL(request.url, 'http://127.0.0.1').pathname === '/') {
-      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      response.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/map/map-container/tests/card-audit-entry.tsx"></script></body></html>')
-      return
-    }
-    vite.middlewares(request, response)
-  })
-  await new Promise((resolve, reject) => server.listen(0, '127.0.0.1', error => error ? reject(error) : resolve()))
-  const { port } = server.address()
-  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }))
-  return port
-}
+import { serveBrowserFixture } from './browser-fixture.mjs'
 
 test('the Mapbox control groups render and click through real browser interactions', { timeout: 120_000 }, async t => {
   const out = process.env.MAP_CONTROL_EVIDENCE_DIR ?? await mkdtemp(join(tmpdir(), 'mapbox-controls-'))
   if (process.env.MAP_CONTROL_EVIDENCE_DIR === undefined) t.after(() => rm(out, { recursive: true, force: true }))
   await mkdir(out, { recursive: true })
   console.log(`mapbox control audit screenshots: ${out}`)
-  const port = await serve(t)
+  const port = await serveBrowserFixture(t, 'card-audit-entry.tsx')
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })

@@ -316,3 +316,87 @@ test('compareScenarios handles budget 0, allocateLocations handles no-budget cos
   // coverage 1 * 0.8 + equity 1 * 0.1 - cost (10/20=0.5) * 0.1 = 0.85
   assert.ok(Math.abs(noBudget.objective - 0.85) < 1e-12)
 })
+
+test('allocation prepares each affordable distance once across openings and weight changes', async () => {
+  const rows = [
+    { id: 'b', coordinates: [116, 39], demand: 8, group: 'g2' },
+    { id: 'a', coordinates: [116, 39], demand: 8, group: 'g1' },
+    { id: 'c', coordinates: [116.2, 39], demand: 2, group: 'g2' },
+  ]
+  for (const mode of ['greedy', 'global']) {
+    let distanceReads = 0
+    const inputs = rows.map(row => ({
+      ...row,
+      coordinates: [row.coordinates[0], row.coordinates[1]],
+    }))
+    for (const [i, input] of inputs.entries()) {
+      Object.defineProperty(input.coordinates, '0', {
+        get() {
+          distanceReads++
+          return rows[i].coordinates[0]
+        },
+      })
+    }
+    function site(id, capacity, cost) {
+      return { id, lon: 116, lat: 39, capacity, cost }
+    }
+    const spec = {
+      goalRevision: 1, resourceRef: 'res-demand@v1', demandField: 'demand', groupField: 'group',
+      mode, methodVersion: METHOD, budget: 2, coverageRadiusMeters: 1000,
+      sites: [site('B', 8, 1), site('A', 6, 1), site('closed', 15, 3)],
+      weights: { coverage: 1, equity: 0, cost: 0 },
+    }
+    const tables = []
+    const result = await allocateLocations(inputs, spec, async (label, bytes) => {
+      tables.push(JSON.parse(new TextDecoder().decode(bytes)))
+      return publish(label)
+    })
+    assert.deepEqual(result.openedSiteIds, ['A', 'B'])
+    assert.deepEqual(result.sites.map(row => row.assignedDemand), [8, 6, 0])
+    assert.deepEqual(result.groups.map(row => row.covered), [6, 8])
+    assert.equal(result.uncoveredRows, 2)
+    assert.equal(result.sensitivity.length, 6)
+    assert.equal(result.rankStable, true)
+    assert.equal(tables.length, 1)
+    assert.deepEqual(tables[0].sensitivity, result.sensitivity)
+    assert.ok(distanceReads <= rows.length * 3, mode + ' reads each longitude for admission and two affordable sites')
+  }
+})
+
+test('the allocation sensitivity table agrees with separate constrained solves, including a changed winner', async () => {
+  const rows = [
+    { id: 'left', coordinates: [116, 39], demand: 10, group: 'west' },
+    { id: 'right', coordinates: [116.1, 39], demand: 8, group: 'east' },
+  ]
+  for (const mode of ['greedy', 'global']) {
+    const spec = {
+      goalRevision: 1, resourceRef: 'res-demand@v1', demandField: 'demand', groupField: 'group',
+      mode, methodVersion: METHOD, budget: 10, coverageRadiusMeters: 1000,
+      sites: [
+        { id: 'west', lon: 116, lat: 39, capacity: 10, cost: 8 },
+        { id: 'east', lon: 116.1, lat: 39, capacity: 8, cost: 4 },
+      ],
+      weights: { coverage: 0.8, equity: 0, cost: 0.2 },
+    }
+    const result = await allocateLocations(rows, spec, publish)
+    assert.deepEqual(result.openedSiteIds, ['west'])
+    assert.equal(result.rankStable, false)
+    assert.equal(result.sensitivity.find(row => row.label === 'cost×2').topId, 'east')
+    for (const row of result.sensitivity) {
+      const separate = await allocateLocations(rows, { ...spec, weights: row.weights }, publish)
+      assert.equal(row.topId, separate.openedSiteIds.join('+') || null, mode + ' ' + row.label)
+    }
+  }
+})
+
+test('scenario comparison reads group demand served once and scores all weights from those amounts', async () => {
+  let reads = 0
+  const candidate = {
+    id: 'only', cost: 0,
+    servedByGroup: { get north() { reads++; return 70 }, south: 40 },
+  }
+  const result = await compareScenarios({ ...compareSpec, candidates: [candidate] }, null)
+  assert.equal(result.sensitivity.length, 6)
+  assert.equal(result.rows[0].coverageShare, 0.55)
+  assert.ok(reads <= 2, 'at most one feasibility check and one evaluation')
+})

@@ -24,7 +24,7 @@ test('the diagnostic command writes a v2 report and compares it to a baseline', 
     const firstPath = join(dir, 'first.json')
     const secondPath = join(dir, 'second.json')
     const first = run(['--json', firstPath])
-    assert.equal(first.status, 0, first.stderr)
+    assert.equal(first.status, 0, first.stdout + first.stderr)
     assert.match(first.stdout, /calibration:/)
     assert.match(first.stdout, /locate folds throughput:/)
     assert.match(first.stdout, /advisory throughput/)
@@ -34,7 +34,7 @@ test('the diagnostic command writes a v2 report and compares it to a baseline', 
     assert.ok(firstReport.advisory)
 
     const second = run(['--json', secondPath, '--baseline', firstPath])
-    assert.equal(second.status, 0, second.stderr)
+    assert.equal(second.status, 0, second.stdout + second.stderr)
     assert.match(second.stdout, /trend \(baseline → current\)/)
     assert.match(second.stdout, /no regressions/)
     assert.ok(JSON.parse(readFileSync(secondPath, 'utf8')).calibration)

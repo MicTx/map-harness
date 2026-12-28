@@ -26,13 +26,13 @@
 
 HTTP 401/403 →`PERMISSION_DENIED`（包括已观测的403/301012权限类型错误），429 →`RATE_LIMITED`，其余非2xx →`TEMPORARILY_UNAVAILABLE`。HTTP200的非路线响应按fixture覆盖的文本分类：密钥/权限 →`PERMISSION_DENIED`；配额/超限 →`RATE_LIMITED`；无法规划/无结果 →`ACCESS_NOT_FOUND`；参数/经纬度 →`ACCESS_INVALID_INPUT`；其余形态 →`TEMPORARILY_UNAVAILABLE`。错误摘要先去除Key值，不把授权失败作为瞬时网络错误重试；未确认的厂商错误码不臆造映射。
 
-能力/限制声明成文于代码并由测试钉住（`TIANDITU_CAPABILITY_DECLARATION` + `TIANDITU_PROVIDER_LIMITATIONS`）。可映射面：route walk/drive、取消。显式收缩面（全部响亮）：serviceArea（官方无等时面 API，`METHOD_NOT_APPLICABLE`，**不用路由采样近似冒充**）、readPois（驾车规划不返回 POI 目录）、bike（文档 style 只有驾车三档与步行）、barriers、时间片定价、网络版本（`networkRef` 只摘要 bbox、绝不含 key）、途经点（`mid` 从不发送）。
+能力/限制声明成文于代码并由测试钉住（`TIANDITU_CAPABILITY_DECLARATION` + `TIANDITU_PROVIDER_LIMITATIONS`）。可映射面：route walk/drive、有界路由采样服务区、取消。显式收缩面：readPois（驾车规划不返回 POI 目录）、bike（文档 style 只有驾车三档与步行）、barriers、时间片定价、网络版本（`networkRef` 只摘要 bbox、绝不含 key）、途经点（`mid` 从不发送）。
 
 ## 天地图浏览器SDK adapter（`tianditu-sdk.ts`）
 
 `TIANDITU_SDK_NETWORK_ID`（`tianditu-sdk-road-network`）是第七个、经 Config 显式选择的网络源：给**浏览器端类型**的天地图 Key 用的驾车通道。这类 Key 被厂商 REST `/drive` 以 301012（权限类型错误）拒绝，但在其授权形态——真实浏览器页面内运行的厂商 JS SDK——下驾车授权成立（2026-10-12 本机实测：`T.DrivingRoute` 返回 1 方案）。adapter 的形态因此是：内建 `node:http` 在 `127.0.0.1` 随机端口伺服一张页面，Key 经模板注入响应体（不出现在 URL、日志或错误文本），可选 peer 依赖 `playwright` 驱动无头 Chromium 打开该页，页内 `T.DrivingRoute` 完成真实驾车规划；分钟=方案时长秒/60、公里=方案距离、节点=量化折线（折线不可提取时降为端点两点并在能力声明中写明）。Playwright 缺席时构造响亮失败并给安装指引，绝不退化成 Node 直发 JSONP 的 SDK 仿冒（那等于伪造来源白名单）。
 
-该通道只定价 `drive`（`walk` 映射未验证，`METHOD_NOT_APPLICABLE`）；`serviceArea`/`readPois` 收缩面同 REST 通道。两类实测风险进了行为语义：①厂商加载器存在 **IP 频控 stub 降级**——同 IP 短时多次加载 `api?v=4.0` 后返回不含服务类的残缺构建、持续约几十分钟——页内检测到 stub 即归 `TEMPORARILY_UNAVAILABLE` 并附「分钟级重试」指引，不当代码缺陷；②结果形状防御性提取（时长/距离缺失或非有限值即响亮失败），不推导数值。取消语义：调用方 signal 触发即关闭当次页面（厂商请求随页面终止），下一次调用重开页面；桥与页面服务器按 Key 记忆复用，`closeDefaultSdkSessions()` 释放。凭据卫生与 REST 通道同纪律：Key 只进页面体与内存闭包，不进 `networkRef`、错误文本、日志或配置序列化。
+该通道只定价 `drive`（`walk` 映射未验证，`METHOD_NOT_APPLICABLE`）；浏览器 SDK 的 `serviceArea` 与 `readPois` 均拒绝并返回 `METHOD_NOT_APPLICABLE`。两类实测风险进了行为语义：①厂商加载器存在 **IP 频控 stub 降级**——同 IP 短时多次加载 `api?v=4.0` 后返回不含服务类的残缺构建、持续约几十分钟——页内检测到 stub 即归 `TEMPORARILY_UNAVAILABLE` 并附「分钟级重试」指引，不当代码缺陷；②结果形状防御性提取（时长/距离缺失或非有限值即响亮失败），不推导数值。取消语义：调用方 signal 触发即关闭当次页面（厂商请求随页面终止），下一次调用重开页面；桥与页面服务器按 Key 记忆复用，`closeDefaultSdkSessions()` 释放。凭据卫生与 REST 通道同纪律：Key 只进页面体与内存闭包，不进 `networkRef`、错误文本、日志或配置序列化。
 
 ## Mapbox adapter（`mapbox.ts`）
 
@@ -92,9 +92,13 @@ TENCENT_MAP_KEY=<用户key> node --test --experimental-strip-types map/spatial-a
 
 ## 覆盖与比较（`metrics.ts` / `compare.ts`）
 
-覆盖计算：设施经入口（facility 属性或 spec 显式入口）吸附路网，无入口即排除并命名；逐时间片按阻抗算服务区；人口单元最近优先分配给有余量的设施——每单元恰好计入一次，covered + uncovered ≡ 分母（守恒是结构性的）；容量是硬上限，放不下的单元保持未覆盖；provider 故障 → 结果 `partial`，零可用设施或零有效分母 → `empty`。evidence 声明分母口径、窗口、重复计数规则、consumedFeatureCount、输入版本、诊断与限制。`run_get`/`run_submit`/`run_cancel` 把计算级 `evidence.diagnostics` 与 run 级诊断合并进模型可见 `diagnostics`（既有词汇，`code` 后接 `facilityId=` 或 `unitId=`，合计上限 16 条），无入口排除因此具名可见。
+设施通过自身或方法参数指定的入口接入路网。每个时段、每个方案单独分配容量，按输入顺序把人口单元分给能完整容纳它的最近可达设施。每单元只计一次，覆盖与未覆盖之和等于总人口。总体数字取覆盖人数最少的时段，同数时取先列的时段。没有有效单元时为 `empty`。缺少入口或入口越界会留下具名诊断。
 
-候选比较只在用户给定的 ≤8 个方案内进行：基线与每个候选用同一 inputRefs 重算；超预算/重复设施 id/非正容量命名为 infeasible（列出原因，不计算）；分数 = 显式权重点积（coverage + equity − cost）；敏感性做 coverage↔equity 权重互换重排，排名翻转即公开 `rankingStable: false`。`projectComparison` 拒绝旧 goalRevision（`goal-revision-stale`）——晚到的旧 run 永不覆盖新目标。导出固定 revision：同输入 re-export 字节全等，mapLayers 按排名序，report 声明「非全局最优」与权重敏感性限制。
+一次比选共用同一份现状，人口点只定位一次。每个时段内，同一入口坐标只请求一次服务区，入口相同的设施各自保有容量。切换时段时释放上一时段的服务区。作业之间不共享定位、请求或结果。`RATE_LIMITED` 和 `TEMPORARILY_UNAVAILABLE` 会给每个受影响的方案留下缺测记录，有效人口存在时相应方案与作业标为 `partial`。权限拒绝仍会终止作业。取消信号传入正在进行的服务区请求，后续入口停止读取。
+
+最多比较八个给定方案。超过预算、新增设施 id 与现状或本方案重复、容量非正的方案标为不可行，保留原因，跳过路网读取。现状与可行方案按覆盖率、社区平均覆盖率和成本的加权得分排序，再交换覆盖与公平权重检查排名稳定性。`projectComparison` 以 `goal-revision-stale` 拒绝旧目标的结果。同一比较的重复导出保留固定版本、排名顺序与权重敏感性声明。
+
+`run_get`、`run_submit`、`run_cancel` 将现状计算诊断与作业诊断合并到模型可见的 `diagnostics`，共保留至多 16 条。具名诊断的代码后附 `facilityId=` 或 `unitId=`。关于最差时段的净覆盖变化、不可行选项与交换权重后的排名，见[模型比选结果](../tools/README.zh.md#model-experience)。
 
 ## 接入
 

@@ -3,17 +3,16 @@
  * per catalog/artifact entry, whether the recorded bytes are actually there,
  * intact, and readable — `ok`, `missing-file`, `digest-mismatch`,
  * `permission-denied`, or `not-regular-file` — plus the store-level status
- * that distinguishes a current store from one written by a newer build.
+ * that indicates whether the database could be inspected.
  * The sweep never mutates: recovery decisions consume its report.
  *
  * @module @map-harness/spatial-storage/recovery
  */
 import { lstatSync } from 'node:fs'
 import { join } from 'node:path'
-import type { DatabaseSync } from 'node:sqlite'
 import { sha256File } from './checksum.ts'
 import { StorageError } from './errors.ts'
-import { openStoreDatabase, SPATIAL_STORE_SCHEMA_VERSION, storeDbPath, storeSchemaVersion } from './schema.ts'
+import { SPATIAL_STORE_SCHEMA_VERSION, storeDbPath, storeSchemaVersion, withReadOnlyStore } from './schema.ts'
 
 /** Per-entry verification status. */
 export type StoreEntryStatus =
@@ -23,8 +22,8 @@ export type StoreEntryStatus =
   | 'permission-denied'
   | 'not-regular-file'
 
-/** Store-level status: current, newer than this build, or unreadable. */
-export type StoreStatus = 'ok' | 'unavailable-future-version' | 'unreadable'
+/** Only an `ok` store has per-entry verification results. */
+export type StoreStatus = 'ok' | 'unavailable-future-version' | 'pending-rollback' | 'unreadable'
 
 /** One verified store entry. */
 export interface StoreEntryReport {
@@ -40,29 +39,20 @@ export interface StoreEntryReport {
 export interface StoreVerification {
   readonly root: string
   readonly store: StoreStatus
-  /** The recorded schema version, when the database could be opened. */
+  /** The recorded schema version when the entire scan completed. */
   readonly storeSchemaVersion: number | null
   readonly entries: readonly StoreEntryReport[]
   readonly summary: { readonly ok: number; readonly unavailable: number }
 }
 
-/** Verify one catalog/artifact row's file bytes without mutating anything. */
+/** A concurrent cleanup can move the file between inspection and the digest read. */
 function verifyEntryFile(root: string, relativePath: string, expectedSha256: string): StoreEntryStatus {
   const absolute = join(root, relativePath)
-  // lstat, never stat or existsSync: a dangling or live link-shaped entry at
-  // a recorded path is itself the damage report, never missing-file.
-  let stats
   try {
-    stats = lstatSync(absolute)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'missing-file'
-    if (isPermissionError(error)) return 'permission-denied'
-    throw error
-  }
-  if (stats.isSymbolicLink() || !stats.isFile()) return 'not-regular-file'
-  try {
+    if (!lstatSync(absolute).isFile()) return 'not-regular-file'
     return sha256File(absolute) === expectedSha256 ? 'ok' : 'digest-mismatch'
   } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return 'missing-file'
     if (isPermissionError(error)) return 'permission-denied'
     throw error
   }
@@ -70,14 +60,14 @@ function verifyEntryFile(root: string, relativePath: string, expectedSha256: str
 
 /** EACCES/EPERM mean a mode or ownership change, not a corrupt store. */
 function isPermissionError(error: unknown): boolean {
-  const code = (error as NodeJS.ErrnoException).code
-  return code === 'EACCES' || code === 'EPERM'
+  return typeof error === 'object' && error !== null && 'code' in error
+    && (error.code === 'EACCES' || error.code === 'EPERM')
 }
 
 /**
- * Verify one store root: open the database read-only (a future schema
- * version reports `unavailable-future-version` instead of refusing the whole
- * sweep's report), then check every catalog and artifact row's file.
+ * Check each resource and artifact in a read-only store. A newer schema or
+ * pending SQLite rollback discards partial results, including the version.
+ * Retry `pending-rollback` after a writable open completes recovery.
  * @param root - the store root.
  * @param options - `supportedSchemaVersion` overrides the open ceiling for
  *   fixtures; the production default is the build's own schema version.
@@ -87,28 +77,11 @@ export function verifyStore(
   root: string,
   options: { supportedSchemaVersion?: number } = {},
 ): StoreVerification {
-  const dbPath = storeDbPath(root)
-  let db: DatabaseSync | undefined
-  let storeStatus: StoreStatus = 'ok'
-  let version: number | null = null
+  const supported = options.supportedSchemaVersion ?? SPATIAL_STORE_SCHEMA_VERSION
   try {
-    db = openStoreDatabase(dbPath, {
-      readOnly: true,
-      supportedSchemaVersion: options.supportedSchemaVersion ?? SPATIAL_STORE_SCHEMA_VERSION,
-    })
-    version = storeSchemaVersion(db)
-  } catch (error) {
-    if (error instanceof StorageError && error.code === 'future-schema-version') {
-      storeStatus = 'unavailable-future-version'
-    } else if ((error as NodeJS.ErrnoException).code === 'EACCES' || (error as NodeJS.ErrnoException).code === 'EPERM') {
-      storeStatus = 'unreadable'
-    } else {
-      throw error
-    }
-  }
-  const entries: StoreEntryReport[] = []
-  if (db !== undefined) {
-    try {
+    return withReadOnlyStore(storeDbPath(root), supported, db => {
+      const version = storeSchemaVersion(db)
+      const entries: StoreEntryReport[] = []
       for (const row of db.prepare(
         'SELECT resource_id AS id, state, relative_path AS relativePath, sha256 FROM catalog_resources ORDER BY resource_id',
       ).all() as Array<{ id: string; state: string; relativePath: string; sha256: string }>) {
@@ -131,16 +104,26 @@ export function verifyStore(
           status: verifyEntryFile(root, row.relativePath, row.sha256),
         })
       }
-    } finally {
-      db.close()
+      const ok = entries.filter(entry => entry.status === 'ok').length
+      return {
+        root,
+        store: 'ok',
+        storeSchemaVersion: version,
+        entries,
+        summary: { ok, unavailable: entries.length - ok },
+      }
+    })
+  } catch (error) {
+    let store: StoreStatus
+    if (error instanceof StorageError && error.code === 'future-schema-version') {
+      store = 'unavailable-future-version'
+    } else if (error instanceof StorageError && error.code === 'pending-rollback') {
+      store = 'pending-rollback'
+    } else if (isPermissionError(error)) {
+      store = 'unreadable'
+    } else {
+      throw error
     }
-  }
-  const ok = entries.filter(entry => entry.status === 'ok').length
-  return {
-    root,
-    store: storeStatus,
-    storeSchemaVersion: version,
-    entries,
-    summary: { ok, unavailable: entries.length - ok },
+    return { root, store, storeSchemaVersion: null, entries: [], summary: { ok: 0, unavailable: 0 } }
   }
 }

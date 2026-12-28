@@ -64,6 +64,8 @@ Source-policy classifications are retained as metadata and do not block observat
 
 `src/a-index.ts` registers the direct Native definitions and their pure host presenters. The optional MCP consumer adapts the same tool definitions in `src/mcp-tools.ts`; for `map_observe`, it renders the canonical structured result through the native image renderer so the already-saved attachment remains model-visible. Basemap tools resolve catalog ids, role compatibility, mode/projection support, and revision stability through the map host before proposing a `set-basemap` change; model input never carries a source URL or credential. `map_edit_annotation` uses paired agent-owned results for annotation edits, layer styling and ordering, and visual-candidate decisions; accepted candidates carry agent authorship rather than user confirmation. Annotation GeoJSON export freezes the accepted map revision. Before publishing metadata, the observation tool reads the saved image back and requires its bytes to match the admitted PNG exactly. Map state, source transport, observation capture, projection metadata, and tool-card copy belong to [map-container](../map-container/README.md); MCP transport and registration belong to [arcgis-mcp](../docs/arcgis-mcp.md).
 
+For a versioned input, `geo_buffer` rounds newly generated WGS84 coordinates to 13 decimal places before measuring the result and publishing the GeoJSON. A retry reads the original artifact and digest.
+
 </details>
 
 -----
@@ -79,6 +81,14 @@ Source-policy classifications are retained as metadata and do not block observat
 
 <a id="model-experience"></a>
 ## Model Experience
+
+### Facility comparisons
+
+Submit existing facilities and up to eight alternatives with `run_submit`. Each alternative adds facilities to the same baseline. Supply an entrance for each facility, distinct IDs within a plan, and explicit coverage, equity and cost weights. The [network coverage guide](../docs/spatial-accessibility.md) describes service areas and capacity.
+
+When the job settles, `run_get` keeps the baseline in `metrics`. For a comparison, it also gives the model option IDs, costs, feasibility and coverage measures in `comparison`. The signed `net_covered_population` subtracts the baseline’s lowest covered population from the option’s lowest covered population. Check `worst_slice` for both. This difference alone cannot identify which residents gained access.
+
+Only a complete comparison shows `ranking`, `ranking_after_swap` and `rank_stable` for the exchange of coverage and equity weights. Incomplete options name gaps. An empty denominator or an inconsistent record cannot support a recommendation. The result includes no facility coordinates, labels or community tables. The summary is appended to the Session as tool output for the active model. Reading a run again appends another result without recomputing the network. Omit candidates for a baseline-only run.
 
 ### map_observe result
 

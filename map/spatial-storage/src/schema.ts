@@ -15,8 +15,9 @@
  * @module @map-harness/spatial-storage/schema
  */
 import { closeSync, mkdirSync, openSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { recoverCleanup } from './cleanup-recovery.ts'
 import { StorageError } from './errors.ts'
 
 /** The store's on-disk schema version this build owns. */
@@ -24,6 +25,9 @@ export const SPATIAL_STORE_SCHEMA_VERSION = 6
 
 /** Relative name of the SQLite database file inside the store root. */
 export const STORE_DB_NAME = 'store.db'
+
+/** SQLite's extended result code for a read-only open that needs journal recovery. */
+const SQLITE_READONLY_ROLLBACK = 776
 
 /** One forward migration step: `up` runs inside the step's own transaction. */
 export interface StoreMigrationStep {
@@ -428,16 +432,51 @@ export function storeSchemaVersion(db: DatabaseSync): number {
   return Number(row.user_version)
 }
 
+function rethrowReadError(cause: unknown): never {
+  if (cause instanceof Error && 'code' in cause && cause.code === 'ERR_SQLITE_ERROR'
+    && 'errcode' in cause && cause.errcode === SQLITE_READONLY_ROLLBACK) {
+    throw new StorageError('pending-rollback', 'open the store for writing to let SQLite roll back the interrupted transaction, then retry', { cause })
+  }
+  throw cause
+}
+
 /**
- * Open one store database with the store's pragmas applied.
+ * Run a synchronous check without holding a read lock between statements.
+ * A writer can leave a hot journal after any completed statement.
+ * @param dbPath - Database to inspect.
+ * @param supportedSchemaVersion - Highest version the check understands.
+ * @param read - Synchronous inspection that finishes before the connection closes.
+ * @returns The completed inspection result.
+ * @throws {StorageError} `pending-rollback` if any read needs SQLite recovery.
+ */
+export function withReadOnlyStore<T>(
+  dbPath: string,
+  supportedSchemaVersion: number,
+  read: (db: DatabaseSync) => T,
+): T {
+  const db = openStoreDatabase(dbPath, { readOnly: true, supportedSchemaVersion })
+  try {
+    return read(db)
+  } catch (cause) {
+    rethrowReadError(cause)
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * Open one store database with the store's pragmas applied. After SQLite
+ * recovers its journal, a writable store open reconciles interrupted cleanup
+ * moves with committed rows. Read-only diagnostics leave files untouched.
  * @param dbPath - the SQLite database file (or `:memory:` in tests).
  * @param options - `readOnly` opens a read-only connection for scans and
  *   dry-runs; `supportedSchemaVersion` overrides the refusal ceiling (the
  *   production default is {@link SPATIAL_STORE_SCHEMA_VERSION}; migration
  *   fixtures pass their fixture list's maximum).
  * @returns the open handle; the caller owns closing it.
- * @throws {StorageError} `future-schema-version` when the file carries a
- *   version newer than supported — never downgraded, never opened anyway.
+ * @throws {StorageError} `pending-rollback` when a read-only open needs SQLite
+ *   recovery, `future-schema-version` for a newer store, or
+ *   `cleanup-recovery-required` when cleanup cannot safely finish.
  */
 export function openStoreDatabase(
   dbPath: string,
@@ -458,9 +497,13 @@ export function openStoreDatabase(
         `store at "${dbPath}" has schema version ${version}, newer than this build supports (${supported}); upgrade the build instead of downgrading the store`,
       )
     }
+    if (!options.readOnly && version > 0 && version <= SPATIAL_STORE_SCHEMA_VERSION && basename(dbPath) === STORE_DB_NAME) {
+      recoverCleanup(dirname(dbPath), db)
+    }
     return db
   } catch (error) {
     db.close()
+    if (options.readOnly) rethrowReadError(error)
     throw error
   }
 }

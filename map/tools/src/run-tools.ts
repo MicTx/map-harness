@@ -28,6 +28,7 @@ import {
 import { admitCollection, MAX_REGISTER_BYTES, type SessionSpatialCatalog } from '@map-harness/spatial-catalog'
 import { buildAccessibilityRunMeta, type AccessibilityRunMetrics } from './run-meta.ts'
 import { renderJson } from './output.ts'
+import { runComparisonSummary } from './run-comparison.ts'
 import { catalogServiceOf, sessionOf } from './catalog-tools.ts'
 import { decodeJsonParam } from './json-param.ts'
 import { SpatialError } from './spatial-errors.ts'
@@ -371,9 +372,10 @@ function modelDiagnostics(record: ReturnType<SpatialAccessibilityService['get']>
 
 /** The model-facing summary of one run record. */
 function runSummary(record: ReturnType<SpatialAccessibilityService['get']>, extra: { deduplicated?: boolean; retry_of?: number } = {}): { [key: string]: JsonValue } {
-  const evidence = (record.result as { evidence?: { artifacts?: { ref: string }[]; limitations?: string[]; diagnostics?: ComputationDiagnostic[] } | null; comparison?: { comparisonDigest?: string } | null }) ?? {}
+  const evidence = (record.result as { evidence?: { artifacts?: { ref: string }[]; limitations?: string[]; diagnostics?: ComputationDiagnostic[] } | null }) ?? {}
   const artifacts = evidence.evidence?.artifacts ?? []
-  const comparisonDigest = evidence.comparison?.comparisonDigest ?? null
+  const comparisonDigest = comparisonDigestOf(record.result)
+  const comparison = runComparisonSummary(record)
   const diagnostics = modelDiagnostics(record, evidence.evidence?.diagnostics ?? [])
   return {
     run_id: record.runId,
@@ -387,6 +389,7 @@ function runSummary(record: ReturnType<SpatialAccessibilityService['get']>, extr
     metrics: metricsJsonOf(metricsOfResult(record.result)),
     artifact_refs: artifacts.map(artifact => artifact.ref),
     ...(comparisonDigest !== null ? { comparison_digest: comparisonDigest } : {}),
+    ...(comparison === undefined ? {} : { comparison }),
     limitations: evidence.evidence?.limitations ?? (isTerminalStatus(record.status)
       ? [`the run is ${record.status}; no coverage evidence is available, and polling cannot restart it`]
       : ['the run has not settled yet: query run_get until a terminal status (partial/succeeded/failed/cancelled/outcomeUnknown)']),
@@ -426,7 +429,7 @@ export const runSubmit = defineTool({
     entrances: { type: 'json', description: 'Array of { facility, lon, lat } network access points. facility matches feature.id, else a string properties.id. Facilities without any entrance are excluded and named in run_get diagnostics (code plus facilityId).' },
     capacities: { type: 'json', description: 'Object facility id → maximum population served (hard cap; overflow stays uncovered).' },
     barriers: { type: 'json', description: 'Array of { from: [lon, lat], to: [lon, lat], kind: blocked|delay, delay_minutes? }.' },
-    candidates: { type: 'json', description: 'Array of up to 8 { id, label, facilities: [{ id, lon, lat, capacity?, entrance? }], cost } — only these given options are compared (no global optimum).' },
+    candidates: { type: 'json', description: 'Up to 8 alternatives { id, label, facilities: [{ id, lon, lat, capacity?, entrance?: [lon, lat] }], cost }. Each adds to the baseline independently. Use distinct facility IDs and supply each entrance inline or via entrances.' },
     weights: { type: 'json', description: '{ coverage, equity, cost } comparison weights; required with candidates.' },
     cost_budget: { type: 'number', description: 'Total candidate cost budget; over-budget options are reported infeasible.' },
     retry_of: { type: 'number', description: 'Seq of this session\'s original run_submit tool/call: returns the already-submitted run and never resubmits.' },
@@ -588,7 +591,8 @@ function artifactRefsOf(result: unknown): string[] {
 
 /** The comparison digest of one stored run result, when the run compared candidates. */
 function comparisonDigestOf(result: unknown): string | null {
-  return (result as { comparison?: { comparisonDigest?: string } | null })?.comparison?.comparisonDigest ?? null
+  const digest = (result as { comparison?: { comparisonDigest?: unknown } | null })?.comparison?.comparisonDigest
+  return typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest) ? digest : null
 }
 
 /**
@@ -599,8 +603,10 @@ export const runGet = defineTool({
   name: 'run_get',
   description:
     'Read one accessibility run\'s durable status by run_id: queued, running, cancelRequested, or a terminal '
-    + 'partial/succeeded/failed/cancelled/outcomeUnknown with its metrics and artifact refs. The query never '
-    + 're-executes the run; a timeout on the original submit does not mean the run ended — query it here.',
+    + 'partial/succeeded/failed/cancelled/outcomeUnknown with baseline metrics and artifact refs. For candidate '
+    + 'comparisons, read net coverage changes between worst-slice totals, feasibility, ranking and sensitivity '
+    + 'to swapping coverage and equity weights. Only complete comparisons report a ranking. '
+    + 'Query here after a submit timeout. Reading never re-executes the run.',
   parameters: {
     run_id: { type: 'string', required: true, description: 'The run_id run_submit returned.' },
   },

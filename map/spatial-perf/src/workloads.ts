@@ -155,7 +155,8 @@ export type { PerfWorkloadId } from './contract.ts'
 /**
  * Run one repetition of the locate/visibility workload: fold every layer
  * once (add), then hide it, then show it — all through the real accepted-call
- * ladder — and derive the display view.
+ * ladder — and derive the display view. Drain this repetition's writes
+ * before the next calibration probe or catalog transaction starts.
  */
 async function runLocateVisibilityOnce(
   port: PerfSessionPort,
@@ -215,6 +216,8 @@ async function runLocateVisibilityOnce(
     }
   }
   sampler.sample('render', { workload: 'locate-visibility', stage: 'display', unit: 'ms' }, () => port.displayView())
+  const flushed = await sampler.sampleAsync('flush', { workload: 'locate-visibility', stage: 'barrier', unit: 'ms' }, () => port.flush())
+  if (!flushed) throw new Error('locate workload: the durability checkpoint had no listener')
   const repNs = process.hrtime.bigint() - repStart
   const folds = workload.locateLayerCount * 3
   return { foldsPerSecond: round3(workloadRateOf(folds, repNs, 'locate-visibility')) }

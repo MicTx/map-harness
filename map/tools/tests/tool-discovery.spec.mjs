@@ -81,6 +81,16 @@ test('spatial_tool_search discovers non-core tools with bounded results and opti
   assert.equal(queryPayload.totalCatalogTools, SPATIAL_MCP_TOOL_NAMES.length)
   assert.ok(queryPayload.tools.some(entry => entry.name === 'stats_hotspot' && entry.parameters === undefined))
 
+  const compare = await executeModelToolFixture(ctx, {
+    callId: ToolCallId('search-comparison'),
+    name: SPATIAL_TOOL_SEARCH_NAME,
+    arguments: { query: 'candidate ranking', include_schema: true },
+    signal: AbortSignal.timeout(5_000),
+  })
+  assert.equal(compare.isError, false)
+  const reader = JSON.parse(compare.content[0].text).tools.find(tool => tool.name === 'run_get')
+  assert.match(reader.description, /net coverage/i)
+
   const byNames = await executeModelToolFixture(ctx, {
     callId: ToolCallId('search-2'),
     name: SPATIAL_TOOL_SEARCH_NAME,

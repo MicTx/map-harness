@@ -15,8 +15,8 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "tsc -b tsconfig.json && tsdown",
-    "test": "node --test --experimental-strip-types tests/*.spec.mjs",
+    "build": "tsc-compat -b tsconfig.json && tsdown",
+    "test": "node --test --experimental-strip-types --test-concurrency=1 tests/*.spec.mjs",
     "watch": "tsdown --watch",
     "bench": "node --experimental-strip-types bin/perf-bench.mjs"
   },

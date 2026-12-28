@@ -524,23 +524,20 @@ function withOperationRecord(
   state: MapProjectionState,
   entry: MapOperationRecord,
 ): MapProjectionState | undefined {
-  let operations = [...state.operations, entry].slice(-MAX_MAP_OPERATION_RECORDS)
-  let next: MapProjectionState = { ...state, operations }
-  while (utf8ByteLength(next) > MAX_PROJECTION_STATE_BYTES && operations.length > 1) {
-    operations = operations.slice(1)
-    next = { ...next, operations }
-  }
-  if (utf8ByteLength(next) > MAX_PROJECTION_STATE_BYTES && entry.inverse !== null) {
-    const { annotationInverse: _droppedAnnotationInverse, ...entryWithoutAnnotationInverse } = entry
-    const boundedEntry: MapOperationRecord = { ...entryWithoutAnnotationInverse, inverse: null }
-    operations = [...state.operations, boundedEntry].slice(-MAX_MAP_OPERATION_RECORDS)
-    next = { ...state, operations }
-    while (utf8ByteLength(next) > MAX_PROJECTION_STATE_BYTES && operations.length > 1) {
-      operations = operations.slice(1)
-      next = { ...next, operations }
+  function fit(record: MapOperationRecord): MapProjectionState | undefined {
+    const history = [...state.operations, record].slice(-MAX_MAP_OPERATION_RECORDS)
+    for (let start = 0; start < history.length; start++) {
+      const candidate = { ...state, operations: start === 0 ? history : history.slice(start) }
+      if (utf8ByteLength(candidate) <= MAX_PROJECTION_STATE_BYTES) return candidate
     }
+    return undefined
   }
-  return utf8ByteLength(next) > MAX_PROJECTION_STATE_BYTES ? undefined : next
+
+  const next = fit(entry)
+  if (next !== undefined || entry.inverse === null) return next
+  // Reconsider the full history when only the new inverse prevented a fit.
+  const { annotationInverse: _droppedAnnotationInverse, ...withoutAnnotationInverse } = entry
+  return fit({ ...withoutAnnotationInverse, inverse: null })
 }
 
 /**

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
+import { detectHostTarget } from '../bin/install-layout.mjs'
 import { verifyWebPackage } from '../bin/web-onboarding.mjs'
 
 const repo = join(import.meta.dirname, '../..')
@@ -14,7 +15,7 @@ const sha = value => createHash('sha256').update(value).digest('hex')
 function fixture(t, name = 'map-web-launcher') {
   const root = mkdtempSync(join(tmpdir(), `${name}-`))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const target = 'mac-arm64'
+  const target = detectHostTarget()
   const directory = join(root, target)
   mkdirSync(directory)
   copyFileSync(join(repo, 'map/release/start-web.sh'), join(root, 'start-web.sh'))
@@ -29,7 +30,7 @@ function fixture(t, name = 'map-web-launcher') {
     format: 'map-harness-native-1',
     version: '0.1.13',
     target,
-    engine: { node: `v${runtimeLock.nodeVersion}`, platform: 'darwin', arch: 'arm64' },
+    engine: { node: `v${runtimeLock.nodeVersion}`, platform: process.platform, arch: process.arch },
     executable: 'map-harness',
     sha256: sha(readFileSync(service)),
     webService: { format: 1, mode: 'web', profile: 'map-web' },
@@ -127,8 +128,8 @@ test('native verification rejects missing or malformed manifests', async (t) => 
 
 test('native verification rejects wrong targets, versions, files and digests', async (t) => {
   const wrongTarget = fixture(t, 'map-web-launcher-target')
-  wrongTarget.writeManifest({ supportedTargets: ['win-x64'], unsupportedTargets: [] })
-  await assert.rejects(() => verifyWebPackage(wrongTarget.root), /does not support mac-arm64/u)
+  wrongTarget.writeManifest({ supportedTargets: [], unsupportedTargets: [wrongTarget.target] })
+  await assert.rejects(() => verifyWebPackage(wrongTarget.root), new RegExp(`does not support ${wrongTarget.target}`, 'u'))
   const wrongVersion = fixture(t, 'map-web-launcher-version')
   const record = JSON.parse(readFileSync(wrongVersion.buildRecordPath, 'utf8'))
   record.version = '0.1.12'
@@ -158,7 +159,7 @@ test('native verification rejects duplicates, helpers and lost executable bits',
 
 test('the POSIX wrapper does not duplicate native validation', (t) => {
   const wrongTarget = fixture(t, 'map-web-launcher-target')
-  wrongTarget.writeManifest({ supportedTargets: ['win-x64'], unsupportedTargets: [] })
+  wrongTarget.writeManifest({ supportedTargets: [], unsupportedTargets: [wrongTarget.target] })
   assert.equal(launch(wrongTarget.root).status, 0)
 
   const wrongVersion = fixture(t, 'map-web-launcher-version')

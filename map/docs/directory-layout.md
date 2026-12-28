@@ -44,6 +44,7 @@
 ├── spatial-store/                     spatial-catalog 的 root
 │   ├── sessions/<sessionId>/          每会话一库
 │   │   ├── store.db
+│   │   ├── .cleanup-id                首次清理普通文件时创建，随整个会话库搬迁
 │   │   ├── spatial.duckdb             每会话离线隔离 DuckDB 库（0600，按需创建）
 │   │   ├── files/<id 前 6 位>/<id>-v<N>.geojson
 │   │   ├── staging/  backups/  trash/
@@ -121,7 +122,7 @@ $TMPDIR/map-<用途>-XXXXXX/             单次操作，任何退出路径都删
 | temp | `map-native-download` | `map/bin/native-prebuilds.mjs` | 原生预构建下载 |
 | temp | `map-native-probe` | `map/bin/native-prebuilds.mjs` | 原生预构建探测 |
 | temp | `map-application-sea` | `map/bin/application-sea.mjs` | SEA 打包暂存 |
-| temp | `map-perf-bench` | `map/spatial-perf/bin/perf-bench.mjs` | 性能诊断暂存 |
+| temp | `map-perf-bench` | `map/spatial-perf/bin/perf-rig.mjs` | 性能诊断与门禁的独立临时库 |
 
 | 外部路径 | 访问规则 |
 |---|---|

@@ -8,6 +8,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -32,6 +33,7 @@ import {
   withTransaction,
 } from '../src/index.ts'
 import { admitCollection, MAX_REGISTER_BYTES } from '../src/geojson.ts'
+import { acquireLease, executeCleanup, planCleanup, releaseLease } from '../../spatial-storage/src/index.ts'
 import { trackedTmpDir } from '../../spatial-storage/tests/support.mjs'
 
 const TWO_POINTS = {
@@ -116,6 +118,111 @@ test('registration publishes version, feature refs, and intent in one queryable 
     }
   } finally {
     dir.dispose()
+  }
+})
+
+function preparePublication(store, kind) {
+  const source = registerTwoPoints(store)
+  if (kind === 'resource') return () => registerTwoPoints(store, 'next', 's-2', 2)
+  return () => publishArtifact(store.db, store.root, {
+    bytes: Buffer.from(JSON.stringify(TWO_POINTS)),
+    inputRefs: [source.resource.ref],
+    method: { algorithm: 'turf-buffer', units: 'm', parameters: { distance_m: 500 } },
+    analysisCrs: 'EPSG:4326', sessionId: 's-2', sourceCallSeq: 2, inputAuthorizations: ['local'],
+  })
+}
+
+for (const kind of ['resource', 'artifact']) {
+  test(`cleanup cannot delete a promoted ${kind} before its publication commits`, t => {
+    const dir = trackedTmpDir('catalog-cleanup-race')
+    t.after(() => dir.dispose())
+    const store = openCatalogStore(dir.path)
+    const cleaner = openCatalogStore(dir.path)
+    try {
+      const publish = preparePublication(store, kind)
+      const lease = acquireLease(cleaner.db, { scope: 'cleanup', owner: 'cleaner', ttlMs: 60_000 })
+      let stalePlan, during, visibleStaging
+      store.db.function('sweep', () => {
+        stalePlan = planCleanup(dir.path, cleaner.db)
+        visibleStaging = cleaner.db.prepare("SELECT state FROM staging WHERE owner_session_id = 's-2'").get()
+        during = executeCleanup(dir.path, cleaner.db, stalePlan, lease)
+        return 1
+      })
+      const table = kind === 'resource' ? 'catalog_resources' : 'artifacts'
+      store.db.exec(`CREATE TEMP TRIGGER sweep_promoted BEFORE INSERT ON ${table} BEGIN SELECT sweep(); END`)
+      const published = publish()
+      const target = published[kind].storageRef
+      assert.equal(during.length, 2)
+      assert.equal(during[0].kind, 'staging-row')
+      assert.equal(during[0].action, 'kept')
+      assert.deepEqual(during[1], { kind: 'orphan-file', target, action: 'kept', reason: 'active-write' })
+      assert.equal(visibleStaging, undefined)
+      assert.equal(cleaner.db.isTransaction, false)
+      const after = executeCleanup(dir.path, cleaner.db, stalePlan, lease)
+      assert.equal(after[0].action, 'deleted')
+      assert.deepEqual(after[1], { kind: 'orphan-file', target, action: 'kept', reason: 'claimed-since-plan' })
+      assert.deepEqual(JSON.parse(readFileSync(join(dir.path, target), 'utf8')), TWO_POINTS)
+      releaseLease(cleaner.db, lease.leaseId)
+    } finally {
+      cleaner.close()
+      store.close()
+    }
+  })
+
+  test(`a failed staging release leaves no committed ${kind} or publish intent`, t => {
+    const dir = trackedTmpDir('catalog-staging-release')
+    t.after(() => dir.dispose())
+    const store = openCatalogStore(dir.path)
+    try {
+      const publish = preparePublication(store, kind)
+      let attempts = 0
+      store.db.function('fail_once', () => Number(++attempts === 1))
+      store.db.exec(`CREATE TEMP TRIGGER fail_staging_release BEFORE UPDATE OF state ON staging
+        WHEN NEW.state = 'released' AND fail_once()
+        BEGIN SELECT RAISE(ABORT, 'failed staging release'); END`)
+      assert.throws(publish, /failed staging release/)
+      assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM catalog_resources').get().n, 1)
+      assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM artifacts').get().n, 0)
+      assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM feature_refs').get().n, 2)
+      assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM intents WHERE session_id = 's-2'").get().n, 0)
+      assert.equal(store.db.prepare("SELECT state FROM staging WHERE owner_session_id = 's-2'").get(), undefined)
+      const lease = acquireLease(store.db, { scope: 'cleanup', owner: 'recovery', ttlMs: 60_000 })
+      try {
+        const removed = executeCleanup(store.root, store.db, planCleanup(store.root, store.db), lease)
+        assert.equal(removed.filter(entry => entry.kind === 'orphan-file' && entry.action === 'deleted').length, 1)
+      } finally {
+        releaseLease(store.db, lease.leaseId)
+      }
+      assert.equal(publish().deduplicated, false)
+    } finally {
+      store.close()
+    }
+  })
+}
+
+test('fresh and replayed registrations preserve ordered UTF-8 feature identities', t => {
+  const dir = trackedTmpDir('catalog-feature-identity')
+  t.after(() => dir.dispose())
+  const store = openCatalogStore(dir.path)
+  try {
+    for (const [index, ids] of [['西湖🚲', 42, null, 'a\0b'], ['\ud801', 'ok']].entries()) {
+      const features = ids.map((id, position) => ({
+        ...TWO_POINTS.features[0], id, properties: { name: '点位 ' + position },
+      }))
+      const publish = () => registerTwoPoints(store, 'places', 's-1', index + 1, { type: 'FeatureCollection', features })
+      const first = publish()
+      const replay = publish()
+      assert.equal(first.deduplicated, false)
+      assert.equal(replay.deduplicated, true)
+      assert.deepEqual(first.featureRefs, replay.featureRefs)
+      assert.deepEqual(first.featureRefs, features.map((feature, featureIndex) => ({
+        featureRef: 'f-' + createHash('sha256').update(JSON.stringify(feature), 'utf8').digest('hex').slice(0, 16),
+        originalId: feature.id === null ? null : String(feature.id).toWellFormed(),
+        featureIndex,
+      })))
+    }
+  } finally {
+    store.close()
   }
 })
 
@@ -206,8 +313,9 @@ test('a failing publish rolls back whole: no version, no refs, no intent', async
       )
       assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM catalog_resources').get().n, 0)
       assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM intents WHERE state = 'published'").get().n, 0)
-      const stagingRows = store.db.prepare('SELECT state FROM staging').all()
-      assert.ok(stagingRows.every(row => row.state === 'released'), 'the failed staging claim is released for cleanup')
+      assert.deepEqual(store.db.prepare('SELECT state FROM staging').all(), [])
+      assert.equal(readFileSync(stagedPath, 'utf8'), 'occupied')
+      assert.equal(planCleanup(store.root, store.db).entries[0].kind, 'orphan-file')
     } finally {
       store.close()
     }

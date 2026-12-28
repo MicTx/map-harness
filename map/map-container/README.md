@@ -77,11 +77,8 @@ The `visualProposals` projection field holds model sketch and target candidates 
 
 `observationHistory` has bounded saved observations; `comparisons` records a versioned pair of their ids, image digests, fixed releases, common view and limitations. `visualChanges` holds two-image candidates bound to one comparison and the same affine. Comparison creation and candidate decisions fold from the accepted tool results without a new capture or model request; replay reconstructs both saved images and decisions from the session log.
 
-- The `mapContainer` projection folds accepted `map_*` tool results (the
-  versioned `map-change` meta in `tool/result.meta`) into the durable layer
-  list, view, AOI, operation ledger, and pending-call table. The fold is a
-  pure synchronous function of the session log, so replay reconstructs the
-  same map.
+- The `mapContainer` projection folds accepted `map_*` tool results (the versioned `map-change` metadata in `tool/result.meta`) into the durable layer list, view, AOI, operation ledger, and pending calls. Replay reconstructs the same map synchronously from the Session log.
+- The ledger retains up to 32 operations. When the projection exceeds 64 MiB of UTF-8 JSON, it first drops older entries. If the newest operation still cannot fit, it retries with the previous history and no inverse for the new operation. If that also fails, the map change is rejected.
 - `ctx.map` (the `MapContainerService`) reads that state for the tools; it has
   no write path.
 - `POST /api/map/change` is the user write path. It admits one bounded change

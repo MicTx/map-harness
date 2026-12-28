@@ -9,6 +9,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -152,6 +153,14 @@ test('the ref-driven chain computes the SECOND point, publishes its artifact, an
     assert.match(buffered.artifact.ref, /^art-[a-f0-9-]+@v1$/)
     assert.equal(buffered.resource_ref, registered.resource.ref)
     assert.equal(buffered.feature_ref, betaRef)
+    const catalog = chain.rig.ctx.get('spatialCatalog').forSession(session.id)
+    const { bytes } = await catalog.readArtifactBytes(buffered.artifact.ref, catalog.deploymentDomain())
+    const product = JSON.parse(Buffer.from(bytes).toString('utf8'))
+    const ring = product.features[0].geometry.coordinates[0]
+    assert.ok(ring.length > 3)
+    assert.deepEqual(ring[0], ring.at(-1))
+    assert.ok(ring.flat().every(value => Number(value.toFixed(13)) === value))
+    assert.equal(buffered.artifact.contentDigest, createHash('sha256').update(bytes).digest('hex'))
     const bufMeta = geoBuffer.output.presentationMeta({}, buffered)
     assert.equal(bufMeta.inputs[0].resourceRef, registered.resource.ref)
     assert.equal(bufMeta.inputs[0].featureRef, betaRef)
@@ -166,6 +175,9 @@ test('the ref-driven chain computes the SECOND point, publishes its artifact, an
     )
     chain.rig.result(session, replayCall, { text: 'ok' })
     assert.equal(replay.artifact.ref, buffered.artifact.ref)
+    assert.equal(replay.artifact.contentDigest, buffered.artifact.contentDigest)
+    assert.equal(replay.area_m2, buffered.area_m2)
+    assert.deepEqual(replay.bbox, buffered.bbox)
     assert.equal(replay.artifact.deduplicated, true)
     assert.equal(replay.retry_of, bufCall.seq)
     assert.equal(replay.distance_m, 1000, 'the stored parameters answer the retry')

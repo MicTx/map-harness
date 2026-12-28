@@ -29,7 +29,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -b tsconfig.json && tsdown",
+    "build": "tsc-compat -b tsconfig.json && tsdown",
     "test": "node --test --experimental-strip-types tests/*.spec.mjs",
     "watch": "tsdown --watch"
   },

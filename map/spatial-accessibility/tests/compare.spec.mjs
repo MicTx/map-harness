@@ -195,3 +195,83 @@ test('comparison publishes distinct artifact labels per option and preserves imm
   assert.equal(outcome.candidates[0].evidence.artifacts[0].label, 'coverage-opt-east')
   assert.equal(outcome.candidates[1].evidence.artifacts[0].label, 'coverage-opt-north')
 })
+
+test('the same trip is read once per time slice and each population unit snaps once per comparison', async () => {
+  const input = compareInput()
+  const provider = input.provider
+  const reads = []
+  let snaps = 0
+  input.provider = {
+    ...provider,
+    snapPoint(point) {
+      snaps++
+      return provider.snapPoint(point)
+    },
+    serviceArea(point, minutes, options) {
+      reads.push([point, minutes, options.slice, options.barriers])
+      return provider.serviceArea(point, minutes, options)
+    },
+  }
+  const station = i => ({ id: 's' + i, coordinates: node(6 + i, 10), entrance: node(6 + i, 10) })
+  input.facilities = [0, 1, 2, 3].map(station)
+  input.spec.timeSlices = ['morning-peak', 'midday']
+  input.spec.barriers = [{ from: node(9, 8), to: node(9, 12), kind: 'delay', delayMinutes: 5 }]
+  input.spec.candidates = [4, 5, 6, 7].map(i => ({ id: 'opt' + i, label: 'option ' + i, addFacilities: [station(i)], cost: 1 }))
+  const first = await evaluateComparison(NO_CHECKS, input)
+  assert.equal(reads.length, 16)
+  assert.equal(snaps, input.population.length)
+  assert.equal(new Set(reads.map(read => JSON.stringify(read))).size, 16)
+  for (const [, minutes, , barriers] of reads) {
+    assert.equal(minutes, 15)
+    assert.deepEqual(barriers, input.spec.barriers)
+  }
+  const again = await evaluateComparison(NO_CHECKS, input)
+  assert.deepEqual(again, first)
+  assert.equal(reads.length, 32, 'a new operation must consult its own provider')
+  assert.equal(snaps, input.population.length * 2)
+})
+
+test('equal entrances share network facts without sharing capacity or overriding the baseline by ID', async () => {
+  const input = compareInput()
+  const [east] = input.spec.candidates
+  const [site] = east.addFacilities
+  const provider = input.provider
+  const origins = []
+  input.provider = {
+    ...provider,
+    serviceArea(point, ...args) {
+      origins.push(point)
+      return provider.serviceArea(point, ...args)
+    },
+  }
+  input.spec.candidates = [
+    { ...east, id: 'small', addFacilities: [{ ...site, id: 'small-door', capacity: 100 }] },
+    { ...east, id: 'large', addFacilities: [{ ...site, id: 'large-door', entrance: [...site.entrance] }] },
+    { ...east, id: 'collision', addFacilities: [{ ...site, id: 'fac-base' }] },
+    { ...east, id: 'over-budget', cost: 11, addFacilities: [{ ...site, entrance: node(9, 9) }] },
+  ]
+  const outcome = await evaluateComparison(NO_CHECKS, input)
+  assert.equal(outcome.baseline.coveredPopulation, 100)
+  assert.deepEqual(outcome.candidates.map(option => option.coveredPopulation), [100, 300, 0, 0])
+  assert.equal(outcome.candidates[2].infeasibleReason, 'duplicate-facility-id')
+  assert.equal(outcome.candidates[3].infeasibleReason, 'cost-over-budget')
+  assert.deepEqual(origins, [node(10, 10), node(12, 10)])
+})
+
+test('a rate-limited shared entrance stays missing for every dependent option and a new run may recover', async () => {
+  const input = compareInput({
+    provider: createControlledNetworkProvider({
+      bbox: BBOX, spacingDeg: SPACING, faults: [{ op: 'serviceArea', nth: 1, code: 'RATE_LIMITED' }],
+    }),
+  })
+  const first = await evaluateComparison(NO_CHECKS, input)
+  for (const option of [first.baseline, ...first.candidates]) {
+    assert.equal(option.evidence.outcome, 'partial')
+    assert.equal(option.evidence.diagnostics[0].facilityId, 'fac-base')
+    assert.equal(option.evidence.diagnostics[0].code, 'provider-read-partial')
+  }
+  assert.deepEqual(first.candidates.map(row => row.coveredPopulation), [200, 170])
+  const recovered = await evaluateComparison(NO_CHECKS, input)
+  assert.equal(recovered.baseline.evidence.outcome, 'complete')
+  assert.deepEqual(recovered.candidates.map(row => row.coveredPopulation), [300, 270])
+})

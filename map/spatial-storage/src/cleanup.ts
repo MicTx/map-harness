@@ -5,18 +5,17 @@
  * is two-phase: a read-only dry-run plan (every candidate with a keep/delete
  * decision and its reason), then an execution that re-checks each candidate —
  * pins added or writes reactivated between plan and execute make that entry
- * skip — while holding the `cleanup` lease. Published versions are never
- * cleanup candidates: P0 does not auto-collect released resources even when
- * no reference resolves (disk budget refusals are the publisher's job).
+ * skip — while holding the `cleanup` lease. Cleanup holds a SQLite lock
+ * from the ownership check through the move to trash and commit.
  *
  * @module @map-harness/spatial-storage/cleanup
  */
 import { randomUUID } from 'node:crypto'
-import { lstatSync, mkdirSync, readdirSync, renameSync, rmSync, unlinkSync } from 'node:fs'
-import { join } from 'node:path'
+import { lstatSync, mkdirSync, readdirSync, renameSync, unlinkSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
+import { cleanupDestination, inspectCandidate, recoverCleanup, syncCleanupDirectory } from './cleanup-recovery.ts'
 import { StorageError } from './errors.ts'
-import { isLeaseLive } from './leases.ts'
 import { isTargetProtected } from './refs.ts'
 
 /** The lease scope exclusive to cleanup executions. */
@@ -155,7 +154,9 @@ function listDirEntries(root: string, dir: string): string[] {
   const found: string[] = []
   for (const name of names.sort()) {
     const relativePath = `${dir}/${name}`
-    const stats = lstatSync(join(root, relativePath))
+    const stats = lstatSync(join(root, relativePath), { throwIfNoEntry: false })
+    // A publisher can promote the file between readdir and lstat.
+    if (stats === undefined) continue
     if (stats.isSymbolicLink()) {
       found.push(relativePath)
       continue
@@ -233,19 +234,18 @@ function releasedVersionCandidates(db: DatabaseSync): Extract<CleanupPlanEntry, 
 }
 
 /**
- * Execute a cleanup plan: requires the caller to hold the live `cleanup`
- * lease, then re-checks every delete candidate at execution time — a pin or
- * reactivated write that appeared after the plan makes that entry keep.
- * Deletions move the bytes into `trash/` first (atomic rename), so a crash
- * mid-sweep never leaves a half-deleted entry at its source path.
- * @param root - the store root.
- * @param db - the open store handle.
- * @param plan - the plan from {@link planCleanup}.
- * @param lease - the `cleanup` lease id the caller holds.
- * @returns the per-candidate outcomes in plan order.
- * @throws {StorageError} `no-lease` when the lease id is unknown, expired,
- *   or out of scope; plan entries whose re-check changed report `kept` with
- *   the new reason instead of failing the run.
+ * Recheck the live cleanup lease and each candidate under a SQLite lock.
+ * A busy store or a newly protected entry stays in place. Each removal
+ * commits separately. A surviving handle recovers interrupted moves before
+ * applying a stale plan and keeps the files restored during this pass.
+ * @param root - Store root.
+ * @param db - Open store handle.
+ * @param plan - Read-only plan from {@link planCleanup}.
+ * @param lease - The cleaner's live lease.
+ * @returns Outcomes in plan order.
+ * @throws {StorageError} `no-lease` for an expired, unknown or unrelated lease,
+ *   `cleanup-failed` after rollback, `cleanup-recovery-required` if recovery
+ *   is uncertain, or `cleanup-trash-pending` after commit if unlink fails.
  */
 export function executeCleanup(
   root: string,
@@ -253,114 +253,138 @@ export function executeCleanup(
   plan: CleanupPlan,
   lease: { leaseId: string },
 ): readonly CleanupResultEntry[] {
-  if (!isLeaseLive(db, lease.leaseId)) {
-    throw new StorageError('no-lease', `cleanup requires a live "${CLEANUP_LEASE_SCOPE}" lease; ${lease.leaseId} is unknown or expired`)
-  }
-  const leaseRow = db.prepare('SELECT scope FROM leases WHERE lease_id = ?').get(lease.leaseId) as { scope: string }
-  if (leaseRow.scope !== CLEANUP_LEASE_SCOPE) {
-    throw new StorageError('no-lease', `lease ${lease.leaseId} scopes "${leaseRow.scope}", not "${CLEANUP_LEASE_SCOPE}"`)
-  }
-  const results: CleanupResultEntry[] = []
-  for (const entry of plan.entries) {
-    if (entry.decision === 'keep') {
-      results.push({ kind: entry.kind, target: entry.target, action: 'kept', reason: entry.reason })
-      continue
-    }
-    if (entry.kind === 'staging-row') {
-      results.push(executeStagingRemoval(root, db, entry))
-      continue
-    }
-    if (entry.kind === 'published-version') {
-      results.push(executePublishedRemoval(root, db, entry))
-      continue
-    }
-    results.push(executeOrphanRemoval(root, db, entry))
-  }
-  return results
+  requireCleanupLease(db, lease.leaseId)
+  const restored = db.isTransaction ? undefined : recoverCleanup(root, db)
+  return plan.entries.map((entry) => {
+    if (entry.decision === 'keep') return kept(entry, entry.reason)
+    if (restored?.has(entry.target)) return kept(entry, 'recovered')
+    return executeRemoval(root, db, entry, lease.leaseId)
+  })
 }
 
-/** Re-check and remove one released published version. */
-function executePublishedRemoval(root: string, db: DatabaseSync, entry: Extract<CleanupPlanEntry, { kind: 'published-version' }>): CleanupResultEntry {
-  const marker = db.prepare(
-    'SELECT 1 FROM released_versions WHERE target_kind = ? AND target_id = ?',
-  ).get(entry.targetKind, entry.targetId)
-  if (marker === undefined) {
-    return { kind: entry.kind, target: entry.target, action: 'kept', reason: 'unreleased-since-plan' }
+function requireCleanupLease(db: DatabaseSync, leaseId: string): void {
+  let live: boolean
+  try {
+    live = db.prepare('SELECT 1 FROM leases WHERE lease_id = ? AND scope = ? AND expires_at_ms > ?')
+      .get(leaseId, CLEANUP_LEASE_SCOPE, Date.now()) !== undefined
+  } catch (cause) {
+    throw new StorageError('cleanup-failed', 'could not verify the cleanup lease', { cause })
   }
-  if (isTargetProtected(db, { kind: entry.targetKind, id: entry.targetId })) {
-    return { kind: entry.kind, target: entry.target, action: 'kept', reason: 'pinned' }
+  if (!live) {
+    throw new StorageError('no-lease', `cleanup requires a live "${CLEANUP_LEASE_SCOPE}" lease, got ${leaseId}`)
   }
-  const present = trashThroughRenameIfPresent(root, entry.target, `${entry.targetKind}-${entry.targetId}`)
+}
+
+function kept(entry: CleanupPlanEntry, reason: string): CleanupResultEntry {
+  return { kind: entry.kind, target: entry.target, action: 'kept', reason }
+}
+
+/** Return a reason to roll back if the planned row no longer owns this path. */
+function retirePublished(db: DatabaseSync, entry: Extract<CleanupPlanEntry, { kind: 'published-version' }>): string | undefined {
+  const marker = db.prepare('SELECT 1 FROM released_versions WHERE target_kind = ? AND target_id = ?')
+    .get(entry.targetKind, entry.targetId)
+  if (marker === undefined) return 'unreleased-since-plan'
+  if (isTargetProtected(db, { kind: entry.targetKind, id: entry.targetId })) return 'pinned'
   const table = entry.targetKind === 'resource' ? 'catalog_resources' : 'artifacts'
   const idColumn = entry.targetKind === 'resource' ? 'resource_id' : 'artifact_id'
-  db.prepare(`DELETE FROM ${table} WHERE ${idColumn} = ?`).run(entry.targetId)
-  db.prepare('DELETE FROM released_versions WHERE target_kind = ? AND target_id = ?').run(entry.targetKind, entry.targetId)
-  return { kind: entry.kind, target: entry.target, action: 'deleted', reason: present ? 'released-unprotected' : 'already-gone' }
+  const removed = db.prepare(`DELETE FROM ${table} WHERE ${idColumn} = ? AND relative_path = ?`)
+    .run(entry.targetId, entry.target)
+  if (Number(removed.changes) !== 1) return 'claimed-since-plan'
+  const retired = db.prepare('DELETE FROM released_versions WHERE target_kind = ? AND target_id = ?')
+    .run(entry.targetKind, entry.targetId)
+  if (Number(retired.changes) !== 1) return 'unreleased-since-plan'
+  return undefined
 }
 
-/** Re-check and remove one planned staging row. */
-function executeStagingRemoval(root: string, db: DatabaseSync, entry: Extract<CleanupPlanEntry, { kind: 'staging-row' }>): CleanupResultEntry {
-  const row = db.prepare('SELECT state FROM staging WHERE staging_id = ?').get(entry.stagingId) as { state: string } | undefined
-  if (row === undefined) {
-    return { kind: entry.kind, target: entry.target, action: 'kept', reason: 'already-gone' }
-  }
-  if (row.state === 'active') {
-    return { kind: entry.kind, target: entry.target, action: 'kept', reason: 'active-write' }
-  }
-  if (stagingPinned(db, entry.stagingId)) {
-    return { kind: entry.kind, target: entry.target, action: 'kept', reason: 'pinned' }
-  }
-  const present = trashThroughRenameIfPresent(root, entry.target, entry.stagingId)
-  db.prepare('DELETE FROM staging WHERE staging_id = ?').run(entry.stagingId)
-  return { kind: entry.kind, target: entry.target, action: 'deleted', reason: present ? 'released-unprotected' : 'already-gone' }
+function retireStaging(db: DatabaseSync, entry: Extract<CleanupPlanEntry, { kind: 'staging-row' }>): string | undefined {
+  const row = db.prepare('SELECT state, relative_path FROM staging WHERE staging_id = ?').get(entry.stagingId)
+  if (row === undefined) return 'already-gone'
+  if (row.relative_path !== entry.target) return 'claimed-since-plan'
+  if (row.state !== 'released') return 'active-write'
+  if (stagingPinned(db, entry.stagingId)) return 'pinned'
+  const removed = db.prepare('DELETE FROM staging WHERE staging_id = ?').run(entry.stagingId)
+  if (Number(removed.changes) !== 1) return 'claimed-since-plan'
+  return undefined
 }
 
-/** Re-check and remove one planned orphan file. */
-function executeOrphanRemoval(root: string, db: DatabaseSync, entry: Extract<CleanupPlanEntry, { kind: 'orphan-file' }>): CleanupResultEntry {
-  if (pathIsStaged(db, entry.target) || pathIsPublished(db, entry.target)) {
-    return { kind: entry.kind, target: entry.target, action: 'kept', reason: 'claimed-since-plan' }
-  }
-  const present = trashThroughRenameIfPresent(root, entry.target, 'orphan')
-  if (!present) {
-    return { kind: entry.kind, target: entry.target, action: 'kept', reason: 'already-gone' }
-  }
-  return { kind: entry.kind, target: entry.target, action: 'deleted', reason: 'orphan' }
-}
+/** SQLite's primary result code when another connection blocks the requested lock. */
+const SQLITE_BUSY = 5
 
-/**
- * Move one store-relative path into `trash/` and delete it there, when it
- * still exists. The rename is atomic, so the source path cannot end up
- * half-deleted; the trash-side removal failing leaves the bytes visible in
- * `trash/` for the operator and propagates.
- * @returns true when the path existed and was removed.
- */
-function trashThroughRenameIfPresent(root: string, relativePath: string, token: string): boolean {
-  const absolute = join(root, relativePath)
+function executeRemoval(root: string, db: DatabaseSync, entry: CleanupPlanEntry, leaseId: string): CleanupResultEntry {
+  if (db.isTransaction) return kept(entry, 'active-write')
+  const orphan = entry.kind === 'orphan-file'
   try {
-    lstatSync(absolute)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
-    throw error
+    // Row deletions need an exclusive lock to commit in rollback-journal mode.
+    // Acquire it before moving bytes so an open reader cannot strand a live row.
+    db.exec(orphan ? 'BEGIN IMMEDIATE' : 'BEGIN EXCLUSIVE')
+  } catch (cause) {
+    if (cause instanceof Error && 'errcode' in cause && cause.errcode === SQLITE_BUSY) {
+      return kept(entry, orphan ? 'active-write' : 'database-busy')
+    }
+    throw new StorageError('cleanup-failed', `could not reserve ${entry.target} for cleanup`, { cause })
   }
-  const flat = relativePath.split('/').join('-').replace(/[^A-Za-z0-9._-]/g, '_').slice(-80)
-  const trashPath = join(root, 'trash', `${token}-${flat}`)
-  // A restored root may not carry the trash directory yet; the executor owns it.
-  mkdirSync(join(root, 'trash'), { recursive: true, mode: 0o700 })
-  renameSync(absolute, trashPath)
-  removePath(trashPath)
-  return true
+  const source = join(root, entry.target)
+  let trash: string | undefined
+  try {
+    requireCleanupLease(db, leaseId)
+    const state = inspectCandidate(root, entry.target)
+    if (state === 'changed' || (!orphan && state === 'file' && lstatSync(source).isSymbolicLink())) return kept(entry, 'path-changed')
+    if (orphan && state === 'gone') return kept(entry, 'already-gone')
+    let reason: string | undefined
+    if (entry.kind === 'published-version') reason = retirePublished(db, entry)
+    if (entry.kind === 'staging-row') reason = retireStaging(db, entry)
+    if (reason !== undefined) return kept(entry, reason)
+    if (pathIsStaged(db, entry.target) || pathIsPublished(db, entry.target)) return kept(entry, 'claimed-since-plan')
+    if (state === 'file') {
+      const dir = join(root, 'trash')
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      if (!lstatSync(dir).isDirectory()) throw new StorageError('invalid-plan', 'cleanup requires a store-local trash directory')
+      const destination = cleanupDestination(db, entry, root)
+      renameSync(source, join(root, destination))
+      trash = destination
+      syncCleanupDirectory(dir)
+      syncCleanupDirectory(dirname(source))
+    }
+    db.exec('COMMIT')
+  } catch (cause) {
+    if (trash !== undefined) restoreBeforeRollback(db, root, entry.target, trash, cause)
+    if (cause instanceof StorageError) throw cause
+    throw new StorageError('cleanup-failed', `could not clean up ${entry.target}`, { cause })
+  } finally {
+    if (db.isTransaction) rollbackRemoval(db, entry.target)
+  }
+  if (trash !== undefined) {
+    try {
+      unlinkSync(join(root, trash))
+    } catch (cause) {
+      // Another writable open can finish this committed move first.
+      if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw new StorageError('cleanup-trash-pending', `cleanup committed for ${entry.target}, removal of ${trash} is pending`, { cause })
+      }
+    }
+  }
+  const reason = orphan ? 'orphan' : 'released-unprotected'
+  return { kind: entry.kind, target: entry.target, action: 'deleted', reason: trash === undefined ? 'already-gone' : reason }
 }
 
-/** Delete one path, unlinking link-shaped entries instead of following them. */
-function removePath(target: string): void {
-  const stats = lstatSync(target)
-  if (stats.isSymbolicLink()) {
-    unlinkSync(target)
-    return
+function rollbackRemoval(db: DatabaseSync, target: string): void {
+  try {
+    db.exec('ROLLBACK')
+  } catch (cause) {
+    throw new StorageError('cleanup-recovery-required', `discard the store handle and recheck ${target} after rollback failed`, { cause })
   }
-  if (stats.isDirectory()) {
-    rmSync(target, { recursive: true })
-    return
+}
+
+/** A failed commit may already have released the lock. Never overwrite a replacement file. */
+function restoreBeforeRollback(db: DatabaseSync, root: string, target: string, trash: string, failure: unknown): void {
+  const detail = `check ${target} and ${trash} before retrying cleanup`
+  try {
+    if (db.isTransaction && inspectCandidate(root, target) === 'gone') {
+      renameSync(join(root, trash), join(root, target))
+      return
+    }
+  } catch (cause) {
+    throw new StorageError('cleanup-recovery-required', detail, { cause: new AggregateError([failure, cause]) })
   }
-  rmSync(target)
+  throw new StorageError('cleanup-recovery-required', detail, { cause: failure })
 }

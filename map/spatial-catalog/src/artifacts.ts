@@ -9,10 +9,10 @@
  *
  * @module @map-harness/spatial-catalog/artifacts
  */
-import { closeSync, lstatSync, mkdirSync, openSync, readSync, renameSync, writeSync } from 'node:fs'
+import { closeSync, lstatSync, mkdirSync, openSync, readSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import { releaseStaging, registerStaging, sha256File } from '@map-harness/spatial-storage'
+import { sha256File } from '@map-harness/spatial-storage'
 import { CatalogError } from './errors.ts'
 import { assertGranted, grantOnPublish, readGrant, recallAffects } from './governance-repo.ts'
 import { TENANT_DEFAULT, deriveAuthorization } from './governance.ts'
@@ -27,7 +27,7 @@ import {
   type OperationRef,
 } from './refs.ts'
 import { publishedBytes } from './register.ts'
-import { withTransaction } from './store.ts'
+import { withStagedPublication, withTransaction } from './store.ts'
 import { readSemanticDefinition } from './semantic.ts'
 import type {
   ArtifactMethod,
@@ -94,23 +94,10 @@ export function publishArtifact(
   }
 
   const artifactId = newArtifactId()
-  const stagingPath = `staging/${operationRef}-${contentDigest.slice(0, 12)}.geojson`
-  const stagingId = registerStaging(db, { relativePath: stagingPath, ownerSessionId: input.sessionId })
-  try {
-    writeStagedBytes(join(root, stagingPath), input.bytes)
-    const stagedDigest = sha256File(join(root, stagingPath))
-    if (stagedDigest !== contentDigest) {
-      throw new CatalogError('CATALOG_DIGEST_MISMATCH', 'staged artifact bytes no longer match the publication digest')
-    }
-    publishWithinTransaction(db, root, {
-      artifactId, input, contentDigest, parametersDigest, authorization, operationRef, requestDigest, stagingPath,
-      ...(options.tenant === undefined ? {} : { tenant: options.tenant }),
-    })
-  } catch (error: unknown) {
-    releaseStaging(db, stagingId)
-    throw error
-  }
-  releaseStaging(db, stagingId)
+  publishWithinTransaction(db, root, {
+    artifactId, input, contentDigest, parametersDigest, authorization, operationRef, requestDigest,
+    ...(options.tenant === undefined ? {} : { tenant: options.tenant }),
+  })
   return {
     artifact: readArtifactRow(db, formatArtifactRef(artifactId, 1)),
     operationRef,
@@ -118,7 +105,7 @@ export function publishArtifact(
   }
 }
 
-/** Promote the staged artifact bytes and commit version, inputs, and intent atomically. */
+/** Promote the staged bytes and commit version, inputs, grant, intent, and staging release together. */
 function publishWithinTransaction(
   db: DatabaseSync,
   root: string,
@@ -130,7 +117,6 @@ function publishWithinTransaction(
     authorization: string
     operationRef: OperationRef
     requestDigest: string
-    stagingPath: string
     /** The tenant the artifact's grant publishes under. */
     tenant?: string
   },
@@ -138,10 +124,10 @@ function publishWithinTransaction(
   const { artifactId, input, contentDigest, parametersDigest, authorization, operationRef } = context
   const now = new Date().toISOString()
   const fileDir = `files/${artifactId.slice(0, 6)}`
-  mkdirSync(join(root, fileDir), { recursive: true, mode: 0o700 })
-  const storageRef = `${fileDir}/${artifactId}-v1.geojson`
-  renameSync(join(root, context.stagingPath), join(root, storageRef))
-  withTransaction(db, () => {
+  withStagedPublication(db, root, context, (stagedFile) => {
+    mkdirSync(join(root, fileDir), { recursive: true, mode: 0o700 })
+    const storageRef = `${fileDir}/${artifactId}-v1.geojson`
+    renameSync(stagedFile, join(root, storageRef))
     db.prepare(
       'INSERT INTO artifacts '
       + '(artifact_id, version, state, relative_path, sha256, bytes, input_refs, method, created_at, '
@@ -402,19 +388,6 @@ function parametersDigestOf(input: PublishArtifactInput): string {
 /** The full request digest the intent record freezes. */
 function requestDigestOf(parametersDigest: string, contentDigest: string, authorization: string): string {
   return sha256BytesHex(Buffer.from(JSON.stringify({ parametersDigest, contentDigest, authorization }), 'utf8'))
-}
-
-/** Write staged bytes with an exclusive owner-only file. */function writeStagedBytes(absolutePath: string, bytes: Uint8Array): void {
-  try {
-    const descriptor = openSync(absolutePath, 'wx', 0o600)
-    try {
-      writeSync(descriptor, bytes)
-    } finally {
-      closeSync(descriptor)
-    }
-  } catch (error: unknown) {
-    throw new CatalogError('CATALOG_IO', `staging write failed: ${String((error as NodeJS.ErrnoException).code ?? error)}`)
-  }
 }
 
 /** Bounded read of controlled bytes; digest verification is the caller's contract. */

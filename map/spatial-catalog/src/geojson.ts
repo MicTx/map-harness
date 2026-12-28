@@ -10,7 +10,7 @@
  */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { CatalogError } from './errors.ts'
-import { sha256BytesHex, type FeatureRef } from './refs.ts'
+import { sha256Hex, type FeatureRef } from './refs.ts'
 import type { FeatureRefEntry } from './types.ts'
 
 /** Maximum bytes one registered resource may store. */
@@ -227,7 +227,7 @@ function validateAndCollectGeoJson(
     geometryTypes,
     fields: schemaRecord.fields,
     extent: budget.count === 0 ? null : [minX, minY, maxX, maxY],
-    schemaDigest: sha256BytesHex(Buffer.from(JSON.stringify(schemaRecord), 'utf8')),
+    schemaDigest: sha256Hex(JSON.stringify(schemaRecord)),
     featureRefs: featureRefs!,
     coordinateCount: budget.count,
   }
@@ -388,7 +388,7 @@ function originalIdOf(feature: Record<string, unknown>): string | null {
  * same refs, so a re-registration of unchanged data keeps feature identity.
  */
 function featureRefOf(feature: Record<string, unknown>): FeatureRef {
-  const digest = sha256BytesHex(Buffer.from(JSON.stringify(feature), 'utf8'))
+  const digest = sha256Hex(JSON.stringify(feature))
   return brandString<FeatureRef>(`f-${digest.slice(0, 16)}`)
 }
 

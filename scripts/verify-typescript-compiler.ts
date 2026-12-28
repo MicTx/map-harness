@@ -101,12 +101,12 @@ export const PROCESS_STARTERS: ReadonlySet<string> = new Set([
 /** Words after which the next word names the program to run. */
 const RUNNERS: ReadonlySet<string> = new Set(['exec', 'npx', 'pnpx', 'bunx', 'dlx', 'node', 'tsx'])
 
-/** YAML keys whose values are shell command text in GitHub workflows, Lefthook, and GitLab CI. */
+/** YAML keys whose values are shell command text in workflows, Lefthook, and GitLab CI. */
 const COMMAND_KEYS: ReadonlySet<string> = new Set(['run', 'script', 'before_script', 'after_script'])
 
 const CODE_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/
 const SHELL_FILE = /(?:\.(?:sh|ps1|cmd|bat)|(?:^|\/)Makefile)$/
-const YAML_COMMAND_FILE = /^(?:\.github\/.+\.ya?ml|lefthook\.yml|\.gitlab-ci\.yml)$/
+const YAML_COMMAND_FILE = /^(?:(?:\.github|\.gitea\/workflows)\/.+\.ya?ml|lefthook\.yml|\.gitlab-ci\.yml)$/
 
 /** One compiler invocation that bypasses the compiler entry. */
 export interface CompilerCallViolation {
@@ -234,7 +234,7 @@ export function shellViolations(file: string, text: string): CompilerCallViolati
 }
 
 /**
- * Check the command blocks of a GitHub workflow or action, Lefthook configuration, or GitLab CI file.
+ * Check the command blocks of a Gitea or GitHub workflow, GitHub action, Lefthook configuration, or GitLab CI file.
  * @param file - Repository-relative path.
  * @param text - YAML document.
  * @returns One violation per invocation in a command block that starts a compiler directly or runs the entry
@@ -278,13 +278,18 @@ function startsProcess(literal: ts.Node): boolean {
  * @returns One violation per string or template literal that holds a compiler invocation. A literal that is
  *   exactly an implementation name, such as `'tsrs'`, is a violation only as an argument of a
  *   {@link PROCESS_STARTERS} call, directly or as an element of an array literal argument; anywhere else it
- *   selects a compiler and does not start one.
+ *   selects a compiler and does not start one. Archived UI review records describe historical commands in
+ *   their literal `action` and `target` fields.
  */
 export function codeViolations(file: string, text: string): CompilerCallViolation[] {
   const kind = /\.[jt]sx$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind)
+  const archivedReview = /^\.spec\/specs\/archive\/[^/]+\/(?:evidence\/ui-review-flow|ui-review)\.mjs$/.test(file)
   const violations: CompilerCallViolation[] = []
   const visit = (node: ts.Node): void => {
+    if (archivedReview && ts.isStringLiteral(node) && ts.isPropertyAssignment(node.parent)
+      && node.parent.initializer === node && ts.isIdentifier(node.parent.name)
+      && (node.parent.name.text === 'action' || node.parent.name.text === 'target')) return
     const literal = ts.isStringLiteralLike(node) ? node.text : ts.isTemplateExpression(node) ? node.head.text : undefined
     if (literal !== undefined && (!isCompiler(literal) || startsProcess(node)) && compilerInvocations(literal).length > 0) {
       const { line } = source.getLineAndCharacterOfPosition(node.getStart(source))

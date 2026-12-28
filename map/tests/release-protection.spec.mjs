@@ -72,7 +72,7 @@ test('ambiguous or missing embedded program declarations fail loudly', t => {
 })
 
 test('map runtime manifests retain runtime entrypoints and remove development exports', () => {
-  const input = { name: '@map-harness/example', scripts: { build: 'tsc' }, types: 'lib/types/index.d.ts', exports: { '.': { types: './lib/types/index.d.ts', default: './lib/index.js' }, './agent': './lib/agent.js', './src/*': './src/*', './lib/*': './lib/*', './package.json': './package.json' }, dependencies: { zod: '4.0.0' } }
+  const input = { name: '@map-harness/example', scripts: { build: 'tsc-compat -b' }, types: 'lib/types/index.d.ts', exports: { '.': { types: './lib/types/index.d.ts', default: './lib/index.js' }, './agent': './lib/agent.js', './src/*': './src/*', './lib/*': './lib/*', './package.json': './package.json' }, dependencies: { zod: '4.0.0' } }
   const actual = JSON.parse(runtimeBytes('map/example/package.json', Buffer.from(JSON.stringify(input))))
   assert.equal(actual.scripts, undefined)
   assert.equal(actual.types, undefined)
