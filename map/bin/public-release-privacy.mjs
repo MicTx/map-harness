@@ -43,7 +43,7 @@ export function isMapImport(file, bytes) {
 
 /** Path segments that never enter a published tree, at any depth. */
 const PRIVATE_STATE_SEGMENTS = new Set([
-  '.spec', '.agents', '.claude', '.codex', '.pi', '.zcode', '.cursor', '.paseo', '.maintainer',
+  '.gitea', '.spec', '.agents', '.claude', '.codex', '.pi', '.zcode', '.cursor', '.paseo', '.maintainer',
   '.dsh', '.dsh-build', '.dsh-report', '.sessions', '.storages', '.ssh', '.worktrees',
 ])
 

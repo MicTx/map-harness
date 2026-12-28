@@ -158,6 +158,7 @@ test('run_submit resolves the exact versions, submits durably, and run_get settl
       await new Promise(resolve => setTimeout(resolve, 10))
     }
     assert.equal(record.status, 'succeeded')
+    assert.equal(Object.hasOwn(record, 'comparison'), false)
     assert.equal(record.metrics.populationDenominator, 350)
     assert.equal(record.metrics.coveredPopulation, 150, 'the two near units are within the 10-minute walk shed')
     assert.equal(record.metrics.outcome, 'complete')
@@ -486,4 +487,152 @@ test('run_submit reads population and facilities using catalog.deploymentDomain(
   } finally {
     await rig.dispose()
   }
+})
+
+function comparisonArgs(registrations) {
+  const args = submitArgs(registrations)
+  const east = {
+    id: 'east', label: 'Private label omitted from summary', cost: 2,
+    facilities: [{ id: 'new-east', lon: 116.02, lat: 39.5, entrance: [116.02, 39.5], capacity: 200 }],
+  }
+  return {
+    ...args,
+    candidates: [
+      east,
+      { ...east, id: 'too-small', cost: 1, facilities: [{ ...east.facilities[0], capacity: 100 }] },
+      { ...east, id: 'too-costly', cost: 11 },
+    ],
+    weights: { coverage: 1, equity: 0, cost: 0.26 },
+    cost_budget: 10,
+  }
+}
+
+async function compareRun(t, label, edit = () => {}) {
+  const rig = await runRig(label)
+  t.after(() => rig.dispose())
+  const registrations = await registerFixtures(rig, label)
+  const args = comparisonArgs(registrations)
+  edit(args)
+  const session = registrations.session
+  const original = rig.rig.call(session, 'compare', 'run_submit', args)
+  const submit = await runSubmit.execute(args, rig.rig.exec(session, { callId: 'compare' }))
+  const service = rig.rig.ctx.get('spatialAccessibility')
+  await service.quiesce()
+  const getArgs = { run_id: submit.run_id }
+  rig.rig.call(session, 'read', 'run_get', getArgs)
+  const answer = await runGet.execute(getArgs, rig.rig.exec(session, { callId: 'read' }))
+  return { rig, args, session, original, submit, answer, record: service.get(submit.run_id) }
+}
+
+test('run_get and retry show net coverage, feasibility and sensitivity without publishing raw evidence', async t => {
+  const { rig, args, session, original, submit, answer, record } = await compareRun(t, 'compare-complete')
+  assert.equal(answer.status, 'succeeded')
+  assert.equal(answer.metrics.coveredPopulation, 150)
+  const summary = answer.comparison
+  assert.equal(summary.status, 'complete')
+  assert.equal(summary.baseline.covered_population, 150)
+  assert.equal(summary.baseline.worst_slice, 'midday')
+  assert.deepEqual(summary.weights, args.weights)
+  const [east, small, expensive] = summary.candidates
+  assert.equal(east.covered_population, 350)
+  assert.equal(east.net_covered_population, 200)
+  assert.equal(east.community_equity_share, 1)
+  assert.equal(east.score, 0.48)
+  assert.equal(small.covered_population, 150)
+  assert.equal(small.net_covered_population, 0)
+  assert.deepEqual(expensive, { id: 'too-costly', feasible: false, cost: 11, reason: 'cost-over-budget' })
+  assert.deepEqual(summary.ranking, ['east', 'baseline', 'too-small'])
+  assert.deepEqual(summary.ranking_after_swap, ['baseline', 'east', 'too-small'])
+  assert.equal(summary.rank_stable, false)
+  assert.equal(answer.comparison_digest, record.result.comparison.comparisonDigest)
+  assert.equal(answer.meta.comparisonDigest, answer.comparison_digest)
+  assert.equal(decodeAccessibilityRunMeta(answer.meta).status, 'ok')
+  const text = runGet.output.render({}, answer)[0].text
+  assert.deepEqual(JSON.parse(text).comparison, summary)
+  assert.doesNotMatch(text, /Private label|new-east|116\.02|perCommunity|inputRefs|accessibility-run/)
+  const retryArgs = { ...args, retry_of: original.seq }
+  rig.rig.call(session, 'retry-compared', 'run_submit', retryArgs)
+  const retry = await runSubmit.execute(retryArgs, rig.rig.exec(session, { callId: 'retry-compared' }))
+  assert.equal(retry.run_id, submit.run_id)
+  assert.equal(retry.deduplicated, true)
+  assert.deepEqual(retry.comparison, summary)
+  const cancelArgs = { run_id: submit.run_id }
+  rig.rig.call(session, 'terminal-cancel', 'run_cancel', cancelArgs)
+  const terminal = await runCancel.execute(cancelArgs, rig.rig.exec(session, { callId: 'terminal-cancel' }))
+  assert.deepEqual(terminal.comparison, summary)
+})
+
+test('a missing entrance leaves a visible gap instead of a zero gain or a definite ranking', async t => {
+  const { answer } = await compareRun(t, 'compare-partial', args => {
+    delete args.candidates[0].facilities[0].entrance
+  })
+  assert.equal(answer.status, 'partial')
+  assert.equal(answer.metrics.outcome, 'complete')
+  const summary = answer.comparison
+  assert.equal(summary.status, 'partial')
+  assert.equal(summary.ranking, undefined)
+  assert.equal(summary.rank_stable, undefined)
+  assert.equal(summary.ranking_after_swap, undefined)
+  assert.deepEqual(summary.candidates[0], {
+    id: 'east', feasible: true, cost: 2, outcome: 'partial', gaps: ['entrance-missing'],
+  })
+  assert.equal(summary.candidates[1].net_covered_population, 0)
+})
+
+test('a zero population denominator yields no ranking, rate or net gain', async t => {
+  const { answer } = await compareRun(t, 'compare-empty', args => {
+    args.study_area = [115.98, 39.48, 115.99, 39.49]
+  })
+  assert.equal(answer.metrics.populationDenominator, 0)
+  assert.equal(answer.comparison.status, 'empty')
+  assert.equal(answer.comparison.ranking, undefined)
+  assert.equal(answer.comparison.candidates[0].net_covered_population, undefined)
+  assert.equal(answer.comparison.candidates[0].coverage_ratio, undefined)
+})
+
+test('incoherent or excessive stored comparisons never become a model recommendation', async t => {
+  const { record } = await compareRun(t, 'compare-corrupt')
+  for (const tamper of [
+    c => { c.goalRevision++ },
+    c => { c.inputVersions.networkRef = 'other' },
+    c => { c.baseline.evidence.outcome = 'partial' },
+    c => { c.baseline.evidence.inputRefs.populationRef = 'res-other@v4' },
+    c => { c.candidates[0].evidence.perSlice = [] },
+    c => { c.candidates[0].evidence.perSlice[0].coveredPopulation = 151 },
+    c => { c.weights.coverage = 0 },
+    c => { c.baseline.coveredPopulation++ },
+    c => { c.candidates[0].evidence.denominator.totalPopulation++ },
+    c => { c.candidates[0].optionId = 'other' },
+    c => { c.candidates[0].optionId = 'z'.repeat(10000) },
+    c => { c.candidates.push(...Array(8).fill(c.candidates[0])) },
+    c => { c.candidates[0].score = null },
+    c => { c.ranking = ['baseline'] },
+    c => { c.ranking = ['baseline', 'east', 'too-small'] },
+    c => { c.sensitivity.rankingAfter = ['east', 'east', 'east'] },
+    c => { c.sensitivity.rankingStable = true },
+  ]) {
+    const stored = structuredClone(record)
+    tamper(stored.result.comparison)
+    const answer = await runGet.execute({ run_id: stored.runId }, {
+      signal: new AbortController().signal,
+      agent: { ctx: { get: name => name === 'spatialAccessibility' ? { get: () => stored } : undefined } },
+    })
+    assert.equal(answer.comparison.status, 'unavailable')
+    assert.equal(answer.comparison.ranking, undefined)
+    assert.ok(JSON.stringify(answer.comparison).length < 200)
+  }
+})
+
+test('an earlier successful run with partial candidate evidence still withholds its ranking', async t => {
+  const { record } = await compareRun(t, 'compare-old-partial', args => {
+    delete args.candidates[0].facilities[0].entrance
+  })
+  const legacy = { ...record, status: 'succeeded' }
+  const answer = await runGet.execute({ run_id: legacy.runId }, {
+    signal: new AbortController().signal,
+    agent: { ctx: { get: name => name === 'spatialAccessibility' ? { get: () => legacy } : undefined } },
+  })
+  assert.equal(answer.comparison.status, 'partial')
+  assert.equal(answer.comparison.ranking, undefined)
+  assert.equal(answer.comparison.candidates[0].covered_population, undefined)
 })

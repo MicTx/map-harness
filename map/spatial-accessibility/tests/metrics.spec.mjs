@@ -321,3 +321,28 @@ test('rejects NaN/negative capacity, filters population to studyArea.bbox, and c
   assert.equal(aggregated.evidence.perCommunity.reduce((sum, row) => sum + row.covered, 0), 270)
   assert.ok(aggregated.evidence.limitations.some(line => line.includes('[other]')))
 })
+
+test('cancellation during an area read stops the next entrance and artifact publication', async () => {
+  const controller = new AbortController()
+  const base = createControlledNetworkProvider({ bbox: BBOX, spacingDeg: SPACING })
+  let calls = 0
+  let published = false
+  const checkpoints = { signal: controller.signal, throwIfCancelled() { controller.signal.throwIfAborted() } }
+  const compute = input({
+    provider: {
+      ...base,
+      async serviceArea(point, budget, options) {
+        calls++
+        assert.equal(options.signal, controller.signal)
+        const area = await base.serviceArea(point, budget, options)
+        controller.abort()
+        return area
+      },
+    },
+    facilities: [10, 11].map(i => ({ id: 'f' + i, coordinates: node(i, 10), entrance: node(i, 10) })),
+    publishArtifact: async () => { published = true; return { ref: 'art-test@v1' } },
+  })
+  await assert.rejects(computeCoverage(checkpoints, compute), { name: 'AbortError' })
+  assert.equal(calls, 1)
+  assert.equal(published, false)
+})

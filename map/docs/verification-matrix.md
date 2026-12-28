@@ -18,6 +18,8 @@
 
 [设施选址案例](facility-decision-acceptance.md)由 `map/tools/tests/facility-decision.spec.mjs` 验证受控网络覆盖 150/350 与 200/350、实测指标驱动的候选比较、图层图例色块/属性表/导出版本一致、真实 JSONL/SQLite 关闭后恢复及拒绝路径。`snapshots/session/map-facility-decision` 保存真实 DeepSeek Flash 的调用与报告，keyless 回放仍执行真实工具；`map/arcgis-mcp/tests/composition.e2e.mjs` 的 `spatial workflow: facility coverage comparison reaches the map, linked table and export` 用例验证 GUI 数值、联动、导出、重载和 rendered 回执，默认模型回放，`MAP_FACILITY_LIVE=1` 另验真实模型。该场景保留 DeepSeek 录制作为 `behavior-baseline`，并以独立 writer oracle 固定当前输出及请求 header；`replay.override.json` 绑定运行时身份。
 
+同一用例还通过真实的 `run_submit` 与 `run_get` 验证增设东站后的净覆盖变化，使用 [比选摘要](../tools/tests/expected/facility-comparison.json) 核对模型文本以及重开作业库后的结果。这个增设方案与录制中两个站点分别建站的比较口径不同。
+
 ## 图层工作台跨模块验收
 
 [图层工作台案例](layer-workbench-acceptance.md)由 `map/tools/tests/layer-workbench.spec.mjs` 验证导入确认两段、跨工具串联、导出字节 digest、目录关闭重开恢复与三类负样本（畸形零残留、过期修订拒绝、revoked 源导出拒绝）。`snapshots/session/map-layer-workbench` 保存真实 DeepSeek 的完整会话（A→E 用户任务链，检索 leg 由进程内 fixture transport 承载），keyless 回放仍执行真实工具；`map/arcgis-mcp/tests/composition.e2e.mjs` 的四条 `layer workbench:` 用例验证真实应用中的导入确认、样式/图例 chip=像素 oracle、面板回流零反馈、导出下载 digest 一致、进程重启恢复与 POI 诚实失败，`layer management` 显隐已迁移 `set-layer-state`。全链 GIF（真实服务+真实模型）产出于 gitignored `.playwright-mcp/`，披露见验收文档。
@@ -282,7 +284,8 @@
 
 ### `spatial-storage/`（存储迁移/备份/引用保护/清理）
 
-- unit: `map/spatial-storage/tests/gc.spec.mjs` 已发布版本 GC——reader pin（幂等/拒绝/保护边呈现）、release 终结（幂等/未知目标/非字节 kind 拒绝）、回收（字节+行+标记原子清退、读取显式 missing）、执行期 pin 复核跳过、未释放零引用不回收、会话引用边保护、并发 lease-held、备份恢复搬迁后标记与相对路径可解析；`map/spatial-storage/tests/migrate.spec.mjs` 迁移阶梯（forward/幂等/失败回滚/dry-run 只读/未来版本拒绝/checksum）；`map/spatial-storage/tests/recovery.spec.mjs` 缺文件/digest 不符/权限变化/未来版本/无父 fork 的分层报告；`map/spatial-storage/tests/sessions.spec.mjs` 会话库布局（路径方案/`invalid-session-id` 拒绝/逐库迁移与 backup-before-write/清单从 sessions/ 派生并跳过外来项/显式 drop 单库删除且不跟随符号链接/根级旧共享库不读不删）；`map/spatial-storage/tests/duckdb.spec.mjs` 每会话隔离 `spatial.duckdb`（0700/0600 权限、离线零网络 SQL+Parquet、符号链接拒绝与 close 静止排水）
+- unit: `map/spatial-storage/tests/gc.spec.mjs` 已发布版本 GC——reader pin（幂等/拒绝/保护边呈现）、release 终结（幂等/未知目标/非字节 kind 拒绝）、回收（并发读写时保留文件、提交前拒绝与回滚、提交失败归位、回收区异常）、过期计划与读者保护复核、回收后拒绝登记、未释放零引用不回收、会话引用边保护、并发 lease-held、备份恢复搬迁后标记与相对路径可解析；`map/spatial-storage/tests/migrate.spec.mjs` 迁移阶梯（forward/幂等/失败回滚/dry-run 只读/未来版本拒绝/checksum）；`map/spatial-storage/tests/recovery.spec.mjs` 缺文件/digest 不符/权限变化/未来版本/无父 fork 的分层报告；`map/spatial-storage/tests/sessions.spec.mjs` 会话库布局（路径方案/`invalid-session-id` 拒绝/逐库迁移与 backup-before-write/清单从 sessions/ 派生并跳过外来项/显式 drop 单库删除且不跟随符号链接/根级旧共享库不读不删）；`map/spatial-storage/tests/duckdb.spec.mjs` 每会话隔离 `spatial.duckdb`（0700/0600 权限、离线零网络 SQL+Parquet、符号链接拒绝与 close 静止排水）
+- integration: `map/spatial-storage/tests/cleanup-recovery.spec.mjs` 核对提交前后进程中断、重复恢复、不同库隔离、并发清理和旧版回收文件。只读检查区分待回滚事务和仍在写入的事务，覆盖查询间中断、摘要读取前文件被移走、邻库巡检和迁移预演。备份恢复用例核对目标库版本读取中断后新复制的文件仍可用，重试保留已有内容。
 - integration: `map/spatial-storage/tests/backup.spec.mjs` bundle staging→verify→publish 与分层恢复（不覆盖、冲突保留、恢复到新位置后引用可解析、旧 Session 字节不变）；`map/spatial-storage/tests/lifecycle.spec.mjs` 引用图保护/清理 TOCTOU/活动写入保护；`map/spatial-storage/tests/session-lifecycle.spec.mjs` 每会话生命周期（首用建库/逐库 SIGKILL 崩溃回滚且邻居不动/恢复扫描按库/staging 与孤儿清理仅在本库/默认全保留 + 显式 drop）
 - Loader: `map/tests/topology.spec.mjs` 依赖方向；`map/tests/build-exports.spec.mjs` 运行时包出口清单；纯库无独立 plugin 行，由 `spatial-catalog` 挂载其 per-session SQLite/DuckDB 能力并在 `map/tests/loader-smoke.spec.mjs` 验证 profile 链接集
 - snapshot: none — 无模型可见/协议可见输出；报告均为程序化 API 返回值
@@ -292,7 +295,7 @@
 
 - owner: @map-harness/spatial-storage 包
 - command: `pnpm --filter @map-harness/spatial-storage run test`
-- suites: `map/spatial-storage/tests/gc.spec.mjs`, `map/spatial-storage/tests/migrate.spec.mjs`, `map/spatial-storage/tests/backup.spec.mjs`, `map/spatial-storage/tests/lifecycle.spec.mjs`, `map/spatial-storage/tests/recovery.spec.mjs`, `map/spatial-storage/tests/sessions.spec.mjs`, `map/spatial-storage/tests/session-lifecycle.spec.mjs`, `map/spatial-storage/tests/duckdb.spec.mjs`, `map/spatial-storage/tests/mvt.spec.mjs`
+- suites: `map/spatial-storage/tests/cleanup-recovery.spec.mjs`, `map/spatial-storage/tests/gc.spec.mjs`, `map/spatial-storage/tests/migrate.spec.mjs`, `map/spatial-storage/tests/backup.spec.mjs`, `map/spatial-storage/tests/lifecycle.spec.mjs`, `map/spatial-storage/tests/recovery.spec.mjs`, `map/spatial-storage/tests/sessions.spec.mjs`, `map/spatial-storage/tests/session-lifecycle.spec.mjs`, `map/spatial-storage/tests/duckdb.spec.mjs`, `map/spatial-storage/tests/mvt.spec.mjs`
 - out-of-scope: 跨网络/对象存储备份与密钥轮换（部署包扩展）。
 
 ### `spatial-catalog/`（版本化目录/不可变导入/产物发布/store 服务）
@@ -335,7 +338,7 @@
 - Loader: `map/tests/loader-smoke.spec.mjs` `spatial-accessibility` insert 行、链接集与 store 根 `dshHomePath('accessibility-store')`；`map/tests/built-smoke.spec.mjs` built `index.js` 入口契约
 - snapshot: `snapshots/session/map-facility-decision` 录制两次 run_submit/run_get 的真实覆盖结果；`snapshots/session/map-lbs-denied` 录制真实百度授权拒绝，回放只替换外部HTTP，断言failed/PERMISSION_DENIED、空metrics及终态不继续轮询。`snapshots/session/map-analyst-turn` pin头收录run工具schema。取消和其他供应商失败仍由focused tests覆盖。
 - numeric: `map/spatial-accessibility/tests/metrics.spec.mjs` 解析格网手算答案（180/380 覆盖、容量 100/150 溢出、守恒恒等式）；`map/spatial-accessibility/tests/gcj02.spec.mjs` 独立坐标向量、近似反算容差与域外不偏移；百度fixture钉住WGS84输入、GCJ输出转换、150行截断不可判完整；高德/百度networkRef为@2。
-- perf: none — 有界格网计算无既定预算；spec 预算字段（estimate）为确定性上界而非门禁；高德采样服务区的厂商调用数受格网节点上限约束（`AMAP_MAX_LATTICE_NODES`），非本层性能门禁
+- perf: `map/spatial-accessibility/tests/compare.spec.mjs` 验证每入口、每时段只读取一次及作业隔离。`map/tools/tests/facility-decision.perf.mjs` 对照服务区读取和人口定位次数、比选与导出摘要。单次高德服务区读取仍受 `AMAP_MAX_LATTICE_NODES` 限制。
 - ops: `map/spatial-accessibility/tests/runs.spec.mjs` worker 静止 dispose、死 epoch 孤儿裁决、restore 场景 sweepOrphans；`map/spatial-accessibility/tests/network.spec.mjs` provider abort checkpoint；五家 adapter suite 覆盖传输内 abort 与调用间取消检查点
 
 - owner: `@map-harness/spatial-accessibility` 包
@@ -365,7 +368,7 @@
 - Loader: `map/tests/loader-smoke.spec.mjs` wrapper 链接集含 `spatial-decision`；`map/tests/built-smoke.spec.mjs` built 入口契约
 - snapshot: `snapshots/session/map-facility-decision` 录制 scenario_compare 的实测覆盖输入、排名与超预算候选拒绝；`snapshots/session/map-analyst-turn` pin 头收录 attribution_*/forecast_*/scenario_*/location_* schema。归因/预测/选址分配的 content 行为仍由 focused spec 覆盖。
 - numeric: `map/spatial-decision/tests/*.spec.mjs`（公开分位数表 + 解析小样例 + 独立第二实现复算）；`map/tools/tests/decision-model-tools.spec.mjs` 端到端数值（平衡设计效应 5、DiD delta 8、趋势延续 74、quadratic-ridge 元数据、覆盖 30/40 与 global 枚举摘要）
-- perf: none — 有界表（≤5000 行、≤16 候选、≤64 站点）同步计算无既定预算；全表走 artifact 引用不进 meta
+- perf: `map/spatial-decision/tests/optimize.spec.mjs` 检查坐标读取量和扰动结果。`node map/tools/tests/facility-decision.perf.mjs` 使用构建产物对照贪心与有界全局求解，详见[计时范围与复算方法](facility-decision-acceptance.md#performance)。
 - ops: `map/tools/tests/decision-model-tools.spec.mjs` 配对缺失/无效 spec/concurrent 特征的拒绝路径、not_applicable/unknown/partial 诚实状态、meta 经 codec 解码、`scenario_compare` 无资源输入不发布不配对
 
 - owner: `@map-harness/spatial-decision` 包
@@ -599,7 +602,7 @@
 
 | 固定 workload 十门基准（定位折叠/解析发布/空间运算/恢复/链路/取消静止/flush/显示派生/堆/离散度）双次可重复且聚合摘要逐位一致 | `map/spatial-perf/tests/benchmark-gate.spec.mjs` |
 | 单项合法但累计超限在提交前具名拒绝、已接受地图逐字节不变；估计成本不进入 admission | `map/spatial-perf/tests/budgets.spec.mjs`、`map/spatial-perf/tests/workloads.spec.mjs` |
-| 取消请求→worker 静止真实结算（子进程退出、暂存零残留）；flush barrier、显示派生为真实面测量 | `map/spatial-perf/tests/benchmark-gate.spec.mjs`、`map/spatial-perf/tests/workloads.spec.mjs` |
+| 每轮独立目录库，拒绝把去重计为发布。逐次写入后用正式读取器核对 JSONL 结果。取消请求等待子进程退出、暂存零残留 | `map/spatial-perf/tests/benchmark-gate.spec.mjs`、`map/spatial-perf/tests/workloads.spec.mjs` |
 
 ## GLM 网关与官方 DeepSeek 的等价性论证
 
@@ -694,5 +697,7 @@ map 层测试的共用约定由 `map/tests/support/reliability.mjs` 提供，`ma
 35. `map native application sealing gate`
 36. `map GIS benchmark gate`
 37. `map verification matrix gate`
+
+聚合测试和包内测试都串行执行 `spatial-perf` 的测试文件，避免基准门槛和诊断命令同时测量同一台机器。三个地图浏览器用例各自使用临时 Vite 缓存，仅扫描对应页面入口，HTTP 与热更新共享同一个随机分配的本地端口。
 
 composition e2e 保持独立 lane（`pnpm --filter @map-harness/arcgis-mcp run test:composition`），不在聚合内。

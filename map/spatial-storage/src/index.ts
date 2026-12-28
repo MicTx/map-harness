@@ -5,7 +5,8 @@
  * schema migrations with dry-run, backup-before-write, checksums, and
  * crash-safe journaling; backup bundles with layered, never-overwriting
  * restore; the reference graph with pins and leases; and dry-run-planned
- * staging/orphan cleanup. Session logs and the projection cache stay
+ * staging/orphan cleanup with automatic recovery on writable open.
+ * Session logs and the projection cache stay
  * upstream-owned — this package only copies session bytes (never
  * overwriting a released generation) and reports the projection cache as
  * discarded derived data.

@@ -8,7 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '../../../packages/session/session-projection/lib/index.js'
 import { ensureMapTestSessionData } from '../../tests/support/sessions.mjs'
 import * as accessibilityPlugin from '../src/plugin.ts'
-import { TIANDITU_NETWORK_ID, TIANDITU_SDK_NETWORK_ID, ACCESSIBILITY_METHOD_VERSION } from '../src/index.ts'
+import { CONTROLLED_NETWORK_ID, TIANDITU_NETWORK_ID, TIANDITU_SDK_NETWORK_ID, ACCESSIBILITY_METHOD_VERSION } from '../src/index.ts'
 
 const EXTENT = { bbox: [116.3, 39.9, 116.31, 39.91] }
 
@@ -29,7 +29,7 @@ function spec(networkRef) {
   }
 }
 
-async function mount(t, provider) {
+async function mount(t, provider, transport) {
   const dir = mkdtempSync(join(tmpdir(), 'map-accessibility-credential-'))
   const stored = new Map()
   const ctx = new Context()
@@ -62,7 +62,7 @@ async function mount(t, provider) {
     root: join(dir, 'runs'),
     provider,
     tianditu: { spacingDeg: 0.02 },
-    fetchImpl,
+    fetchImpl: transport ?? fetchImpl,
     sdkBridge,
   })
   return { service: ctx.get('spatialAccessibility'), stored }
@@ -96,3 +96,87 @@ for (const [provider, ref] of [
     await assert.rejects(submit(), /resolved to no key/)
   })
 }
+
+test('a stored comparison and the coverage headline use one baseline even on vendor quota loss', async t => {
+  let reads = 0
+  const { service, stored } = await mount(t, TIANDITU_NETWORK_ID, async () => {
+    reads++
+    return new Response('', { status: 429 })
+  })
+  stored.set('TIANDITU_API_KEY', 'fixture-key')
+  const door = [116.305, 39.905]
+  const first = await service.submit({
+    operationRef: 'op-comparison',
+    spec: {
+      ...spec(''),
+      weights: { coverage: 1, equity: 0, cost: 0 },
+      candidates: [{ id: 'expanded', label: 'Expanded', cost: 1, addFacilities: [{ id: 'new', coordinates: door, entrance: door }] }],
+    },
+    data: {
+      population: [{ id: 'u', coordinates: door, population: 7 }],
+      facilities: [{ id: 'existing', coordinates: door, entrance: door }],
+    },
+  })
+  await service.quiesce()
+  const record = service.get(first.runId)
+  assert.equal(record.status, 'partial')
+  assert.equal(reads, 1)
+  assert.deepEqual(record.result.comparison.baseline.evidence, record.result.evidence)
+  const candidate = record.result.comparison.candidates[0]
+  assert.equal(candidate.evidence.outcome, 'partial')
+  assert.deepEqual(candidate.evidence.diagnostics.map(row => row.facilityId), ['existing', 'new'])
+})
+
+test('run cancellation reaches an in-flight vendor request before quiescence', { timeout: 30_000 }, async t => {
+  const started = Promise.withResolvers()
+  const gate = Promise.withResolvers()
+  const { service, stored } = await mount(t, TIANDITU_NETWORK_ID, async (_url, { signal }) => {
+    started.resolve(signal)
+    return gate.promise
+  })
+  stored.set('TIANDITU_API_KEY', 'fixture-key')
+  const door = [116.305, 39.905]
+  const run = await service.submit({
+    operationRef: 'op-stop-vendor',
+    spec: spec(''),
+    data: {
+      population: [{ id: 'u', coordinates: door, population: 7 }],
+      facilities: [{ id: 'existing', coordinates: door, entrance: door }],
+    },
+  })
+  try {
+    const signal = await started.promise
+    assert.equal(signal.aborted, false)
+    service.cancel(run.runId)
+    assert.equal(signal.aborted, true)
+  } finally {
+    gate.resolve(new Response('', { status: 429 }))
+    await service.quiesce()
+  }
+  const record = service.get(run.runId)
+  assert.equal(record.status, 'cancelled')
+  assert.equal(record.result, null)
+})
+
+test('a missing candidate entrance makes the run partial without changing complete baseline evidence', async t => {
+  const { service } = await mount(t, CONTROLLED_NETWORK_ID)
+  const door = [116.305, 39.905]
+  const submitted = await service.submit({
+    operationRef: 'op-incomplete-option',
+    spec: {
+      ...spec(''),
+      weights: { coverage: 1, equity: 0, cost: 0 },
+      candidates: [{ id: 'extra', label: 'Extra', cost: 1, addFacilities: [{ id: 'other', coordinates: door }] }],
+    },
+    data: {
+      population: [{ id: 'u', coordinates: door, population: 7 }],
+      facilities: [{ id: 'existing', coordinates: door, entrance: door }],
+    },
+  })
+  await service.quiesce()
+  const record = service.get(submitted.runId)
+  assert.equal(record.status, 'partial')
+  assert.equal(record.result.evidence.outcome, 'complete')
+  assert.deepEqual(record.result.comparison.baseline.evidence, record.result.evidence)
+  assert.equal(record.result.comparison.candidates[0].evidence.outcome, 'partial')
+})

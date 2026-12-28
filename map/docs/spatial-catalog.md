@@ -35,10 +35,12 @@
 
 ## 发布事务顺序
 
+可写打开目录库时，存储层会先按 SQLite 已提交记录[自动处理上次清理中断留下的文件](storage-lifecycle.md#清理中断后的自动恢复)。归属冲突时拒绝打开，保留原路径和回收区内的副本。
+
 1. 工具边界：工作区准入（containment/no-follow/字节上限）+ CRS 构造校验（`assertCrsSupported`，未建表 EPSG 在此拒绝）+ 取消检查。
-2. 暂存：写 `staging/` 专属文件（`wx`、0600），对暂存字节复核 digest。
-3. 事务（`BEGIN IMMEDIATE`）：rename 进 `files/` → 写 `catalog_resources`/`feature_refs`/`artifacts` 行 → 写 `intents` 发布记录 → COMMIT。崩溃窗口只留下可回收的孤儿字节，绝不留下指向缺失文件的目录行。
-4. 可查询确认：COMMIT 后回读版本行；读不到即 `CATALOG_IO`。
+2. 通过 `BEGIN IMMEDIATE` 取得写锁，登记暂存路径，独占创建 `staging/` 下权限为 0600 的文件，重新读取并核对摘要。
+3. 在同一笔事务内把文件移入 `files/`，写入版本、要素引用、发布意图和授权，释放暂存记录后提交。回滚会撤销包括暂存登记在内的全部数据库变更。文件系统中残留的字节由[清理任务](storage-lifecycle.md)复核后回收。
+4. 提交后回读版本行，读不到即报 `CATALOG_IO`。首次注册直接返回已写入的有序要素引用。原始标识含孤立代理码元时按 SQLite 实际保存的文本回读，保证首次注册与同一操作重放一致。
 
 操作身份 `operationRef = op-<sha256(kind:sessionId:callSeq)>`：同一操作重复发布返回原对象（`deduplicated: true`），同身份不同输入报 `CATALOG_CONFLICT`。`retry_of` 参数引用本 Session 原调用 seq：只查 intents 取回已发布对象——**不重读 path、不重算**；缺记录报 `CATALOG_OPERATION_NOT_PUBLISHED`。发布调用与 callSeq 的配对由 `spatialCatalog` projection 的 pending 表提供（与 `mapContainer` 同纪律：无 accepted `tool/call` 的直接执行拒绝发布）。
 

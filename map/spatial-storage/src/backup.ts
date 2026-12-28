@@ -38,7 +38,7 @@ import { basename, join, posix, resolve as resolvePath, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { sha256Bytes, sha256File } from './checksum.ts'
 import { StorageError } from './errors.ts'
-import { openStoreDatabase, SPATIAL_STORE_SCHEMA_VERSION, storeDbPath, storeSchemaVersion } from './schema.ts'
+import { SPATIAL_STORE_SCHEMA_VERSION, storeDbPath, storeSchemaVersion, withReadOnlyStore } from './schema.ts'
 import { assertValidSessionId } from './sessions.ts'
 
 /** The manifest layout version this build writes and accepts. */
@@ -558,8 +558,9 @@ function targetRelativePathOf(entry: BackupManifestEntry): string {
  * @param options - `authorization` when the bundle is gated.
  * @returns the per-layer report.
  * @throws {StorageError} `invalid-manifest`, `authorization-mismatch`,
- *   `digest-mismatch` (naming every bad entry), or `restore-conflict` before
- *   any write happens.
+ *   `digest-mismatch` or `restore-conflict` on failed preflight. A destination
+ *   version check can report `pending-rollback` after copying files. Recover
+ *   the destination with a writable open before retrying the restore.
  */
 export function restoreBackup(
   bundlePath: string,
@@ -682,12 +683,7 @@ function restoreEntryFile(
 /** Read the schema version of a restored store file, reporting a future one. */
 function storeSchemaVersionOf(dbPath: string): number | undefined {
   try {
-    const db = openStoreDatabase(dbPath, { readOnly: true })
-    try {
-      return storeSchemaVersion(db)
-    } finally {
-      db.close()
-    }
+    return withReadOnlyStore(dbPath, SPATIAL_STORE_SCHEMA_VERSION, storeSchemaVersion)
   } catch (error) {
     // A restored database newer than this build stays on disk and is
     // reported as unreadable here; opening it would breach the

@@ -1,7 +1,7 @@
 import runtimeLock from '../../scripts/primary-runtime/lock.json' with { type: 'json' }
 /** Managed maintenance: update, rollback, uninstall, maintenance locks, and receipts on real trees. */
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync,
@@ -9,6 +9,7 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
+import { c as createTarArchive } from 'tar'
 import { createInstallDescriptor, createInstallManifest, INSTALL_MANIFEST_FILE, MapInstallError } from '../bin/install-manifest.mjs'
 import { MAP_IDENTITY_REVISION, prepareMapInstance, resolveMapInstance } from '../bin/instance-home.mjs'
 import {
@@ -391,8 +392,8 @@ test('update from a checksum-verified archive extracts into a temporary root', a
     copyFileSync(join(pkg.packageRoot, path), join(tree, path))
   }
   const archive = join(parent, `${packageName}.tar.gz`)
-  const tar = spawnSync('tar', ['-czf', archive, '-C', parent, packageName], { encoding: 'utf8' })
-  assert.equal(tar.status, 0, tar.stderr)
+  // Match the portable Web package format, including on hosts with extended file attributes.
+  createTarArchive({ cwd: parent, file: archive, gzip: true, portable: true, sync: true }, [packageName])
   const checksums = join(parent, 'checksums.json')
   writeFileSync(checksums, JSON.stringify({
     format: 'map-harness-update-checksums-1', archiveSha256: sha256(readFileSync(archive)), packageName,

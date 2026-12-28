@@ -861,11 +861,12 @@ def test_client_request_times_out_when_bridge_does_not_respond(tmp_path: Path) -
     script = tmp_path / "fake_bridge.py"
     script.write_text(
         """
+import os
 import sys
-import time
 
 print("bridge is still starting", file=sys.stderr, flush=True)
-time.sleep(60)
+os.close(sys.stderr.fileno())
+sys.stdin.read()
 """.strip()
     )
 
@@ -876,6 +877,11 @@ time.sleep(60)
         ),
         _launch_args=(sys.executable, str(script)),
     ) as client:
+        # EOF on stderr confirms the reader has collected the diagnostic while the bridge is still running.
+        reader = client._stderr_thread
+        assert reader is not None
+        reader.join(timeout=5)
+        assert not reader.is_alive(), "the bridge did not finish writing its startup diagnostic"
         start = time.monotonic()
         try:
             client.initialize(provider="deepseek-official", cwd="/workspace", model="dsagent")

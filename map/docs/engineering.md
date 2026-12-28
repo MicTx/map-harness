@@ -85,7 +85,7 @@ client-ui-brand（独立，仅上游）
 | artifact（web） | 浏览器 module loader | minified `lib/client.js`（closure-factory，`window.__ModuleLoader__.load` banner）与动态拆包 `lib/client.*.js`（如 `@arcgis/core` 惰性块 `lib/client.occurrence.js`） | `built-smoke.spec.mjs`：banner/factory 与 chunk 结构 |
 | preset | Map 数据根 `<map-home>/.agent-presets/map-analyst` | wrapper 首次启动复制 | `loader-smoke.spec.mjs`、composition e2e |
 
-类型契约：`tsc -b` 产出 `lib/types`（各包 tsconfig references 指向上游项目）；map 层 JSDoc 由 `built-smoke.spec.mjs` 对生成 `.d.ts` 的导出逐一校验（上游 `verify-export-jsdoc` 只扫 `packages/*/*/src`）。
+地图包通过 `tsc-compat -b` 生成 `lib/types`，与宿主共用[编译器选择规则](../../docs/development.md#typescript-project-layout)。各包的 tsconfig references 指向上游项目。`built-smoke.spec.mjs` 逐一校验生成的 `.d.ts` 导出上的 JSDoc。
 
 ## Loader 组合与工具呈现
 
@@ -139,7 +139,7 @@ client-ui-brand（独立，仅上游）
 
 - ArcGIS 4.x 2D `TextSymbol` 从 `static.arcgis.com/fonts/` 加载字形 PBF，只有托管字体存在（如 `noto-sans-regular`）；`microsoft-yahei` 这类缺失字体返回 404，整层停止绘制。需要系统字体（微软雅黑）的地图标注走 `map/map-container/src/client/label-overlay.ts` 的 HTML 覆盖层。
 - 标签覆盖层在相机移动期间隐藏（`view.stationary` 为假），静止后重排再显示；ArcGIS 属性监听合批，逐帧重投影仍会滞后一到两帧，不要再往 `watch(readCamera)` 上加跟随逻辑。描边用不透明 `-webkit-text-stroke` 加 `paint-order`，不用 `text-shadow` 模糊外发光。
-- 要素没有符号时 ArcGIS 渲染为黑色默认符号，`symbolFor` 必须始终返回符号。无声明符号的图层由 `@map-harness/map-layers` 的 `inferredSymbolOf`（图层名与 id 关键词）推断语义，地图、图层芯片与面板图例共用它；`map-container` 读 `map/layers/lib`，改 `layers/src` 后必须重建（`tsc -b` 加 `tsdown`），否则 `map-container` 测试报缺少导出。
+- 要素没有符号时 ArcGIS 渲染为黑色默认符号，`symbolFor` 必须始终返回符号。无声明符号的图层由 `@map-harness/map-layers` 的 `inferredSymbolOf`（图层名与 id 关键词）推断语义，地图、图层芯片与面板图例共用它；`map-container` 读 `map/layers/lib`，改 `layers/src` 后必须重建（`pnpm --filter @map-harness/map-layers run build`），否则 `map-container` 测试报缺少导出。
 - 地图 composition e2e 收尾时先 `stopProcessTree(app)`，再 `provider.closeAllConnections()` 与 `provider.close()`；先关假 provider 会被应用的 keep-alive 连接挂住，直到 240 秒测试超时。
 - 修改 spatial-context `预算:` 行格式时，同一改动必须更新 `packages/test-support/session-snapshot/src/identity.ts` 的 `SPATIAL_BUDGET`；否则 `elapsed` 时钟值漏进刷新后的 map 快照，下一次回放失败。
 - packaged app 可能同时加载两份 `dsh-app-boot`；root Include 引用由 Loader 实例持有，供两个副本共用，随 Loader 生命周期释放。
@@ -180,7 +180,7 @@ node map/bin/map-harness.mjs --no-open
 
 独立验收 runner 先用同一源码执行 `node map/bin/build-web.mjs` 生成社区版源码校验记录；`build:artifacts` 不生成该记录。浏览器验收使用合成地图工作台场景，不依赖可能被构建快照排除的 `snapshots/` 会话记录。
 
-门禁归属：map 层自有门禁 = 上表命令 + 各包 `tsc -b`（随 build）；上游聚合门禁（lint 严格 override、doc-sync、hygiene/publint、coverage）扫描范围为 `packages/`/`apps/`/`docs/`，不含 `map/`——map 层以 `map/tests` 工程门禁 + per-package tsc 等价覆盖，不在上游聚合中重复报名。上游更新、零冲突检查、断裂面修复见 [../UPSTREAM.md](../UPSTREAM.md)；回滚 = 回退 map 层提交（上游区无 diff，见其检查命令），Map 数据根内的 `.agent-presets/map-analyst` 由 wrapper 「不覆盖已存在文件」语义保持稳定。
+上表命令和各包构建时的类型检查覆盖地图层。`pnpm run verify-typescript-compiler` 检查所有工作区包的编译入口和 Gitea 工作流里的编译命令。上游更新、零冲突检查、断裂面修复见 [../UPSTREAM.md](../UPSTREAM.md)；回滚 = 回退 map 层提交（上游区无 diff，见其检查命令），Map 数据根内的 `.agent-presets/map-analyst` 由 wrapper 「不覆盖已存在文件」语义保持稳定。
 
 平台限制：Node `^24.22.3 || >=26.13.1`（测试用 `--experimental-strip-types`）；`lib/client.js` 仅浏览器消费；composition e2e 在 macOS/Linux 跑（Windows 分支已写 taskkill 路径但未纳入常规验证）；wrapper 在 win32 经 `shell: true` 调 pnpm。外部 Python/数据库 provider 属后续部署阶段，不新增绕过 profile 的应用入口。
 

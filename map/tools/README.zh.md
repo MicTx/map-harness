@@ -64,6 +64,8 @@ kind: package-reference
 
 `src/a-index.ts` 注册直接 Native 定义及其纯宿主 presenter。可选 MCP 消费方在 `src/mcp-tools.ts` 适配相同工具定义；对于 `map_observe`，它在 canonical structured result 上调用原生图像 renderer，使已保存的同一附件继续成为模型可见图像。底图工具先经地图宿主解析目录 id、角色兼容性、模式/投影支持与修订稳定性，再提出 `set-basemap` 变更；模型输入永不携带来源 URL 或凭据。`map_edit_annotation` 用配对的 Agent 结果编辑标记、设置图层样式和顺序、处理视觉候选；应用的候选归属 Agent，不伪称用户确认。标记 GeoJSON 导出冻结已接受地图修订。发布元数据前，观察工具会读回保存图像，并要求字节与已准入 PNG 完全一致。地图状态、来源传输、观察采集、投影元数据和工具卡片文案由 [map-container](../map-container/README.zh.md) 所有；MCP 传输与注册由 [arcgis-mcp](../docs/arcgis-mcp.md) 所有。
 
+使用版本化输入时，`geo_buffer` 将新生成的 WGS84 坐标保留到小数点后 13 位，再计算指标并发布 GeoJSON。重试读取原始产物与摘要。
+
 </details>
 
 -----
@@ -79,6 +81,14 @@ kind: package-reference
 
 <a id="model-experience"></a>
 ## 模型体验
+
+### 设施增设方案比选
+
+用 `run_submit` 提交现有设施和至多八个备选方案。每个方案都在同一现状上增设设施。为每个设施提供入口，同一方案内的设施 id 不能重复，并指定覆盖、公平和成本权重。[路网覆盖说明](../docs/spatial-accessibility.md)介绍服务区与容量规则。
+
+作业结束后，`run_get` 的 `metrics` 仍表示现状。比选作业还通过 `comparison` 把方案 id、成本、可行性与覆盖指标交给模型。`net_covered_population` 是方案最低覆盖人数减去现状最低覆盖人数，可以为负。请核对双方的 `worst_slice`。仅凭这个差值无法确定哪些居民新获得了服务。
+
+只有比较完整时才展示原排名 `ranking`、交换覆盖与公平权重后的排名 `ranking_after_swap` 及排名是否稳定 `rank_stable`。缺测方案会列出缺口。分母为空或记录不一致时不能据此推荐方案。比选摘要不含设施坐标、标签或社区明细表。摘要作为工具结果追加到会话并提供给当前模型。再次读取会追加一条结果，无需重算路网。只查现状时省略候选方案。
 
 ### map_observe 结果
 

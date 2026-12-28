@@ -38,7 +38,7 @@ const TARGET_TABLES: Record<GcTargetKind, { table: string; idColumn: string }> =
   artifact: { table: 'artifacts', idColumn: 'artifact_id' },
 }
 
-function assertGcTarget(db: DatabaseSync, target: RefTarget): void {
+function targetTable(target: RefTarget): { table: string; idColumn: string } {
   const table = TARGET_TABLES[target.kind as GcTargetKind]
   if (table === undefined) {
     throw new StorageError(
@@ -46,16 +46,13 @@ function assertGcTarget(db: DatabaseSync, target: RefTarget): void {
       `kind "${target.kind}" carries no file bytes; only ${GC_TARGET_KINDS.join('/')} versions are reclaimable`,
     )
   }
-  const row = db.prepare(`SELECT 1 FROM ${table.table} WHERE ${table.idColumn} = ?`).get(target.id)
-  if (row === undefined) {
-    throw new StorageError('unknown-target', `${target.kind} "${target.id}" has no row in this store`)
-  }
+  return table
 }
 
 /**
  * Pin one target as a live reader. Idempotent per (kind, id, owner): a
- * re-acquire returns the existing pin. The pin protects the target against
- * collection until {@link releaseReaderPin};
+ * re-acquire returns the existing pin. The target must still exist when the
+ * pin is inserted. The pin protects it until {@link releaseReaderPin}.
  * @param db - the open store handle.
  * @param target - the target being read.
  * @param owner - stable reader identity (session, job, or export id).
@@ -63,18 +60,17 @@ function assertGcTarget(db: DatabaseSync, target: RefTarget): void {
  * @throws {StorageError} `unknown-target` when no such row exists.
  */
 export function acquireReaderPin(db: DatabaseSync, target: RefTarget, owner: string): ReaderPin {
-  assertGcTarget(db, target)
-  const existing = db.prepare(
-    'SELECT pin_id AS pinId FROM reader_pins WHERE target_kind = ? AND target_id = ? AND owner = ?',
-  ).get(target.kind, target.id, owner) as { pinId: string } | undefined
-  if (existing !== undefined) {
-    return { pinId: existing.pinId, kind: target.kind, id: target.id, owner }
+  const { table, idColumn } = targetTable(target)
+  const pin = db.prepare(
+    'INSERT INTO reader_pins (pin_id, target_kind, target_id, owner, created_at) '
+    + `SELECT ?, ?, ${idColumn}, ?, ? FROM ${table} WHERE ${idColumn} = ? `
+    + 'ON CONFLICT(target_kind, target_id, owner) DO UPDATE SET pin_id = reader_pins.pin_id '
+    + 'RETURNING pin_id AS pinId',
+  ).get(randomUUID(), target.kind, owner, new Date().toISOString(), target.id) as { pinId: string } | undefined
+  if (pin === undefined) {
+    throw new StorageError('unknown-target', `${target.kind} "${target.id}" has no row in this store`)
   }
-  const pinId = randomUUID()
-  db.prepare(
-    'INSERT INTO reader_pins (pin_id, target_kind, target_id, owner, created_at) VALUES (?, ?, ?, ?, ?)',
-  ).run(pinId, target.kind, target.id, owner, new Date().toISOString())
-  return { pinId, kind: target.kind, id: target.id, owner }
+  return { pinId: pin.pinId, kind: target.kind, id: target.id, owner }
 }
 
 /**
@@ -105,10 +101,14 @@ export function releaseReaderPin(db: DatabaseSync, target: RefTarget, owner: str
  *   `unknown-target` when no such row exists.
  */
 export function releaseVersion(db: DatabaseSync, target: RefTarget): void {
-  assertGcTarget(db, target)
-  db.prepare(
-    'INSERT OR REPLACE INTO released_versions (target_kind, target_id, released_at) VALUES (?, ?, ?)',
-  ).run(target.kind, target.id, new Date().toISOString())
+  const { table, idColumn } = targetTable(target)
+  const result = db.prepare(
+    'INSERT OR REPLACE INTO released_versions (target_kind, target_id, released_at) '
+    + `SELECT ?, ${idColumn}, ? FROM ${table} WHERE ${idColumn} = ?`,
+  ).run(target.kind, new Date().toISOString(), target.id)
+  if (Number(result.changes) === 0) {
+    throw new StorageError('unknown-target', `${target.kind} "${target.id}" has no row in this store`)
+  }
 }
 
 /**

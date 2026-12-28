@@ -18,7 +18,8 @@ import {
 import { sha256Hex } from './contract.ts'
 import { AccessibilityError } from './errors.ts'
 import {
-  computeCoverage,
+  computeCoverageBatch,
+  type CoverageEvidence,
   type CoverageComputeInput,
   type FacilityPoint,
   type PopulationUnit,
@@ -97,15 +98,26 @@ function rankOptions(options: readonly OptionEvaluation[]): string[] {
 }
 
 /** Verify one candidate option's internal feasibility before computing. */
-function candidateInfeasibility(candidate: CandidateOption, costBudget: number | undefined): string | undefined {
+function candidateInfeasibility(candidate: CandidateOption, costBudget: number | undefined, existingIds: ReadonlySet<string>): string | undefined {
   if (costBudget !== undefined && candidate.cost > costBudget) return 'cost-over-budget'
   const ids = new Set<string>()
   for (const facility of candidate.addFacilities) {
-    if (ids.has(facility.id)) return 'duplicate-facility-id'
+    if (existingIds.has(facility.id) || ids.has(facility.id)) return 'duplicate-facility-id'
     ids.add(facility.id)
     if (facility.capacity !== undefined && facility.capacity <= 0) return 'non-positive-capacity'
   }
   return undefined
+}
+
+function evaluatedOption(optionId: string, label: string, cost: number, evidence: CoverageEvidence): OptionEvaluation {
+  return {
+    optionId, label, feasible: true,
+    coveredPopulation: evidence.coveredPopulation,
+    uncoveredPopulation: evidence.uncoveredPopulation,
+    coverageRatio: evidence.coverageRatio,
+    communityEquityShare: meanCommunityShare(evidence.perCommunity),
+    cost, evidence,
+  }
 }
 
 /**
@@ -119,80 +131,52 @@ function candidateInfeasibility(candidate: CandidateOption, costBudget: number |
  *   declared without weights.
  */
 export async function evaluateComparison(checkpoints: RunCheckpoints, input: ComparisonInput): Promise<ComparisonOutcome> {
+  return (await computeComparison(checkpoints, input)).comparison
+}
+
+/**
+ * Return the exact baseline used to rank options alongside the comparison.
+ * @param checkpoints - Cancellation for all facilities in this operation.
+ * @param input - Shared analysis inputs and the submitted options.
+ * @returns Baseline evidence, ranking and the completion state of the full computation.
+ */
+export async function computeComparison(checkpoints: RunCheckpoints, input: ComparisonInput): Promise<{
+  evidence: CoverageEvidence
+  comparison: ComparisonOutcome
+  outcome: CoverageEvidence['outcome']
+}> {
   const { spec } = input
   const candidates = spec.candidates ?? []
   if (candidates.length > 0 && spec.weights === undefined) {
     throw new AccessibilityError('ACCESS_INVALID_INPUT', 'comparing candidates requires explicit weights')
   }
   checkpoints.throwIfCancelled()
-
-  /** Compute coverage for one facility table. */
-  async function evaluate(facilities: readonly FacilityPoint[], artifactLabel: string): Promise<Awaited<ReturnType<typeof computeCoverage>>> {
-    return computeCoverage(checkpoints, {
-      spec,
-      population: input.population,
-      facilities,
-      artifactLabel,
-      ...(input.provider === undefined ? {} : { provider: input.provider }),
-      ...(input.publishArtifact === undefined ? {} : { publishArtifact: input.publishArtifact }),
+  const existingIds = new Set(input.facilities.map(facility => facility.id))
+  const options = [{ facilities: input.facilities, artifactLabel: 'coverage-baseline' }]
+  const plans = candidates.map(candidate => {
+    const reason = candidateInfeasibility(candidate, spec.costBudget, existingIds)
+    if (reason !== undefined) return { candidate, reason }
+    const index = options.length
+    options.push({
+      facilities: [...input.facilities, ...candidate.addFacilities],
+      artifactLabel: `coverage-${candidate.id}`,
     })
-  }
-
-  const baseResult = await evaluate(input.facilities, 'coverage-baseline')
+    return { candidate, index }
+  })
+  const results = await computeCoverageBatch(checkpoints, input, options)
   checkpoints.throwIfCancelled()
-  const baselineEvidence = baseResult.evidence
-  const baseline: OptionEvaluation = {
-    optionId: 'baseline',
-    label: 'status quo',
-    feasible: true,
-    coveredPopulation: baselineEvidence.coveredPopulation,
-    uncoveredPopulation: baselineEvidence.uncoveredPopulation,
-    coverageRatio: baselineEvidence.coverageRatio,
-    communityEquityShare: meanCommunityShare(baselineEvidence.perCommunity),
-    cost: 0,
-    evidence: baselineEvidence,
-  }
-
-  const evaluations: OptionEvaluation[] = [baseline]
-  for (const candidate of candidates) {
-    checkpoints.throwIfCancelled()
-    const infeasible = candidateInfeasibility(candidate, spec.costBudget)
-    if (infeasible !== undefined) {
-      // Infeasible candidates stay listed with their reason, never silently
-      // dropped and never computed.
+  const baselineEvidence = results[0]!.evidence
+  const evaluations: OptionEvaluation[] = [evaluatedOption('baseline', 'status quo', 0, baselineEvidence)]
+  for (const { candidate, index, reason } of plans) {
+    if (index === undefined) {
       evaluations.push({
-        optionId: candidate.id,
-        label: candidate.label,
-        feasible: false,
-        infeasibleReason: infeasible,
-        coveredPopulation: 0,
-        uncoveredPopulation: 0,
-        coverageRatio: 0,
-        communityEquityShare: 0,
-        cost: candidate.cost,
-        evidence: null,
+        optionId: candidate.id, label: candidate.label, feasible: false, infeasibleReason: reason,
+        coveredPopulation: 0, uncoveredPopulation: 0, coverageRatio: 0, communityEquityShare: 0,
+        cost: candidate.cost, evidence: null,
       })
       continue
     }
-    const added: FacilityPoint[] = candidate.addFacilities.map(facility => ({
-      id: facility.id,
-      coordinates: facility.coordinates,
-      ...(facility.capacity === undefined ? {} : { capacity: facility.capacity }),
-      ...(facility.entrance === undefined ? {} : { entrance: facility.entrance }),
-    }))
-    const result = await evaluate([...input.facilities, ...added], `coverage-${candidate.id}`)
-    const evidence = result.evidence
-    evaluations.push({
-      optionId: candidate.id,
-      label: candidate.label,
-      feasible: true,
-      coveredPopulation: evidence.coveredPopulation,
-      uncoveredPopulation: evidence.uncoveredPopulation,
-      coverageRatio: evidence.coverageRatio,
-      communityEquityShare: meanCommunityShare(evidence.perCommunity),
-      cost: candidate.cost,
-      evidence,
-    })
+    evaluations.push(evaluatedOption(candidate.id, candidate.label, candidate.cost, results[index]!.evidence))
   }
 
   const weights = spec.weights ?? { coverage: 1, equity: 0, cost: 0 }
@@ -234,7 +218,7 @@ export async function evaluateComparison(checkpoints: RunCheckpoints, input: Com
     ranking,
   }))
 
-  return {
+  const comparison: ComparisonOutcome = {
     kind: 'candidate-comparison',
     baseline: scoredEvaluations[0]!,
     candidates: scoredEvaluations.slice(1),
@@ -254,6 +238,8 @@ export async function evaluateComparison(checkpoints: RunCheckpoints, input: Com
     goalRevision: spec.goalRevision,
     comparisonDigest,
   }
+  const outcome = results.some(result => result.outcome === 'partial') ? 'partial' : baselineEvidence.outcome
+  return { evidence: baselineEvidence, comparison, outcome }
 }
 
 /** The refusal reason when a stale comparison cannot override the current goal. */

@@ -735,8 +735,8 @@ export const SPATIAL_TOOL_METADATA: Readonly<Record<SpatialToolName, SpatialTool
     metaSchemaVersion: RUN_META_SCHEMA_VERSION,
     concurrency: 'safe',
     pipeline: 'read',
-    summary: 'Inspect the status, metrics, and published output artifact refs of an accessibility run.',
-    keywords: ['run', 'status', 'accessibility', 'coverage', '查询', '可达性', '任务'],
+    summary: 'Read accessibility status, baseline metrics, candidate coverage changes, rankings and artifact refs.',
+    keywords: ['run', 'status', 'accessibility', 'coverage', 'ranking', '查询', '可达性', '任务', '新增覆盖', '方案排名'],
   },
   run_submit: {
     packId: 'accessibility-runs',
@@ -747,8 +747,8 @@ export const SPATIAL_TOOL_METADATA: Readonly<Record<SpatialToolName, SpatialTool
     metaSchemaVersion: RUN_META_SCHEMA_VERSION,
     concurrency: 'exclusive',
     pipeline: 'publish',
-    summary: 'Submit a versioned road-network accessibility and service-gap evaluation run.',
-    keywords: ['accessibility', 'isochrone', 'road', 'network', 'coverage', '可达性', '等时圈', '路网', '服务盲区'],
+    summary: 'Compare candidate facilities or measure population coverage on a versioned road network.',
+    keywords: ['accessibility', 'isochrone', 'road', 'network', 'coverage', '可达性', '等时圈', '路网', '服务盲区', '新增覆盖', '增设站点'],
   },
   run_cancel: {
     packId: 'accessibility-runs',
@@ -1284,7 +1284,7 @@ const PACK_SEEDS: readonly PackSeed[] = [
     keywords: ['accessibility', 'run', 'road', 'network', 'coverage', '可达性', '路网', '等时圈'],
     guidance:
       'For population-weighted accessibility coverage and service gaps, submit versioned road-network runs with run_submit (pricing impedance over the configured road-network provider with goal_revision, exact population_ref and facility_refs, travel_mode, max_minutes, time_slices, nested study_area/retrieval_extent/support_extent, and observation window). '
-      + 'Poll status with run_get and load output geometry with map_add_layer; run_cancel only requests cancellation.',
+      + 'Use run_get for baseline coverage and candidate comparisons. Report missing evidence before recommending a site. Use run_cancel to request cancellation.',
     tools: ['run_get', 'run_submit', 'run_cancel'],
   },
   {

@@ -252,6 +252,8 @@ export function sweepOrphans(store: AccessibilityRunStore): readonly string[] {
 
 /** The checkpoint handle a worker's compute receives. */
 export interface RunCheckpoints {
+  /** Propagates the worker's cancellation to pending provider requests. */
+  readonly signal?: AbortSignal
   /** Throw `RunCancelled` when a cancel was requested or the caller aborted. */
   throwIfCancelled(): void
 }
@@ -431,6 +433,7 @@ export class AccessibilityRunService {
     const finished = (async () => {
       this.transition(runId, ['queued'], 'running', null)
       const checkpoints: RunCheckpoints = {
+        signal: abort.signal,
         throwIfCancelled() {
           if (worker.cancelled) throw new RunCancelled()
           abort.signal.throwIfAborted()

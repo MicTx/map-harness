@@ -10,10 +10,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { perfDigestOf, PERF_WORKLOAD_FIXTURE, validatePerfWorkload } from '../src/contract.ts'
+import { perfDigestOf, PERF_DEPLOYMENT_BUDGETS, PERF_WORKLOAD_FIXTURE, validatePerfWorkload } from '../src/contract.ts'
 import { generatePerfFixtures } from '../src/fixtures.ts'
 import { PerfSampler } from '../src/instrument.ts'
 import { PerfBudgetLedger } from '../src/budgets.ts'
@@ -24,15 +21,7 @@ import {
   runSpatialOpWorkload,
   runTwoPointChain,
 } from '../src/workloads.ts'
-import { perfPortsOf } from './perf-rig.mjs'
-
-const root = mkdtempSync(join(tmpdir(), 'perf-workloads-'))
-const wired = await perfPortsOf(root)
-
-test.after(async () => {
-  await wired.dispose()
-  rmSync(root, { recursive: true, force: true })
-})
+import { createPerfRig } from '../bin/perf-rig.mjs'
 
 function reduced(overrides = {}) {
   const workload = {
@@ -51,9 +40,10 @@ function reduced(overrides = {}) {
 }
 
 test('locate/visibility folds every add/hide/show through the real projection and repeats', async () => {
+  await using wired = await createPerfRig()
   const workload = reduced()
   const fixtures = generatePerfFixtures(workload)
-  const ledger = new PerfBudgetLedger((await import('../src/contract.ts')).PERF_DEPLOYMENT_BUDGETS)
+  const ledger = new PerfBudgetLedger(PERF_DEPLOYMENT_BUDGETS)
   const first = await runLocateVisibilityWorkload(wired.ports.main, new PerfSampler(), ledger, workload, fixtures)
   assert.equal(first.aggregate.folds, workload.repetitions * workload.locateLayerCount * 3)
   assert.equal(first.aggregate.layerCount, workload.locateLayerCount)
@@ -61,27 +51,48 @@ test('locate/visibility folds every add/hide/show through the real projection an
   assert.equal(first.aggregate.foldedRevisionDelta, first.aggregate.folds, 'every fold applied — none refused, none duplicated')
   assert.equal(first.values.length, workload.repetitions)
   assert.ok(first.values.every(value => value > 0), 'folds per second is positive')
+  assert.equal(first.summary.segments.find(sample => sample.segment === 'flush')?.count, workload.repetitions)
   const second = await runLocateVisibilityWorkload(wired.ports.main, new PerfSampler(), ledger, workload, fixtures)
+  const stored = await wired.ports.main.persistedEvents()
+  assert.equal(stored.filter(event => event.type === 'tool/result').length, first.aggregate.folds + second.aggregate.folds)
   assert.equal(
     perfDigestOf(second.aggregate), perfDigestOf(first.aggregate),
     'the fold count/revision identity repeats identically across runs',
   )
 })
 
+test('a missing durability listener stops the next locate repetition', async () => {
+  await using wired = await createPerfRig()
+  const workload = reduced()
+  const repetitions = []
+  const port = { ...wired.ports.main, flush: async () => false }
+  const ledger = new PerfBudgetLedger(PERF_DEPLOYMENT_BUDGETS)
+  await assert.rejects(
+    runLocateVisibilityWorkload(port, new PerfSampler(), ledger, workload, generatePerfFixtures(workload), index => repetitions.push(index)),
+    /durability checkpoint had no listener/,
+  )
+  assert.deepEqual(repetitions, [0])
+})
+
 test('parse/register admits, publishes, and reads back the frozen fixture through the real catalog', async () => {
+  await using wired = await createPerfRig()
   const workload = reduced()
   const fixtures = generatePerfFixtures(workload)
-  const ledger = new PerfBudgetLedger((await import('../src/contract.ts')).PERF_DEPLOYMENT_BUDGETS)
+  const ledger = new PerfBudgetLedger(PERF_DEPLOYMENT_BUDGETS)
   const raw = await runParseRegisterWorkload(wired.ports.catalog, new PerfSampler(), ledger, workload, fixtures, 'workload-spec', 1_000)
   assert.equal(raw.aggregate.featureCount, workload.parseFeatureCount)
   assert.ok(raw.aggregate.coordinateSum >= workload.parseFeatureCount, 'the admission walk counted every coordinate')
   assert.ok(raw.values.every(value => value > 0), 'features per second is positive')
+  await assert.rejects(
+    runParseRegisterWorkload(wired.ports.catalog, new PerfSampler(), ledger, workload, fixtures, 'workload-spec', 1_000),
+    /reused a published resource/,
+  )
 })
 
 test('spatial-op buffers the frozen polygon with identical area sums across runs', async () => {
   const workload = reduced()
   const fixtures = generatePerfFixtures(workload)
-  const ledger = new PerfBudgetLedger((await import('../src/contract.ts')).PERF_DEPLOYMENT_BUDGETS)
+  const ledger = new PerfBudgetLedger(PERF_DEPLOYMENT_BUDGETS)
   const sampler = new PerfSampler()
   const first = await runSpatialOpWorkload(sampler, ledger, workload, fixtures, 0.5)
   const second = await runSpatialOpWorkload(new PerfSampler(), ledger, workload, fixtures, 0.5)
@@ -94,20 +105,34 @@ test('spatial-op buffers the frozen polygon with identical area sums across runs
 })
 
 test('recovery cold-replays a recorded session into the identical projection state', async () => {
+  await using wired = await createPerfRig()
   const workload = reduced()
-  const ledger = new PerfBudgetLedger((await import('../src/contract.ts')).PERF_DEPLOYMENT_BUDGETS)
+  const ledger = new PerfBudgetLedger(PERF_DEPLOYMENT_BUDGETS)
   const raw = await runRecoveryWorkload(wired.ports.recovery, new PerfSampler(), ledger, workload)
   assert.equal(raw.aggregate.mutations, workload.recoveryMutations)
   const revision = wired.ports.recovery.acceptedState().revision
   assert.equal(revision, workload.recoveryMutations, 'the live session folded every mutation')
   assert.ok(raw.values[0] >= 0)
+  const stored = await wired.ports.recovery.persistedEvents()
+  assert.equal(stored.filter(event => event.type === 'tool/result').length, workload.recoveryMutations)
 })
 
 test('the two-point chain selects the SECOND point, publishes, and folds the identified layer', async () => {
+  await using wired = await createPerfRig()
   const workload = reduced()
   const fixtures = generatePerfFixtures(workload)
-  const ledger = new PerfBudgetLedger((await import('../src/contract.ts')).PERF_DEPLOYMENT_BUDGETS)
-  const raw = await runTwoPointChain(wired.ports.main, wired.ports.catalog, new PerfSampler(), ledger, workload, fixtures, 'workload-spec', 2_000, 0.3)
+  const ledger = new PerfBudgetLedger(PERF_DEPLOYMENT_BUDGETS)
+  const catalog = wired.ports.catalog
+  let publication
+  const recording = {
+    ...catalog,
+    publishArtifact(input) {
+      publication = input
+      return catalog.publishArtifact(input)
+    },
+  }
+  const raw = await runTwoPointChain(wired.ports.main, recording, new PerfSampler(), ledger, workload, fixtures, 'workload-spec', 2_000, 0.3)
+  assert.throws(() => catalog.publishArtifact(publication), /reused a published artifact/)
   assert.equal(raw.aggregate.selectedFeatureIndex, 1, 'the audit scenario selects feature index 1')
   assert.ok(raw.aggregate.bufferLonMin > 9.9, 'the buffered geometry sits on the [10, 0] point, not the first')
   assert.match(raw.identity.artifactRef, /^art-/, 'the chain publishes a real artifact ref')
@@ -118,14 +143,17 @@ test('the two-point chain selects the SECOND point, publishes, and folds the ide
 })
 
 test('a mid-workload budget refusal happens before the commit and keeps the accepted map', async () => {
+  await using wired = await createPerfRig()
   const workload = reduced({ locateLayerCount: 2, locateLayerFeatures: 20, repetitions: 1 })
   const fixtures = generatePerfFixtures(workload)
-  const before = wired.ports.main.acceptedState()
+  await runLocateVisibilityWorkload(wired.ports.main, new PerfSampler(), new PerfBudgetLedger(PERF_DEPLOYMENT_BUDGETS), workload, fixtures)
+  const { interaction: priorTurn, ...before } = wired.ports.main.acceptedState()
+  assert.equal(before.layers.length, workload.locateLayerCount)
   const beforeRevision = before.revision
   const beforeJson = JSON.stringify(before)
   // A meta budget smaller than one layer's meta: the FIRST fold must refuse pre-commit.
   const ledger = new PerfBudgetLedger({
-    ...(await import('../src/contract.ts')).PERF_DEPLOYMENT_BUDGETS,
+    ...PERF_DEPLOYMENT_BUDGETS,
     maxMetaBytes: 50,
   })
   await assert.rejects(
@@ -133,15 +161,23 @@ test('a mid-workload budget refusal happens before the commit and keeps the acce
     /maxMetaBytes/,
     'the workload surfaces the refusal instead of folding an over-budget mutation',
   )
-  const after = wired.ports.main.acceptedState()
+  const { interaction, ...after } = wired.ports.main.acceptedState()
   assert.equal(after.revision, beforeRevision, 'the revision did not move — nothing folded')
   assert.equal(JSON.stringify(after), beforeJson, 'the accepted map state is byte-identical after the refusal')
+  assert.equal(interaction.turn, priorTurn.turn + 1)
+  assert.equal(interaction.open, false)
+  await wired.ports.main.flush()
+  const events = await wired.ports.main.persistedEvents()
+  const refusal = events.findLast(event => event.type === 'tool/result')
+  assert.equal(refusal.data.turn, interaction.turn)
+  assert.equal(refusal.data.message.isError, true)
+  assert.equal(refusal.data.meta, undefined)
 })
 
 test('workload rate calculation rejects zero-nanosecond durations instead of emitting Infinity', async () => {
   const workload = reduced({ spatialOpRepeats: 1, repetitions: 1 })
   const fixtures = generatePerfFixtures(workload)
-  const ledger = new PerfBudgetLedger((await import('../src/contract.ts')).PERF_DEPLOYMENT_BUDGETS)
+  const ledger = new PerfBudgetLedger(PERF_DEPLOYMENT_BUDGETS)
   const originalHrtime = process.hrtime.bigint
   process.hrtime.bigint = () => 1_000_000n
   try {

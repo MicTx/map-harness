@@ -17,6 +17,7 @@ import {
   BOUNDARY_RULE,
   type AccessibilitySpec,
   type LonLat,
+  type TimeSliceId,
 } from './contract.ts'
 import { AccessibilityError } from './errors.ts'
 import { createControlledNetworkProvider, type NetworkProvider, type ServiceArea } from './network.ts'
@@ -115,44 +116,46 @@ export function providerForSpec(spec: AccessibilitySpec): NetworkProvider {
  *   not price the requested travel mode; `ACCESS_INVALID_INPUT` when the unit
  *   or facility tables exceed the bounded limits.
  */
-export async function computeCoverage(checkpoints: RunCheckpoints, input: CoverageComputeInput): Promise<{ readonly outcome: 'complete' | 'partial' | 'empty'; readonly evidence: CoverageEvidence }> {
-  const { spec } = input
-  if (input.population.length > MAX_POPULATION_UNITS) {
-    throw new AccessibilityError('ACCESS_INVALID_INPUT', `population table exceeds the bounded limit of ${MAX_POPULATION_UNITS} units`)
-  }
-  if (input.facilities.length > MAX_FACILITIES) {
-    throw new AccessibilityError('ACCESS_INVALID_INPUT', `facility table exceeds the bounded limit of ${MAX_FACILITIES} facilities`)
-  }
-  const provider = input.provider ?? providerForSpec(spec)
+export async function computeCoverage(checkpoints: RunCheckpoints, input: CoverageComputeInput): Promise<CoverageResult> {
+  const results = await computeCoverageBatch(checkpoints, input, [input])
+  return results[0]!
+}
 
-  checkpoints.throwIfCancelled()
-  // Mode applicability first: without a priced network there is no coverage
-  // answer at all — certainly not a buffer wearing its clothes.
-  if (!provider.pricesMode(spec.impedance.travelMode)) {
-    throw new AccessibilityError('METHOD_NOT_APPLICABLE', `the network does not price mode ${spec.impedance.travelMode}; a walk/bike/drive target cannot be answered`)
-  }
+type CoverageResult = { readonly outcome: CoverageEvidence['outcome']; readonly evidence: CoverageEvidence }
+interface CoverageInputs {
+  readonly spec: AccessibilitySpec
+  readonly population: readonly PopulationUnit[]
+  readonly provider?: CoverageComputeInput['provider']
+  readonly publishArtifact?: CoverageComputeInput['publishArtifact']
+}
+type CoverageOption = Pick<CoverageComputeInput, 'facilities' | 'artifactLabel'>
 
-  const diagnostics: CoverageDiagnostic[] = []
+interface ServingFacility {
+  readonly id: string
+  readonly servicePoint: LonLat
+  readonly entranceKey: string
+  readonly capacity: number
+  readonly insideStudy: boolean
+}
 
-  // Facility admission: entrance resolution, support-extent boundary rule,
-  // and capacity (spec caps override resource capacities downward).
+interface CoverageState {
+  readonly option: CoverageOption
+  readonly serving: readonly ServingFacility[]
+  readonly diagnostics: CoverageDiagnostic[]
+  readonly slices: Map<TimeSliceId, number>
+  worst?: { population: number; communities: ReturnType<typeof boundedCommunities> }
+}
+
+function admitFacilities(spec: AccessibilitySpec, facilities: readonly FacilityPoint[], diagnostics: CoverageDiagnostic[]) {
   const specEntrances = new Map((spec.entrances ?? []).map(entrance => [entrance.facilityId, entrance.coordinates]))
-  const inSupport = (point: LonLat): boolean =>
-    point[0] >= spec.analysisSupportExtent.bbox[0] && point[0] <= spec.analysisSupportExtent.bbox[2]
-    && point[1] >= spec.analysisSupportExtent.bbox[1] && point[1] <= spec.analysisSupportExtent.bbox[3]
-  const serving: {
-    readonly id: string
-    readonly servicePoint: LonLat
-    readonly capacity: number
-    insideStudy: boolean
-  }[] = []
-  for (const facility of input.facilities) {
+  const serving: ServingFacility[] = []
+  for (const facility of facilities) {
     const entrance = facility.entrance ?? specEntrances.get(facility.id)
     if (entrance === undefined) {
       diagnostics.push({ code: 'entrance-missing', facilityId: facility.id, message: 'the facility carries no entrance and cannot join the network' })
       continue
     }
-    if (!inSupport(entrance)) {
+    if (!pointInBbox(entrance, spec.analysisSupportExtent.bbox)) {
       diagnostics.push({ code: 'outside-support', facilityId: facility.id, message: 'the facility entrance lies outside the analysis support extent' })
       continue
     }
@@ -168,18 +171,19 @@ export async function computeCoverage(checkpoints: RunCheckpoints, input: Covera
       id: facility.id,
       servicePoint: entrance,
       capacity,
+      entranceKey: entrance.join(','),
       insideStudy: pointInBbox(entrance, spec.studyArea.bbox),
     })
   }
-  // The boundary rule is explicit in the evidence: retained out-of-study
-  // facilities are the method's cross-boundary semantics, not a leak.
-  const retainedOutsideStudy = serving.filter(facility => !facility.insideStudy).map(facility => facility.id)
+  return serving
+}
 
-  // Population admission: only valid units inside studyArea.bbox join the denominator.
+function admitPopulation(spec: AccessibilitySpec, population: readonly PopulationUnit[]) {
+  const diagnostics: CoverageDiagnostic[] = []
   const units: { readonly id: string; readonly coordinates: LonLat; readonly population: number; readonly community: string | null }[] = []
   let invalidUnitCount = 0
   let excludedOutsideStudyCount = 0
-  for (const unit of input.population) {
+  for (const unit of population) {
     if (!Number.isFinite(unit.population) || unit.population < 0
       || !Number.isFinite(unit.coordinates[0]) || !Number.isFinite(unit.coordinates[1])) {
       invalidUnitCount += 1
@@ -194,13 +198,120 @@ export async function computeCoverage(checkpoints: RunCheckpoints, input: Covera
   }
   const totalPopulation = units.reduce((sum, unit) => sum + unit.population, 0)
 
-  if (serving.length === 0) {
+  return { units, diagnostics, invalidUnitCount, excludedOutsideStudyCount, totalPopulation }
+}
+
+type AreaRead = FacilityArea | 'RATE_LIMITED' | 'TEMPORARILY_UNAVAILABLE'
+
+/** One outcome per entrance for this slice, including a missing service area. */
+async function readArea(
+  checkpoints: RunCheckpoints,
+  provider: NetworkProvider,
+  spec: AccessibilitySpec,
+  slice: TimeSliceId,
+  entrance: LonLat,
+): Promise<AreaRead> {
+  checkpoints.throwIfCancelled()
+  try {
+    const area = await provider.serviceArea(entrance, spec.impedance.maxMinutes, {
+      mode: spec.impedance.travelMode,
+      slice,
+      ...(spec.barriers === undefined ? {} : { barriers: spec.barriers }),
+      ...(checkpoints.signal === undefined ? {} : { signal: checkpoints.signal }),
+    })
     checkpoints.throwIfCancelled()
-    // Zero admissible facilities: an empty answer, or partial when the run
-    // lost facilities to named admission diagnostics on the way.
-    const outcome: 'empty' | 'partial' = diagnostics.length > 0 ? 'partial' : 'empty'
+    return { nodes: new Map(area.nodes.map(node => [node.id, node.minutes])), polygons: area.polygons ?? [] }
+  } catch (error: unknown) {
+    checkpoints.throwIfCancelled()
+    if (error instanceof AccessibilityError && (error.code === 'RATE_LIMITED' || error.code === 'TEMPORARILY_UNAVAILABLE')) {
+      return error.code
+    }
+    throw error
+  }
+}
+
+/**
+ * Compare facility tables against one population and network. Service areas
+ * live for one time slice. Assignments and capacities belong to each table.
+ * @param checkpoints - Cancellation for this operation and its provider reads.
+ * @param input - Population, network settings, provider and optional publication.
+ * @param options - Facility tables and their artifact labels in publication order.
+ * @returns One coverage result per table in input order.
+ */
+export async function computeCoverageBatch(
+  checkpoints: RunCheckpoints,
+  input: CoverageInputs,
+  options: readonly CoverageOption[],
+): Promise<CoverageResult[]> {
+  const { spec } = input
+  if (input.population.length > MAX_POPULATION_UNITS) {
+    throw new AccessibilityError('ACCESS_INVALID_INPUT', `population table exceeds the bounded limit of ${MAX_POPULATION_UNITS} units`)
+  }
+  if (options.some(option => option.facilities.length > MAX_FACILITIES)) {
+    throw new AccessibilityError('ACCESS_INVALID_INPUT', `facility table exceeds the bounded limit of ${MAX_FACILITIES} facilities`)
+  }
+  checkpoints.throwIfCancelled()
+  const provider = input.provider ?? providerForSpec(spec)
+  if (!provider.pricesMode(spec.impedance.travelMode)) {
+    throw new AccessibilityError('METHOD_NOT_APPLICABLE', `the network does not price mode ${spec.impedance.travelMode}; a walk/bike/drive target cannot be answered`)
+  }
+
+  const population = admitPopulation(spec, input.population)
+  const { units, totalPopulation } = population
+  const states: CoverageState[] = options.map(option => {
+    const diagnostics: CoverageDiagnostic[] = []
+    const serving = admitFacilities(spec, option.facilities, diagnostics)
+    diagnostics.push(...population.diagnostics)
+    return { option, serving, diagnostics, slices: new Map() }
+  })
+  const active = states.filter(state => state.serving.length > 0)
+  const snaps = new Map<string, string>()
+  if (active.length > 0) {
+    for (const unit of units) {
+      checkpoints.throwIfCancelled()
+      snaps.set(unit.id, provider.snapPoint(unit.coordinates).node.id)
+    }
+  }
+
+  for (const slice of new Set(spec.timeSlices)) {
+    const reads = new Map<string, AreaRead>()
+    for (const state of active) {
+      checkpoints.throwIfCancelled()
+      const areas = new Map<string, FacilityArea>()
+      for (const facility of state.serving) {
+        let read = reads.get(facility.entranceKey)
+        if (read === undefined) {
+          read = await readArea(checkpoints, provider, spec, slice, facility.servicePoint)
+          reads.set(facility.entranceKey, read)
+        }
+        if (typeof read === 'string') {
+          state.diagnostics.push({
+            code: 'provider-read-partial', facilityId: facility.id,
+            message: `${read}: the service area for this facility is missing from the slice`,
+          })
+        } else {
+          areas.set(facility.id, read)
+        }
+      }
+      const { covered } = assignUnits(checkpoints, units, state.serving, areas, snaps)
+      const count = units.reduce((sum, unit) => sum + (covered.get(unit.id) ?? 0), 0)
+      state.slices.set(slice, count)
+      if (state.worst === undefined || count < state.worst.population) {
+        state.worst = { population: count, communities: boundedCommunities(units, covered) }
+      }
+    }
+  }
+
+  const results: CoverageResult[] = []
+  for (const state of states) {
+    checkpoints.throwIfCancelled()
+    const { serving, diagnostics, worst, option } = state
+    const noFacilities = serving.length === 0
+    const communities = worst?.communities ?? boundedCommunities(units, new Map())
+    const coveredPopulation = worst?.population ?? 0
+    const retained = serving.filter(facility => !facility.insideStudy).map(facility => facility.id)
+    const outcome = coverageOutcome(noFacilities, units.length, diagnostics)
     const artifacts: { label: string; ref: string }[] = []
-    const communities = boundedCommunities(units, new Map())
     const evidence: CoverageEvidence = {
       kind: 'network-coverage',
       outcome,
@@ -211,91 +322,32 @@ export async function computeCoverage(checkpoints: RunCheckpoints, input: Covera
         unitCount: units.length,
         totalPopulation,
         doubleCountingRule: 'assign-nearest-once',
-        invalidUnitCount,
+        invalidUnitCount: population.invalidUnitCount,
       },
-      coveredPopulation: 0,
-      uncoveredPopulation: totalPopulation,
-      coverageRatio: 0,
+      coveredPopulation,
+      uncoveredPopulation: totalPopulation - coveredPopulation,
+      coverageRatio: totalPopulation === 0 ? 0 : coveredPopulation / totalPopulation,
       consumedFeatureCount: units.length + serving.length,
-      perSlice: [],
+      perSlice: noFacilities ? [] : spec.timeSlices.map(slice => {
+        const count = state.slices.get(slice)!
+        return { slice, coveredPopulation: count, coverageRatio: totalPopulation === 0 ? 0 : count / totalPopulation }
+      }),
       perCommunity: communities.rows,
-      diagnostics: withBoundaryNote(diagnostics, retainedOutsideStudy),
-      limitations: limitationsFor(spec, true, excludedOutsideStudyCount, communities.truncated),
+      diagnostics: withBoundaryNote(diagnostics, retained),
+      limitations: limitationsFor(spec, noFacilities, population.excludedOutsideStudyCount, communities.truncated),
       artifacts,
     }
-    await publishCoverageArtifact(input, evidence, artifacts, input.artifactLabel ?? 'coverage-empty')
-    return { outcome, evidence }
+    const defaultLabel = noFacilities ? 'coverage-empty' : 'coverage'
+    await publishCoverageArtifact(input, evidence, artifacts, option.artifactLabel ?? defaultLabel)
+    results.push({ outcome, evidence })
   }
+  return results
+}
 
-  // Per-slice assignment: nearest reachable facility with remaining capacity.
-  const perSlice: { slice: string; coveredPopulation: number; coverageRatio: number }[] = []
-  let worst: { covered: Map<string, number>; coveredPopulation: number } | undefined
-  let partialFromProvider = false
-  for (const slice of spec.timeSlices) {
-    checkpoints.throwIfCancelled()
-    const effectiveBudget = spec.impedance.maxMinutes
-    const areas = new Map<string, FacilityArea>()
-    const barriers = spec.barriers?.map(barrier => ({ from: barrier.from, to: barrier.to, kind: barrier.kind, ...(barrier.delayMinutes === undefined ? {} : { delayMinutes: barrier.delayMinutes }) }))
-    for (const facility of serving) {
-      try {
-        const area = await provider.serviceArea(facility.servicePoint, effectiveBudget, {
-          mode: spec.impedance.travelMode,
-          slice,
-          ...(barriers === undefined ? {} : { barriers }),
-        })
-        areas.set(facility.id, {
-          nodes: new Map(area.nodes.map(node => [node.id, node.minutes])),
-          polygons: area.polygons ?? [],
-        })
-      } catch (error: unknown) {
-        if (error instanceof AccessibilityError && (error.code === 'RATE_LIMITED' || error.code === 'TEMPORARILY_UNAVAILABLE')) {
-          partialFromProvider = true
-          diagnostics.push({ code: 'provider-read-partial', facilityId: facility.id, message: `${error.code}: the service area for this facility is missing from the slice` })
-          continue
-        }
-        throw error
-      }
-    }
-    const assignment = assignUnits(checkpoints, units, serving, areas, provider)
-    const coveredPopulation = units.reduce((sum, unit) => sum + (assignment.covered.get(unit.id) ?? 0), 0)
-    perSlice.push({ slice, coveredPopulation, coverageRatio: totalPopulation === 0 ? 0 : coveredPopulation / totalPopulation })
-    if (worst === undefined || coveredPopulation < worst.coveredPopulation) {
-      worst = { covered: assignment.covered, coveredPopulation }
-    }
-  }
-
-  checkpoints.throwIfCancelled()
-  const coveredPopulation = worst?.coveredPopulation ?? 0
-  const uncoveredPopulation = totalPopulation - coveredPopulation
-  const outcome: 'complete' | 'partial' | 'empty' = units.length === 0
-    ? 'empty'
-    : partialFromProvider || diagnostics.length > 0 ? 'partial' : 'complete'
-  const artifacts: { label: string; ref: string }[] = []
-  const communities = boundedCommunities(units, worst?.covered ?? new Map())
-  const evidence: CoverageEvidence = {
-    kind: 'network-coverage',
-    outcome,
-    methodVersion: ACCESSIBILITY_METHOD_VERSION,
-    inputRefs: { populationRef: spec.populationRef, facilityRefs: [...spec.facilityRefs], networkRef: provider.networkRef },
-    denominator: {
-      observationWindow: { from: spec.observationWindow.from, to: spec.observationWindow.to },
-      unitCount: units.length,
-      totalPopulation,
-      doubleCountingRule: 'assign-nearest-once',
-      invalidUnitCount,
-    },
-    coveredPopulation,
-    uncoveredPopulation,
-    coverageRatio: totalPopulation === 0 ? 0 : coveredPopulation / totalPopulation,
-    consumedFeatureCount: units.length + serving.length,
-    perSlice,
-    perCommunity: communities.rows,
-    diagnostics: withBoundaryNote(diagnostics, retainedOutsideStudy),
-    limitations: limitationsFor(spec, false, excludedOutsideStudyCount, communities.truncated),
-    artifacts,
-  }
-  await publishCoverageArtifact(input, evidence, artifacts, input.artifactLabel ?? 'coverage')
-  return { outcome, evidence }
+function coverageOutcome(noFacilities: boolean, unitCount: number, diagnostics: readonly CoverageDiagnostic[]): CoverageEvidence['outcome'] {
+  if (noFacilities) return diagnostics.length > 0 ? 'partial' : 'empty'
+  if (unitCount === 0) return 'empty'
+  return diagnostics.length > 0 ? 'partial' : 'complete'
 }
 
 /** Indexed service area for one facility (lattice nodes plus optional contour polygons). */
@@ -371,15 +423,10 @@ function assignUnits(
   units: readonly { id: string; coordinates: LonLat; population: number; community: string | null }[],
   serving: readonly { readonly id: string; readonly servicePoint: LonLat; readonly capacity: number }[],
   areas: ReadonlyMap<string, FacilityArea>,
-  provider: NetworkProvider,
+  unitSnaps: ReadonlyMap<string, string>,
 ): { covered: Map<string, number> } {
   const covered = new Map<string, number>()
   const remainingCapacity = new Map<string, number>(serving.map(facility => [facility.id, facility.capacity]))
-  const unitSnaps = new Map<string, string>()
-  for (const unit of units) {
-    checkpoints.throwIfCancelled()
-    unitSnaps.set(unit.id, provider.snapPoint(unit.coordinates).node.id)
-  }
   for (const unit of units) {
     checkpoints.throwIfCancelled()
     if (unit.population === 0) continue
@@ -463,7 +510,7 @@ function limitationsFor(
 
 /** Publish one coverage artifact through the caller's seam when present. */
 async function publishCoverageArtifact(
-  input: CoverageComputeInput,
+  input: CoverageInputs,
   evidence: CoverageEvidence,
   artifacts: { label: string; ref: string }[],
   label: string,

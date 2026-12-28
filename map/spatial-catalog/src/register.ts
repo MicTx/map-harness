@@ -12,14 +12,13 @@
  * @module @map-harness/spatial-catalog/register
  */
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readSync, renameSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import { releaseStaging, registerStaging, sha256File } from '@map-harness/spatial-storage'
 import { CatalogError } from './errors.ts'
 import { assertGranted, grantOnPublish } from './governance-repo.ts'
 import { TENANT_DEFAULT } from './governance.ts'
-import { withTransaction } from './store.ts'
+import { withStagedPublication } from './store.ts'
 import { admitCollection } from './geojson.ts'
 import {
   formatResourceRef,
@@ -112,41 +111,26 @@ export function registerResource(
   }
 
   const resourceId = input.name === undefined ? newResourceId() : resourceIdFromName(input.name)
-  const stagingPath = `staging/${operationRef}-${contentDigest.slice(0, 12)}.geojson`
-  const stagingId = registerStaging(db, { relativePath: stagingPath, ownerSessionId: input.sessionId })
-
-  let storageRef: string
-  try {
-    writeStagedBytes(join(root, stagingPath), input.bytes)
-    const stagedDigest = sha256File(join(root, stagingPath))
-    if (stagedDigest !== contentDigest) {
-      throw new CatalogError('CATALOG_DIGEST_MISMATCH', 'staged bytes no longer match the registration digest')
-    }
-    storageRef = publishWithinTransaction(db, root, {
-      resourceId,
-      input,
-      admitted,
-      contentDigest,
-      operationRef,
-      requestDigest,
-      stagingPath,
-      stagingId,
-      ...(options.tenant === undefined ? {} : { tenant: options.tenant }),
-    })
-  } catch (error: unknown) {
-    releaseStaging(db, stagingId)
-    throw error
-  }
-  releaseStaging(db, stagingId)
-
+  const storageRef = publishWithinTransaction(db, root, {
+    resourceId,
+    input,
+    admitted,
+    contentDigest,
+    operationRef,
+    requestDigest,
+    ...(options.tenant === undefined ? {} : { tenant: options.tenant }),
+  })
   const ref = formatResourceRef(resourceId, versionOf(storageRef))
   const resource = readVersionRow(db, ref)
   if (resource === undefined) {
     throw new CatalogError('CATALOG_IO', `published version ${ref} is not queryable after its transaction committed`)
   }
+  // The transaction inserted the admitted refs in collection order. SQLite
+  // replaces lone surrogates in TEXT, so read those IDs back as replay does.
+  const needsStoredIds = admitted.featureRefs.some(entry => entry.originalId !== null && !entry.originalId.isWellFormed())
   return {
     resource,
-    featureRefs: featureRefsOf(db, resourceId, resource.version),
+    featureRefs: needsStoredIds ? featureRefsOf(db, resourceId, resource.version) : admitted.featureRefs,
     operationRef,
     deduplicated: false,
   }
@@ -160,8 +144,6 @@ interface PublishContext {
   readonly contentDigest: string
   readonly operationRef: OperationRef
   readonly requestDigest: string
-  readonly stagingPath: string
-  readonly stagingId: string
   /** The tenant the published grants land under. */
   readonly tenant?: string
 }
@@ -169,14 +151,14 @@ interface PublishContext {
 /**
  * Promote the staged bytes and publish every catalog row atomically: rename
  * into `files/` first (a crash here leaves a recyclable orphan), then commit
- * version, feature refs, and the publish intent together.
+ * version, feature refs, grants, publish intent, and staging release together.
  */
 function publishWithinTransaction(db: DatabaseSync, root: string, context: PublishContext): string {
   const { resourceId, input, admitted, contentDigest, operationRef } = context
   const now = new Date().toISOString()
   const fileDir = `files/${resourceId.slice(0, 6)}`
 
-  return withTransaction(db, () => {
+  return withStagedPublication(db, root, context, (stagedFile) => {
     mkdirSync(join(root, fileDir), { recursive: true, mode: 0o700 })
     const version = db.prepare(
       'SELECT COALESCE(MAX(version), 0) AS head FROM catalog_resources WHERE logical_id = ?',
@@ -184,7 +166,7 @@ function publishWithinTransaction(db: DatabaseSync, root: string, context: Publi
     const nextVersion = Number(version.head) + 1
     const storageRef = `${fileDir}/${resourceId}-v${nextVersion}.geojson`
 
-    renameSync(join(root, context.stagingPath), join(root, storageRef))
+    renameSync(stagedFile, join(root, storageRef))
 
     db.prepare(
       'INSERT INTO catalog_resources '
@@ -240,20 +222,6 @@ function publishWithinTransaction(db: DatabaseSync, root: string, context: Publi
     grantOnPublish(db, 'session', input.sessionId, input.authorization, context.tenant ?? TENANT_DEFAULT)
     return storageRef
   })
-}
-
-/** Write staged bytes with an exclusive owner-only file. */
-function writeStagedBytes(absolutePath: string, bytes: Uint8Array): void {
-  try {
-    const descriptor = openSync(absolutePath, 'wx', 0o600)
-    try {
-      writeSync(descriptor, bytes)
-    } finally {
-      closeSync(descriptor)
-    }
-  } catch (error: unknown) {
-    throw new CatalogError('CATALOG_IO', `staging write failed: ${String((error as NodeJS.ErrnoException).code ?? error)}`)
-  }
 }
 
 /** The published intent record for one operation, when one exists. */

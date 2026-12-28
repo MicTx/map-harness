@@ -272,3 +272,46 @@ test('the live recording compares measured results and saves the selected versio
   assert.match(final, /not a global|not global/i)
   assert.doesNotMatch(final, /\{\{(?:workflow|id):/)
 })
+
+test('one network comparison survives the Session log and a closed, reopened run store', { timeout: 30_000 }, async t => {
+  const env = await environment(t)
+  const people = await env.register('population')
+  const west = await env.register('west')
+  const eastDoor = { id: 'east', lon: 116.02, lat: 39.5, entrance: [116.02, 39.5], capacity: 1000 }
+  const args = {
+    ...coverageArgs(people.resource.ref, west.resource.ref, 'west', 116),
+    candidates: [
+      { id: 'add-east', label: 'Add a station', facilities: [eastDoor], cost: 6 },
+      { id: 'over-budget', label: 'Unavailable option', facilities: [eastDoor], cost: 20 },
+    ],
+    cost_budget: 10,
+    weights: { coverage: 1, equity: 0, cost: 0 },
+  }
+  const run = await env.invoke(runSubmit, args)
+  await env.rig.ctx.get('spatialAccessibility').quiesce()
+  const query = { run_id: run.run_id }
+  const answer = await env.invoke(runGet, query)
+  assertCoverage(answer, 150)
+  const expected = JSON.parse(readFileSync(new URL('./expected/facility-comparison.json', import.meta.url), 'utf8'))
+  assert.deepEqual(answer.comparison, expected)
+  assert.equal(await env.rig.ctx.sessions.flush(env.session), true)
+
+  const sessionId = env.session.id
+  await env.restart()
+  const handle = await env.rig.ctx.sessionPersistence.open(sessionId, 'read')
+  try {
+    const { events } = await handle.read()
+    const result = events.findLast(event => event.type === 'tool/result')
+    const text = result.data.message.content.find(block => block.type === 'text').text
+    const logged = JSON.parse(text)
+    assert.deepEqual(logged.comparison, expected)
+    assert.equal(logged.comparison_digest, answer.comparison_digest)
+    assert.equal(logged.meta, undefined)
+  } finally {
+    await handle.close()
+  }
+  const session = await env.rig.session(sessionId)
+  env.rig.call(session, 'recheck', 'run_get', query)
+  const restored = await runGet.execute(query, env.rig.exec(session, { callId: 'recheck' }))
+  assert.deepEqual(restored, answer)
+})

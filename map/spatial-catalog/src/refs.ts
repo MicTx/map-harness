@@ -6,7 +6,7 @@
  *
  * @module @map-harness/spatial-catalog/refs
  */
-import { createHash, randomUUID } from 'node:crypto'
+import { hash, randomUUID } from 'node:crypto'
 import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
 import { CatalogError } from './errors.ts'
 
@@ -78,7 +78,7 @@ export function operationRefOf(kind: 'register' | 'artifact', sessionId: string,
  * @returns lowercase hexadecimal sha256 digest.
  */
 export function sha256Hex(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex')
+  return hash('sha256', text, 'hex')
 }
 
 /**
@@ -87,7 +87,7 @@ export function sha256Hex(text: string): string {
  * @returns lowercase hexadecimal sha256 digest.
  */
 export function sha256BytesHex(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex')
+  return hash('sha256', bytes, 'hex')
 }
 
 /**

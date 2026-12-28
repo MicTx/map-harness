@@ -24,6 +24,7 @@ import {
   STORE_MIGRATION_STEPS,
   storeDbPath,
   storeSchemaVersion,
+  withReadOnlyStore,
   type StoreMigrationContext,
   type StoreMigrationStep,
 } from './schema.ts'
@@ -72,7 +73,7 @@ export interface MigrationBackup {
 export interface MigrationReport {
   /** The steps this run applied in order; empty when already at target. */
   readonly applied: readonly MigrationStepInfo[]
-  /** True when the store was already at the target version (no write). */
+  /** True when no schema step ran. Writable opening can still recover interrupted cleanup moves. */
   readonly alreadyCurrent: boolean
   /** sha256 of the database file before the run; null on a no-op run. */
   readonly beforeChecksum: string | null
@@ -125,8 +126,9 @@ function planOn(db: DatabaseSync, steps: readonly StoreMigrationStep[], targetVe
  *   `supportedSchemaVersion` must cover the list's maximum (fixtures pass
  *   their list's maximum).
  * @returns the plan.
- * @throws {StorageError} `future-schema-version` when the store is newer
- *   than `supportedSchemaVersion`, or `invalid-migration-list` for a broken chain.
+ * @throws {StorageError} `pending-rollback` when SQLite needs a writable open,
+ *   `future-schema-version` when the store is newer than `supportedSchemaVersion`,
+ *   or `invalid-migration-list` for a broken chain.
  */
 export function dryRunStoreMigration(
   dbPath: string,
@@ -134,15 +136,8 @@ export function dryRunStoreMigration(
 ): MigrationPlan {
   const steps = options.steps ?? STORE_MIGRATION_STEPS
   const target = validateStepList(steps)
-  const db = openStoreDatabase(dbPath, {
-    readOnly: true,
-    supportedSchemaVersion: options.supportedSchemaVersion ?? Math.max(SPATIAL_STORE_SCHEMA_VERSION, target),
-  })
-  try {
-    return planOn(db, steps, target)
-  } finally {
-    db.close()
-  }
+  const supported = options.supportedSchemaVersion ?? Math.max(SPATIAL_STORE_SCHEMA_VERSION, target)
+  return withReadOnlyStore(dbPath, supported, db => planOn(db, steps, target))
 }
 
 /**
@@ -177,7 +172,8 @@ function takeMigrationBackup(root: string, db: DatabaseSync): MigrationBackup {
 }
 
 /**
- * Run the forward migration on one store root.
+ * Run the forward migration on one store root. Writable opening reconciles
+ * interrupted cleanup even when there are no pending migration steps.
  * @param root - the store root (created when missing).
  * @param options - `steps` defaults to the production list; `targetVersion`
  *   defaults to the list's maximum; `createBackup` (default true) snapshots
@@ -209,17 +205,9 @@ export function migrateStore(
   }
   createStoreRoot(root)
   const dbPath = storeDbPath(root)
-  const db = openStoreDatabase(dbPath, {
-    supportedSchemaVersion: Math.max(SPATIAL_STORE_SCHEMA_VERSION, listMax),
-  })
+  const db = openStoreDatabase(dbPath, { supportedSchemaVersion: target })
   try {
     const current = storeSchemaVersion(db)
-    if (current > target) {
-      throw new StorageError(
-        'future-schema-version',
-        `store at "${dbPath}" has schema version ${current}, newer than the migration target ${target}; downgrading is not supported`,
-      )
-    }
     if (current === target) {
       return { applied: [], alreadyCurrent: true, beforeChecksum: null, afterChecksum: null, backup: null }
     }

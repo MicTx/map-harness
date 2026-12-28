@@ -1,0 +1,48 @@
+{
+  "status": "complete",
+  "weights": {
+    "coverage": 1,
+    "equity": 0,
+    "cost": 0
+  },
+  "baseline": {
+    "id": "baseline",
+    "feasible": true,
+    "cost": 0,
+    "outcome": "complete",
+    "covered_population": 150,
+    "coverage_ratio": 0.42857142857142855,
+    "community_equity_share": 0.5,
+    "worst_slice": "midday",
+    "score": 0.42857142857142855
+  },
+  "candidates": [
+    {
+      "id": "add-east",
+      "feasible": true,
+      "cost": 6,
+      "outcome": "complete",
+      "covered_population": 350,
+      "coverage_ratio": 1,
+      "community_equity_share": 1,
+      "worst_slice": "midday",
+      "score": 1,
+      "net_covered_population": 200
+    },
+    {
+      "id": "over-budget",
+      "feasible": false,
+      "cost": 20,
+      "reason": "cost-over-budget"
+    }
+  ],
+  "ranking": [
+    "add-east",
+    "baseline"
+  ],
+  "ranking_after_swap": [
+    "add-east",
+    "baseline"
+  ],
+  "rank_stable": true
+}

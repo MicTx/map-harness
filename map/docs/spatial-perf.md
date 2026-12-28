@@ -38,10 +38,14 @@ v2 的闭表校准词表只有 `compute-mix`。每个批次执行冻结的 JSON 
 
 ## 基准门禁
 
+每轮完整基准和探针对照各用一个新的临时目录、会话和目录库。固定操作 ID 每轮都应触发实际发布。资源登记或产物发布若命中去重，基准直接失败。两个会话在计时前打开写入句柄并写入空日志头。每次定位与显隐测量计入该次事件的 JSONL 写入和等待落盘的时间，完成后才启动下一次校准。恢复重放另测独立会话的写入等待与投影重建。比较历史结果时，以相同写入条件重新采样。
+
+CI 在判定前输出定位、解析发布、空间运算各自的三次吞吐、配对探针读数和最大值与最小值之比。三组中最大的比值不得超过 8。排查波动时，先定位超限的工作负载和样本，再对照同轮的探针读数。
+
 十门保持原有数量：三条吞吐门改为同运行校准比值门（`folds/unit`、`features/unit`、`ops/unit`），其余恢复冷重放、双点链路墙钟、取消→静止、flush barrier、显示派生、运行堆增长和重复离散度保持绝对判定。2026-10-08 忙宿主三次实录的比值门值为 locate 0.000122–0.000132、parse 0.265–0.298、spatial-op 0.000396–0.000425；记录下限分别为 0.0000610、0.132、0.000198。历史绝对吞吐带（2026-09-25）保存在 `PERF_ADVISORY_THROUGHPUT`，只作 advisory 趋势参考，不参与 verdict。不同硬件先重录再比较；跨 run 比较用 `compareWithBaseline`（异方法版本/异架构/异 workload 拒绝比较），趋势渲染用 `renderTrendReport`。
 
 ## 运行入口
 
 - **CI gate**：`map/spatial-perf/tests/benchmark-gate.spec.mjs`（由 `node map/bin/test.mjs` 聚合执行）——固定 workload 双次完整运行，逐门断言、逐重复配对与聚合摘要跨次逐位相等。
 - **诊断**：`pnpm --filter @map-harness/spatial-perf run bench [--json <out.json>] [--baseline <report.json>]`——输出 workload、校准块、十门（含比值分子/分母）、advisory、趋势和 verdict，可选写入 v2 JSON。缺失、损坏、缺字段或异版本基线分别具名拒绝或标记不可比；不带前导 `--`。两条入口都是 plain Node（`--experimental-strip-types`），不经 TSX。
-- 基准经端口注入真实生产面（`tests/perf-rig.mjs`：真实 Session store + JSONL 持久后端 + 投影 registry、真实目录 store、真实 worker 子进程）；校准探针只依赖 Node 内建能力，src 零 map 依赖，sibling 包只在测试/诊断装配处经 src 相对导入。
+- 基准经端口注入真实生产面（`bin/perf-rig.mjs`：真实 Session store + JSONL 持久后端 + 投影 registry、真实目录 store、真实 worker 子进程）；校准探针只依赖 Node 内建能力，src 零 map 依赖，sibling 包只在测试/诊断装配处经 src 相对导入。

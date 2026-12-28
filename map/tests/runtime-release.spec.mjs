@@ -181,9 +181,12 @@ test('packRuntime writes deterministic UTF-8 ZIP with POSIX permissions without 
 
   const fakeBin = join(root, 'bin')
   mkdirSync(fakeBin)
-  const tarBin = spawnSync('which', ['tar'], { encoding: 'utf8' }).stdout.trim()
-  assert.ok(tarBin.length > 0, 'tar must exist on host')
-  symlinkSync(tarBin, join(fakeBin, 'tar'))
+  // GNU tar delegates compression to gzip. Keep the ZIP tool unavailable.
+  for (const command of ['tar', 'gzip']) {
+    const path = spawnSync('which', [command], { encoding: 'utf8' }).stdout.trim()
+    assert.ok(path.length > 0, `${command} must exist on host`)
+    symlinkSync(path, join(fakeBin, command))
+  }
   writeFileSync(join(fakeBin, 'zip'), '#!/bin/sh\necho "zip must not be called" >&2\nexit 16\n', { mode: 0o755 })
 
   const previousPath = process.env.PATH

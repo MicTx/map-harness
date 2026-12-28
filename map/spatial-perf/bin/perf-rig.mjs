@@ -9,10 +9,11 @@
  * Source plane only: imports resolve sibling packages through relative
  * `src/` paths (the map test-lane convention), never built artifacts.
  */
-import { readdirSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mapRig } from '../../map-container/tests/map-rig.mjs'
-import { createToolResultMessage } from '../../../packages/llm/llm/lib/index.js'
+import { createAssistantMessage, createToolResultMessage } from '../../../packages/llm/llm/lib/index.js'
 import { restoreCheckpoint } from '../../../packages/test-support/agent-loop-testkit/lib/index.js'
 import * as JsonlSessionPersistence from '../../../packages/session/session-persistence-jsonl/lib/index.js'
 import {
@@ -44,7 +45,19 @@ function withCallIdentity(change, callSeq) {
 /** Build the session projection port over one rig session. */
 function sessionPortOf(rig, session) {
   let turn = 0
-  const turnsByCallId = new Map()
+  let pending
+  function settle(callSeq, callId, isError, meta) {
+    if (pending?.callId !== callId || pending.seq !== callSeq) throw new Error(`perf rig: unknown call ${callId}`)
+    const text = isError ? 'Error: perf budget refused before commit' : 'ok'
+    session.append('tool/result', {
+      turn, step: 1,
+      message: createToolResultMessage({ callId, content: [{ type: 'text', text }], isError }),
+      ...isError ? {} : { meta },
+    }, { surfaceOp: 'append', sourceEventSeqs: [callSeq] })
+    session.append('step/end', { turn, step: 1 })
+    session.append('turn/end', { turn, reason: { kind: 'completed' } })
+    pending = undefined
+  }
   return {
     prepareMutation(change, callSeq) {
       const state = rig.state(session)
@@ -54,39 +67,26 @@ function sessionPortOf(rig, session) {
       return { meta, metaBytes: Buffer.byteLength(JSON.stringify(meta), 'utf8'), targetRevision }
     },
     async beginCall(callId, name, argsText) {
+      if (pending) throw new Error(`perf rig: unsettled call ${pending.callId}`)
       turn += 1
-      turnsByCallId.set(callId, turn)
-      const event = await session.append('tool/call', { turn, step: 1, callId, name, arguments: argsText })
+      session.append('turn/start', { turn })
+      session.append('step/start', { turn, step: 1 })
+      session.append('assistant/message', {
+        turn, step: 1, stream: [],
+        message: createAssistantMessage({
+          source: { provider: 'fixture', model: 'spatial-perf' },
+          content: [{ type: 'tool-call', id: callId, name, arguments: argsText }],
+        }),
+      }, { surfaceOp: 'append' })
+      const event = session.append('tool/call', { turn, step: 1, callId, name, arguments: argsText })
+      pending = { callId, seq: event.seq }
       return { seq: event.seq }
     },
     async settleResult(callSeq, callId, meta) {
-      const eventTurn = turnsByCallId.get(callId)
-      if (eventTurn === undefined) throw new Error(`perf rig: settleResult for unknown call ${callId}`)
-      await session.append('tool/result', {
-        turn: eventTurn,
-        step: 1,
-        message: createToolResultMessage({
-          callId,
-          content: [{ type: 'text', text: 'ok' }],
-          isError: false,
-        }),
-        meta,
-      }, { surfaceOp: 'append', sourceEventSeqs: [callSeq] })
+      settle(callSeq, callId, false, meta)
     },
     async settleError(callSeq, callId) {
-      const eventTurn = turnsByCallId.get(callId)
-      if (eventTurn === undefined) throw new Error(`perf rig: settleError for unknown call ${callId}`)
-      // The refusal's structured failure: no map-change meta, so the fold
-      // consumes the pending entry and keeps the accepted map exactly as it was.
-      await session.append('tool/result', {
-        turn: eventTurn,
-        step: 1,
-        message: createToolResultMessage({
-          callId,
-          content: [{ type: 'text', text: 'Error: perf budget refused before commit' }],
-          isError: true,
-        }),
-      }, { surfaceOp: 'append', sourceEventSeqs: [callSeq] })
+      settle(callSeq, callId, true)
     },
     acceptedState() {
       return rig.state(session)
@@ -105,6 +105,10 @@ function sessionPortOf(rig, session) {
     },
     async flush() {
       return rig.ctx.sessions.flush(session)
+    },
+    async persistedEvents() {
+      await using reader = await rig.ctx.sessionPersistence.open(session.id, 'read')
+      return (await reader.read()).events
     },
   }
 }
@@ -127,6 +131,7 @@ function catalogPortOf(store) {
         sessionId: input.sessionId,
         sourceCallSeq: input.callSeq,
       })
+      if (result.deduplicated) throw new Error('perf rig: registration reused a published resource')
       return { ref: result.resource.ref, featureCount: result.resource.featureCount }
     },
     resolve(ref) {
@@ -146,6 +151,7 @@ function catalogPortOf(store) {
         sourceCallSeq: input.callSeq,
         inputAuthorizations: ['local'],
       })
+      if (result.deduplicated) throw new Error('perf rig: publication reused a published artifact')
       return { ref: result.artifact.ref }
     },
   }
@@ -227,33 +233,33 @@ async function cancelPortOf(root) {
 }
 
 /**
- * Wire every benchmark port over real production planes rooted at one
- * scratch directory.
- * @param {string} root - scratch directory the stores live under (owned by the caller).
- * @returns the ports plus a disposer (runner quiescence, store close, rig dispose).
+ * Give each invocation fresh stores so its fixed operation IDs always publish.
+ * @returns Disposable ports that close all writers before removing their directory.
  */
-export async function perfPortsOf(root) {
+export async function createPerfRig() {
+  await using setup = new AsyncDisposableStack()
+  const root = mkdtempSync(join(tmpdir(), 'map-perf-bench-'))
+  setup.defer(() => rmSync(root, { recursive: true, force: true }))
   const rig = await mapRig({ cwd: root })
-  // The real JSONL persistence backend: sessions materialize on disk and the
-  // durability checkpoint barrier (`ctx.sessions.flush`) has a real listener
-  // to drain — the flush segment measures a real durability barrier, not a
-  // no-op.
-  await rig.ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions') })
+  setup.defer(() => rig.dispose())
+  await rig.ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'none' })
   const store = openCatalogStore(join(root, 'catalog-store'))
-  const mainSession = await rig.session('perf-main')
-  const recoverySession = await rig.session('perf-recovery')
+  setup.defer(() => store.close())
+  async function sessionPort(id) {
+    const session = await rig.session(id)
+    // Only open writers receive events. Materialize each empty log during
+    // setup so measured barriers drain the workload's own appends.
+    const writer = setup.use(await rig.ctx.sessionPersistence.create(session.header))
+    await writer.flush()
+    return sessionPortOf(rig, session)
+  }
+  const main = await sessionPort('perf-main')
+  const recovery = await sessionPort('perf-recovery')
   const cancel = await cancelPortOf(root)
+  setup.defer(() => cancel.dispose())
+  const resources = setup.move()
   return {
-    ports: {
-      main: sessionPortOf(rig, mainSession),
-      recovery: sessionPortOf(rig, recoverySession),
-      catalog: catalogPortOf(store),
-      cancel,
-    },
-    async dispose() {
-      await cancel.dispose()
-      store.close()
-      await rig.dispose()
-    },
+    ports: { main, recovery, catalog: catalogPortOf(store), cancel },
+    [Symbol.asyncDispose]: () => resources.disposeAsync(),
   }
 }

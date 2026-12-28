@@ -130,6 +130,25 @@ function normalizedWeights(weights: ScenarioWeights): ScenarioWeights {
 /** The fixed sensitivity scenario labels the sweep evaluates. */
 const SENSITIVITY_KEYS = ['coverage', 'equity', 'cost'] as const
 
+/** Each sensitivity scenario changes one normalized weight before normalizing again. */
+function sensitivityWeights(base: ScenarioWeights) {
+  return SENSITIVITY_KEYS.flatMap(key => SENSITIVITY_MULTIPLIERS.map(multiplier => ({
+    label: `${key}×${multiplier}`,
+    weights: normalizedWeights({ ...base, [key]: base[key] * multiplier }),
+  })))
+}
+
+function normalizedCost(cost: number, budget: number | undefined, maxCost: number): number {
+  if (budget === 0) return cost === 0 ? 0 : 1
+  const divisor = budget ?? maxCost
+  return divisor > 0 ? cost / divisor : 0
+}
+
+function compareIds(a: string, b: string): number {
+  if (a === b) return 0
+  return a < b ? -1 : 1
+}
+
 /** The candidate feasibility checks with their named reasons. */
 function candidateFeasibility(
   candidate: ScenarioCandidate,
@@ -214,9 +233,7 @@ export async function compareScenarios(
       }
     }
     const coverageShare = covered / totalDemand
-    const costNorm = spec.budget !== undefined
-      ? (spec.budget === 0 ? (candidate.cost === 0 ? 0 : 1) : candidate.cost / spec.budget)
-      : maxCost > 0 ? candidate.cost / maxCost : 0
+    const costNorm = normalizedCost(candidate.cost, spec.budget, maxCost)
     return {
       id: candidate.id,
       feasible,
@@ -229,7 +246,7 @@ export async function compareScenarios(
   })
   const feasibleRanked = evaluated
     .filter(row => row.feasible)
-    .sort((a, b) => b.objective - a.objective || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .sort((a, b) => b.objective - a.objective || compareIds(a.id, b.id))
   const rankOf = new Map(feasibleRanked.map((row, index) => [row.id, index + 1]))
   const rows: ScenarioRankRow[] = evaluated.map(row => ({
     ...row,
@@ -237,37 +254,18 @@ export async function compareScenarios(
     rank: rankOf.get(row.id) ?? null,
   }))
   const topId = feasibleRanked[0]?.id ?? null
-  // Sensitivity: halve and double each weight in turn, renormalize, re-rank.
-  const sensitivity: ScenarioSensitivityRow[] = []
-  for (const key of SENSITIVITY_KEYS) {
-    for (const multiplier of SENSITIVITY_MULTIPLIERS) {
-      const raw: ScenarioWeights = { ...baseWeights, [key]: baseWeights[key] * multiplier }
-      const weights = normalizedWeights(raw)
-      let top: string | null = null
-      let best = Number.NEGATIVE_INFINITY
-      for (const candidate of spec.candidates) {
-        const { feasible } = candidateFeasibility(candidate, demandOf, spec.budget)
-        if (!feasible) continue
-        let covered = 0
-        let worst: number | null = null
-        for (const group of spec.groups) {
-          const served = Math.max(0, Math.min(candidate.servedByGroup[group.id] ?? 0, group.demand))
-          covered += served
-          if (group.demand > 0) worst = worst === null ? served / group.demand : Math.min(worst, served / group.demand)
-        }
-        const coverageShare = covered / totalDemand
-        const costNorm = spec.budget !== undefined
-          ? (spec.budget === 0 ? (candidate.cost === 0 ? 0 : 1) : candidate.cost / spec.budget)
-          : maxCost > 0 ? candidate.cost / maxCost : 0
-        const objective = objectiveOf(coverageShare, worst, costNorm, weights)
-        if (objective > best || (objective === best && top !== null && candidate.id < top)) {
-          best = objective
-          top = candidate.id
-        }
+  const sensitivity = sensitivityWeights(baseWeights).map(({ label, weights }) => {
+    let topId: string | null = null
+    let best = Number.NEGATIVE_INFINITY
+    for (const row of feasibleRanked) {
+      const objective = objectiveOf(row.coverageShare, row.worstGroupShare, row.costNorm, weights)
+      if (objective > best || (objective === best && topId !== null && row.id < topId)) {
+        best = objective
+        topId = row.id
       }
-      sensitivity.push({ label: `${key}×${multiplier}`, weights, topId: top })
     }
-  }
+    return { label, weights, topId }
+  })
   const rankStable = sensitivity.every(row => row.topId === topId)
   if (publish !== null) {
     const table = { kind: 'scenario-compare', methodVersion: spec.methodVersion, rows, topId, sensitivity, rankStable }
@@ -285,57 +283,49 @@ export async function compareScenarios(
   }
 }
 
-/** The internal allocation state one greedy pass consumes. */
-interface AllocatePass {
-  readonly demandRows: readonly AllocateDemandRow[]
-  readonly sites: readonly AllocateSite[]
-  readonly affordable: readonly string[]
-  readonly weights: ScenarioWeights
+/** A site's slot indexes per-assignment capacity. Only affordable sites have slots. */
+interface RankedSite extends AllocateSite {
+  readonly slot: number
+}
+
+interface AllocationProblem {
+  readonly rows: readonly { demand: number; group: string; nearest: readonly number[] }[]
+  readonly sites: readonly RankedSite[]
   readonly totalDemand: number
   readonly groupDemand: ReadonlyMap<string, number>
   readonly budget: number | undefined
   readonly maxCost: number
-  readonly radius: number
 }
 
-interface AllocationSearchResult {
-  readonly openIds: Set<string>
-  readonly state: ReturnType<typeof assignDemand>
-  readonly objective: number
-  readonly evaluatedSubsets: number
+/** Prepare distances only after admission. Slots follow ID order, including for equal distances. */
+function prepareRows(rows: AllocateDemandRow[], sites: readonly RankedSite[], radius: number): AllocationProblem['rows'] {
+  rows.sort((a, b) => b.demand - a.demand || compareIds(a.id, b.id))
+  return rows.map(({ coordinates, demand, group }) => {
+    const nearest = sites
+      .map(site => ({ slot: site.slot, distance: haversineMeters(coordinates, [site.lon, site.lat]) }))
+      .filter(candidate => candidate.distance <= radius)
+      .sort((a, b) => a.distance - b.distance || a.slot - b.slot)
+      .map(candidate => candidate.slot)
+    return { demand, group, nearest }
+  })
 }
 
-/** Assign demand rows to the open sites (nearest within radius, capacity-capped, largest demand first). */
-function assignDemand(pass: AllocatePass, openIds: ReadonlySet<string>): {
-  assignedBySite: Map<string, number>
-  coveredByGroup: Map<string, number>
-  uncovered: number
-  coveredTotal: number
-} {
-  const remaining = new Map([...openIds].map(id => {
-    const site = pass.sites.find(candidate => candidate.id === id)
-    return [id, site?.capacity ?? Number.POSITIVE_INFINITY]
-  }))
-  const assignedBySite = new Map([...openIds].map(id => [id, 0]))
+/** Each row uses the nearest open site with capacity, even if that site serves only part of it. */
+function assignDemand(problem: AllocationProblem, open: readonly RankedSite[], cost: number) {
+  const remaining = new Float64Array(problem.sites.length)
+  const assigned = new Float64Array(problem.sites.length)
+  for (const site of open) remaining[site.slot] = site.capacity
   const coveredByGroup = new Map<string, number>()
   let uncovered = 0
   let coveredTotal = 0
-  const ordered = [...pass.demandRows].sort((a, b) => b.demand - a.demand || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-  for (const row of ordered) {
-    const candidates = [...openIds]
-      .map(id => {
-        const site = pass.sites.find(candidate => candidate.id === id)
-        return site === undefined ? null : { id, distance: haversineMeters(row.coordinates, [site.lon, site.lat]) }
-      })
-      .filter((entry): entry is { id: string; distance: number } => entry !== null && entry.distance <= pass.radius)
-      .sort((a, b) => a.distance - b.distance || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  for (const row of problem.rows) {
     let placed = false
-    for (const candidate of candidates) {
-      const capacity = remaining.get(candidate.id) ?? 0
+    for (const slot of row.nearest) {
+      const capacity = remaining[slot]!
       if (capacity <= 0) continue
       const served = Math.min(row.demand, capacity)
-      remaining.set(candidate.id, capacity - served)
-      assignedBySite.set(candidate.id, (assignedBySite.get(candidate.id) ?? 0) + served)
+      remaining[slot] = capacity - served
+      assigned[slot] = assigned[slot]! + served
       coveredByGroup.set(row.group, (coveredByGroup.get(row.group) ?? 0) + served)
       coveredTotal += served
       placed = served === row.demand
@@ -343,75 +333,111 @@ function assignDemand(pass: AllocatePass, openIds: ReadonlySet<string>): {
     }
     if (!placed) uncovered++
   }
-  return { assignedBySite, coveredByGroup, uncovered, coveredTotal }
-}
-
-/** The weighted objective of one allocation state. */
-function allocateObjective(pass: AllocatePass, state: ReturnType<typeof assignDemand>): number {
-  const coverageShare = pass.totalDemand > 0 ? state.coveredTotal / pass.totalDemand : 0
   let worst: number | null = null
-  for (const [group, demand] of pass.groupDemand) {
+  for (const [group, demand] of problem.groupDemand) {
     if (demand <= 0) continue
-    const share = (state.coveredByGroup.get(group) ?? 0) / demand
+    const share = (coveredByGroup.get(group) ?? 0) / demand
     worst = worst === null ? share : Math.min(worst, share)
   }
-  let openedCost = 0
-  for (const id of state.assignedBySite.keys()) {
-    const site = pass.sites.find(candidate => candidate.id === id)
-    openedCost += site?.cost ?? 0
+  return {
+    assigned, coveredByGroup, uncovered, coveredTotal,
+    coverageShare: coveredTotal / problem.totalDemand,
+    worst,
+    costNorm: normalizedCost(cost, problem.budget, problem.maxCost),
   }
-  const costNorm = pass.budget !== undefined
-    ? pass.budget === 0 ? (openedCost === 0 ? 0 : 1) : openedCost / pass.budget
-    : pass.maxCost > 0 ? openedCost / pass.maxCost : 0
-  return objectiveOf(coverageShare, worst, costNorm, pass.weights)
 }
 
-/** Compare two opened-site sets by their sorted, stable ID representation. */
-function openedKey(ids: ReadonlySet<string>): string {
-  return [...ids].sort().join('+')
+type Assignment = ReturnType<typeof assignDemand>
+
+function score(state: Assignment, weights: ScenarioWeights): number {
+  return objectiveOf(state.coverageShare, state.worst, state.costNorm, weights)
 }
 
-/** Enumerate every budget-feasible subset in deterministic ID order. */
-function globalOpen(pass: AllocatePass): AllocationSearchResult {
-  const ordered = [...pass.affordable].sort()
-  let bestIds = new Set<string>()
-  let bestState = assignDemand(pass, bestIds)
-  let bestObjective = allocateObjective(pass, bestState)
+interface Opening {
+  readonly sites: readonly RankedSite[]
+  readonly state: Assignment
+  readonly objective: number
+}
+
+function openedKey(sites: readonly RankedSite[]): string {
+  return sites.map(site => site.id).sort().join('+')
+}
+
+/** All weight vectors score the same assignment for a given budget-feasible subset. */
+function globalOpen(problem: AllocationProblem, weights: ScenarioWeights, sweeps: readonly ScenarioWeights[]) {
+  const open: RankedSite[] = []
+  const empty = assignDemand(problem, open, 0)
+  const best = [weights, ...sweeps].map(vector => ({
+    vector, objective: score(empty, vector), key: '',
+  }))
+  let winner: Opening = { sites: [], state: empty, objective: best[0]!.objective }
   let evaluatedSubsets = 0
-  const visit = (index: number, openIds: Set<string>, openCost: number): void => {
-    if (index === ordered.length) {
-      evaluatedSubsets++
-      const state = assignDemand(pass, openIds)
-      const objective = allocateObjective(pass, state)
-      const key = openedKey(openIds)
-      const bestKey = openedKey(bestIds)
-      if (objective > bestObjective + 1e-15 || (Math.abs(objective - bestObjective) <= 1e-15 && key < bestKey)) {
-        bestIds = new Set(openIds)
-        bestState = state
-        bestObjective = objective
-      }
+  const visit = (index: number, cost: number): void => {
+    const site = problem.sites[index]
+    if (site !== undefined) {
+      visit(index + 1, cost)
+      const nextCost = cost + site.cost
+      if (problem.budget !== undefined && nextCost > problem.budget) return
+      open.push(site)
+      visit(index + 1, nextCost)
+      open.pop()
       return
     }
-    // Excluding a site is always explored first, so the empty set is the deterministic tie baseline.
-    visit(index + 1, openIds, openCost)
-    const id = ordered[index]
-    if (id === undefined) return
-    const site = pass.sites.find(candidate => candidate.id === id)
-    if (site === undefined) return
-    if (pass.budget !== undefined && openCost + site.cost > pass.budget) return
-    const next = new Set(openIds)
-    next.add(id)
-    visit(index + 1, next, openCost + site.cost)
+    evaluatedSubsets++
+    if (open.length === 0) return
+    const state = assignDemand(problem, open, cost)
+    const key = openedKey(open)
+    for (const entry of best) {
+      const objective = score(state, entry.vector)
+      const better = objective > entry.objective + 1e-15
+      const tie = Math.abs(objective - entry.objective) <= 1e-15 && key < entry.key
+      if (!better && !tie) continue
+      entry.objective = objective
+      entry.key = key
+      if (entry === best[0]) winner = { sites: [...open], state, objective }
+    }
   }
-  visit(0, new Set(), 0)
-  return { openIds: bestIds, state: bestState, objective: bestObjective, evaluatedSubsets }
+  visit(0, 0)
+  return { winner, evaluatedSubsets, tops: best.slice(1).map(entry => entry.key) }
+}
+
+/** Weight vectors share trials until they choose different sites. ID order breaks ties. */
+function greedyOpen(problem: AllocationProblem, vectors: readonly ScenarioWeights[]): Opening[] {
+  const empty: readonly RankedSite[] = []
+  const initial = assignDemand(problem, empty, 0)
+  const choices = vectors.map(weights => ({
+    weights, sites: empty, state: initial, cost: 0, objective: score(initial, weights),
+  }))
+
+  function extend(open: readonly RankedSite[], group: typeof choices): void {
+    const cost = group[0]!.cost
+    for (const site of problem.sites) {
+      if (open.includes(site)) continue
+      const trialCost = cost + site.cost
+      if (problem.budget !== undefined && trialCost > problem.budget) continue
+      const sites = [...open, site]
+      const state = assignDemand(problem, sites, trialCost)
+      for (const choice of group) {
+        const objective = score(state, choice.weights)
+        if (objective > choice.objective + 1e-15) {
+          choice.sites = sites
+          choice.cost = trialCost
+          choice.state = state
+          choice.objective = objective
+        }
+      }
+    }
+    for (const [sites, branch] of Map.groupBy(group, choice => choice.sites)) {
+      if (sites !== open) extend(sites, branch)
+    }
+  }
+  extend(empty, choices)
+  return choices
 }
 
 /**
- * Open sites greedily under the budget to maximize the documented weighted
- * objective, with capacity-aware nearest-site assignment. The rule is
- * deterministic (ties break on site id) and is not a global optimum — every
- * result says so.
+ * Allocate demand by capacity and great-circle distance. The default greedy
+ * strategy is the comparison point for bounded exhaustive search.
  * @param rows - the prepared demand rows.
  * @param spec - the validated allocation spec.
  * @param publish - the artifact seam the allocation table publishes through.
@@ -445,8 +471,7 @@ export async function allocateLocations(
   for (const row of demandRows) groupDemand.set(row.group, (groupDemand.get(row.group) ?? 0) + row.demand)
   const affordable = spec.sites
     .filter(site => spec.budget === undefined || site.cost <= spec.budget)
-    .map(site => site.id)
-    .sort()
+    .sort((a, b) => compareIds(a.id, b.id))
   const infeasibleSites = spec.sites
     .filter(site => spec.budget !== undefined && site.cost > spec.budget)
     .map(site => site.id)
@@ -525,35 +550,29 @@ export async function allocateLocations(
       },
     }
   }
-  const maxCost = affordable.reduce((sum, id) => {
-    const site = spec.sites.find(candidate => candidate.id === id)
-    return sum + (site?.cost ?? 0)
-  }, 0)
-  const pass: AllocatePass = {
-    demandRows,
-    sites: spec.sites,
-    affordable,
-    weights,
+  const sites = affordable.map((site, slot) => ({ ...site, slot }))
+  const problem: AllocationProblem = {
+    rows: prepareRows(demandRows, sites, spec.coverageRadiusMeters),
+    sites,
     totalDemand,
     groupDemand,
     budget: spec.budget,
-    maxCost,
-    radius: spec.coverageRadiusMeters,
+    maxCost: affordable.reduce((sum, site) => sum + site.cost, 0),
   }
-  // Always compute the greedy baseline so global results can show the exact delta.
-  const greedyIds = greedyOpen(pass)
-  const greedyState = assignDemand(pass, greedyIds)
-  const greedyObjective = allocateObjective(pass, greedyState)
+  const sweeps = sensitivityWeights(weights)
+  const vectors = sweeps.map(sweep => sweep.weights)
+  const greedyWeights = mode === 'global' ? [weights] : [weights, ...vectors]
+  const greedy = greedyOpen(problem, greedyWeights)
+  const greedyObjective = greedy[0]!.objective
   const search = mode === 'global'
-    ? globalOpen(pass)
-    : { openIds: greedyIds, state: greedyState, objective: greedyObjective, evaluatedSubsets: 0 }
-  const openIds = search.openIds
-  const currentState = search.state
-  const currentObjective = search.objective
-  const capacityOfOpen = [...openIds].reduce((s, id) => s + (spec.sites.find(candidate => candidate.id === id)?.capacity ?? 0), 0)
+    ? globalOpen(problem, weights, vectors)
+    : { winner: greedy[0]!, evaluatedSubsets: 0, tops: greedy.slice(1).map(choice => openedKey(choice.sites)) }
+  const { sites: opened, state: currentState, objective: currentObjective } = search.winner
+  const assignments = new Map(opened.map(site => [site.id, currentState.assigned[site.slot]!]))
+  const capacityOfOpen = opened.reduce((sum, site) => sum + site.capacity, 0)
   const capacityShortfall = Math.max(0, totalDemand - capacityOfOpen)
   const groups: AllocateGroupRow[] = [...groupDemand.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .sort(([a], [b]) => compareIds(a, b))
     .map(([group, demand]) => ({
       group,
       demand,
@@ -562,21 +581,12 @@ export async function allocateLocations(
     }))
   const siteRows: AllocateSiteRow[] = spec.sites.map(site => ({
     id: site.id,
-    opened: openIds.has(site.id),
-    assignedDemand: currentState.assignedBySite.get(site.id) ?? 0,
+    opened: assignments.has(site.id),
+    assignedDemand: assignments.get(site.id) ?? 0,
     cost: site.cost,
   }))
-  // Sensitivity: rerun the selected search under each perturbed weight vector.
-  const sensitivity: ScenarioSensitivityRow[] = []
-  for (const key of SENSITIVITY_KEYS) {
-    for (const multiplier of SENSITIVITY_MULTIPLIERS) {
-      const raw: ScenarioWeights = { ...weights, [key]: weights[key] * multiplier }
-      const sweepPass: AllocatePass = { ...pass, weights: normalizedWeights(raw) }
-      const sweepOpen = mode === 'global' ? globalOpen(sweepPass).openIds : greedyOpen(sweepPass)
-      sensitivity.push({ label: `${key}×${multiplier}`, weights: normalizedWeights(raw), topId: [...sweepOpen].sort().join('+') || null })
-    }
-  }
-  const baseSet = [...openIds].sort().join('+') || null
+  const sensitivity = sweeps.map((sweep, index) => ({ ...sweep, topId: search.tops[index] || null }))
+  const baseSet = openedKey(opened) || null
   const rankStable = sensitivity.every(row => row.topId === baseSet)
   const enumeration = {
     domain: 'declared-affordable-sites' as const,
@@ -585,7 +595,7 @@ export async function allocateLocations(
     evaluatedSubsets: search.evaluatedSubsets,
     maxSubsets: MAX_COMBINATION_NODES,
   }
-  const openedSiteIds = [...openIds].sort()
+  const openedSiteIds = [...assignments.keys()].sort()
   const table = {
     kind: 'location-allocate',
     methodVersion: spec.methodVersion,
@@ -622,39 +632,4 @@ export async function allocateLocations(
     objectiveDeltaVsGreedy: currentObjective - greedyObjective,
     enumeration,
   }
-}
-
-/** The standalone greedy pass the sensitivity sweep reruns. */
-function greedyOpen(pass: AllocatePass): Set<string> {
-  const affordable = pass.affordable.filter(id => {
-    const site = pass.sites.find(candidate => candidate.id === id)
-    return site !== undefined && (pass.budget === undefined || site.cost <= pass.budget)
-  })
-  const openIds = new Set<string>()
-  let openCost = 0
-  let currentObjective = allocateObjective(pass, assignDemand(pass, openIds))
-  for (;;) {
-    let bestId: string | null = null
-    let bestObjective = currentObjective
-    for (const id of affordable) {
-      if (openIds.has(id)) continue
-      const site = pass.sites.find(candidate => candidate.id === id)
-      if (site === undefined) continue
-      if (pass.budget !== undefined && openCost + site.cost > pass.budget) continue
-      const nextOpen = new Set([...openIds, id])
-      const nextObjective = allocateObjective(pass, assignDemand(pass, nextOpen))
-      const better = nextObjective > bestObjective + 1e-15
-      const tie = Math.abs(nextObjective - bestObjective) <= 1e-15 && bestId !== null && id < bestId
-      if (better || tie) {
-        bestId = id
-        bestObjective = nextObjective
-      }
-    }
-    if (bestId === null) break
-    const site = pass.sites.find(candidate => candidate.id === bestId)
-    openIds.add(bestId)
-    openCost += site?.cost ?? 0
-    currentObjective = bestObjective
-  }
-  return openIds
 }

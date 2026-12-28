@@ -12,6 +12,8 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 export type StorageErrorCode =
   /** The store's schema version is newer than this build supports; never downgrade. */
   | 'future-schema-version'
+  /** SQLite needs a writable open to roll back an interrupted transaction. */
+  | 'pending-rollback'
   /** Stored bytes do not match the recorded digest. */
   | 'digest-mismatch'
   /** A referenced file does not exist. */
@@ -32,6 +34,12 @@ export type StorageErrorCode =
   | 'invalid-migration-list'
   /** The cleanup plan is stale or was not produced by the same store. */
   | 'invalid-plan'
+  /** Cleanup rolled back this candidate. Its original path can be checked and retried. */
+  | 'cleanup-failed'
+  /** The transaction or the return of the file from trash could not be confirmed. */
+  | 'cleanup-recovery-required'
+  /** The removal committed but the file is still in trash. */
+  | 'cleanup-trash-pending'
   /** A session id cannot name a session store directory (empty, oversized, or carrying separators/traversal). */
   | 'invalid-session-id'
   /** The session has no store under the root (an explicit drop found nothing). */
@@ -57,9 +65,10 @@ export class StorageError extends HarnessError {
   /**
    * @param code - the refusal code callers branch on.
    * @param message - the affected path, entry, or versions, for operators.
+   * @param options - Underlying storage failure, when available.
    */
-  constructor(code: StorageErrorCode, message: string) {
-    super(message, code)
+  constructor(code: StorageErrorCode, message: string, options?: ErrorOptions) {
+    super(message, code, options)
     this.name = 'StorageError'
     this.code = code
   }
